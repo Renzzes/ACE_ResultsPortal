@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Eye, EyeOff, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -7,13 +7,17 @@ import { Label } from "@/components/ui/label";
 const fieldClass =
   "h-12 rounded-md border-gray-200 bg-white text-[15px] placeholder:text-gray-400 focus-visible:ring-[#97ab96]";
 
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 export function PortalResultsUnlockDialog({
   open,
   busy,
   error,
   requestBusy,
   requestMessage,
+  requestSucceeded,
   documentTitle,
+  defaultEmail,
   onSubmit,
   onClose,
   onRequestAccessCode,
@@ -23,17 +27,37 @@ export function PortalResultsUnlockDialog({
   error: string | null;
   requestBusy?: boolean;
   requestMessage?: string | null;
+  /** True when the last request was accepted (message shown in green, not red). */
+  requestSucceeded?: boolean;
   /** When set, unlock is scoped to this diagnostic document. */
   documentTitle?: string | null;
+  /** Pre-fills the delivery email; the patient may change it. */
+  defaultEmail?: string | null;
   onSubmit: (accessCode: string) => void;
   onClose: () => void;
-  onRequestAccessCode: () => void;
+  /** Sends a Forgot Access Code request with the email the code should go to. */
+  onRequestAccessCode: (email: string) => void;
 }) {
   const [accessCode, setAccessCode] = useState("");
   const [showCode, setShowCode] = useState(false);
   const [forgotOpen, setForgotOpen] = useState(false);
+  const [deliveryEmail, setDeliveryEmail] = useState(defaultEmail ?? "");
+  const [emailTouched, setEmailTouched] = useState(false);
+
+  useEffect(() => {
+    if (!open) {
+      setForgotOpen(false);
+      setEmailTouched(false);
+    }
+  }, [open]);
+
+  useEffect(() => {
+    if (!emailTouched) setDeliveryEmail(defaultEmail ?? "");
+  }, [defaultEmail, emailTouched]);
 
   if (!open) return null;
+
+  const emailValid = EMAIL_PATTERN.test(deliveryEmail.trim());
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -117,15 +141,43 @@ export function PortalResultsUnlockDialog({
         {forgotOpen && (
           <div className="mt-4 rounded-xl border border-[#DDE5E0] bg-[#F6F9F7] p-4">
             <p className="text-sm text-[#64706A]">
-              Request another access code from ACE Medical Center Cebu. Hospital staff will be notified and can email you a new code.
+              Request another access code{documentTitle ? " for this document" : ""}. Hospital staff will be notified
+              and will email the new code to the address below.
             </p>
-            {requestMessage && <p className="mt-3 text-sm font-medium text-[#2F7D4A]">{requestMessage}</p>}
+            <div className="mt-3 space-y-1.5">
+              <Label htmlFor="accessCodeDeliveryEmail" className="text-sm font-semibold text-gray-900">
+                Send the new code to
+              </Label>
+              <Input
+                id="accessCodeDeliveryEmail"
+                type="email"
+                autoComplete="email"
+                placeholder="you@example.com"
+                className="h-11 rounded-md border-gray-200 bg-white text-[15px]"
+                value={deliveryEmail}
+                onChange={(e) => {
+                  setEmailTouched(true);
+                  setDeliveryEmail(e.target.value);
+                }}
+              />
+              <p className="text-xs text-[#64706A]">
+                You can use any email you can open — it does not have to be your profile email.
+              </p>
+              {emailTouched && deliveryEmail.trim() && !emailValid ? (
+                <p className="text-xs text-red-600">Enter a valid email address.</p>
+              ) : null}
+            </div>
+            {requestMessage && (
+              <p className={`mt-3 text-sm font-medium ${requestSucceeded === false ? "text-red-600" : "text-[#2F7D4A]"}`}>
+                {requestMessage}
+              </p>
+            )}
             <Button
               type="button"
               variant="outline"
               className="mt-3 h-11 w-full border-[#2F7D4A] text-[#2F7D4A]"
-              disabled={requestBusy}
-              onClick={onRequestAccessCode}
+              disabled={requestBusy || !emailValid}
+              onClick={() => onRequestAccessCode(deliveryEmail.trim())}
             >
               {requestBusy ? "Sending request…" : "Request another Code"}
             </Button>

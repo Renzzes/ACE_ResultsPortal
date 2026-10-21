@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useLocation, useRoute } from "wouter";
 import {
@@ -9,7 +9,6 @@ import {
   useUpdateResult,
   useReleaseResult,
   useDeleteResult,
-  getResultDownloadUrl,
   getListArchivedResultsQueryKey,
   getGetDashboardStatsQueryKey,
   getListResultsQueryKey,
@@ -43,6 +42,16 @@ import {
 } from "@/lib/staff-permissions";
 import { StaffResultAssignmentControl } from "@/components/staff/result-assignment-control";
 import {
+  MissingAccessCodeNotice,
+  staffPrintReadyErrorMessage,
+} from "@/components/staff/document-preview";
+import {
+  downloadBlob,
+  fetchPrintReadyBlob,
+  openBlobForPrint,
+  useStaffDocumentPreview,
+} from "@/components/staff/print-ready";
+import {
   Archive,
   ArrowLeft,
   ClipboardList,
@@ -73,11 +82,6 @@ const STATUS_CLASSES: Record<string, string> = {
 };
 
 type DetailTab = "document" | "details";
-
-function withInline(url: string) {
-  const sep = url.includes("?") ? "&" : "?";
-  return `${url}${sep}inline=1`;
-}
 
 function ageFromDob(dob?: string | null): number | null {
   if (!dob) return null;
@@ -143,10 +147,8 @@ export default function ResultDetailPage() {
   const canUpload = canUploadResultsUi(role);
 
   const [tab, setTab] = useState<DetailTab>("document");
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [previewError, setPreviewError] = useState<string | null>(null);
-  const [loadingPreview, setLoadingPreview] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [printing, setPrinting] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
 
   const { data: result, isLoading, isError, refetch } = useGetResult(resultId, {
@@ -162,35 +164,11 @@ export default function ResultDetailPage() {
   const releaseResult = useReleaseResult();
   const deleteResult = useDeleteResult();
 
-  useEffect(() => {
-    let cancelled = false;
-    if (!result?.id) {
-      setPreviewUrl(null);
-      setPreviewError(null);
-      return;
-    }
-    setLoadingPreview(true);
-    setPreviewError(null);
-    setPreviewUrl(null);
-    void getResultDownloadUrl(result.id)
-      .then((data) => {
-        if (cancelled) return;
-        if (!data?.url) {
-          setPreviewError("Preview link unavailable.");
-          return;
-        }
-        setPreviewUrl(withInline(data.url));
-      })
-      .catch(() => {
-        if (!cancelled) setPreviewError("You don't have permission to view this file.");
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingPreview(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [result?.id]);
+  // Preview shows the stamped PDF (ACE header + this document's access code), i.e. what prints.
+  const preview = useStaffDocumentPreview(result?.id);
+  const previewUrl = preview.url;
+  const previewError = preview.error;
+  const loadingPreview = preview.loading;
 
   const studyTitle = useMemo(() => {
     if (!result) return "Result";
@@ -253,30 +231,59 @@ export default function ResultDetailPage() {
       : result?.patientName ?? "—";
 
   const fileType = (result?.fileType ?? "").toLowerCase();
-  const isPdf = fileType === "pdf";
-  const isImage = fileType === "jpeg" || fileType === "png" || fileType === "jpg";
+  // The stamped preview is always a PDF, even when the original upload is an image.
+  const isPdf = preview.stamped || fileType === "pdf";
+  const isImage = !preview.stamped && (fileType === "jpeg" || fileType === "png" || fileType === "jpg");
 
+  // Print and Download always use the stamped print-ready PDF — never the unstamped original.
   const handleDownload = async () => {
     if (!result) return;
     setDownloading(true);
     try {
-      const data = await getResultDownloadUrl(result.id);
-      if (!data?.url) return;
-      const link = document.createElement("a");
-      link.href = data.url;
-      link.download = result.originalFileName;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
+      const outcome = await fetchPrintReadyBlob(result.id, "download");
+      if (!outcome.ok) {
+        const message = staffPrintReadyErrorMessage(outcome.status, outcome.error);
+        toast({ title: message.title, description: message.description, variant: "destructive" });
+        return;
+      }
+      downloadBlob(outcome.blob, result.originalFileName);
+    } catch {
+      toast({
+        title: "Unable to prepare document",
+        description: "The branded print-ready PDF could not be created. Try again.",
+        variant: "destructive",
+      });
     } finally {
       setDownloading(false);
     }
   };
 
-  const handlePrint = () => {
-    if (!previewUrl) return;
-    const win = window.open(previewUrl, "_blank");
-    if (win) win.focus();
+  const handlePrint = async () => {
+    if (!result) return;
+    setPrinting(true);
+    try {
+      const outcome = await fetchPrintReadyBlob(result.id, "print");
+      if (!outcome.ok) {
+        const message = staffPrintReadyErrorMessage(outcome.status, outcome.error);
+        toast({ title: message.title, description: message.description, variant: "destructive" });
+        return;
+      }
+      if (!openBlobForPrint(outcome.blob)) {
+        toast({
+          title: "Pop-up blocked",
+          description: "Allow pop-ups for this site to open the print-ready document.",
+          variant: "destructive",
+        });
+      }
+    } catch {
+      toast({
+        title: "Unable to prepare document",
+        description: "The branded print-ready PDF could not be created. Try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setPrinting(false);
+    }
   };
 
   const handleArchive = () => {
@@ -407,20 +414,20 @@ export default function ResultDetailPage() {
               variant="outline"
               className="h-9 rounded-xl border-[hsl(var(--st-border))] bg-white"
               onClick={() => void handleDownload()}
-              disabled={downloading}
+              disabled={downloading || printing}
             >
               <Download className="mr-1.5 h-4 w-4" />
-              {downloading ? "Downloading…" : "Download"}
+              {downloading ? "Preparing…" : "Download"}
             </Button>
             <Button
               type="button"
               variant="outline"
               className="h-9 rounded-xl border-[hsl(var(--st-border))] bg-white"
-              onClick={handlePrint}
-              disabled={!previewUrl}
+              onClick={() => void handlePrint()}
+              disabled={printing || downloading}
             >
               <Printer className="mr-1.5 h-4 w-4" />
-              Print
+              {printing ? "Preparing…" : "Print"}
             </Button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -492,9 +499,10 @@ export default function ResultDetailPage() {
           <div className="grid min-h-0 flex-1 gap-3 overflow-y-auto lg:grid-cols-[minmax(0,1.7fr)_minmax(17rem,22rem)] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden">
             <section className="st-card flex min-h-[min(52vh,28rem)] flex-col overflow-hidden rounded-2xl bg-[#1f2933] sm:min-h-[min(58vh,36rem)] lg:h-full lg:min-h-0">
               <div className="flex shrink-0 items-center justify-between border-b border-white/10 px-3 py-2 text-xs text-white/80">
-                <span>Document viewer</span>
+                <span>{preview.stamped ? "Print-ready document (with access code)" : "Document viewer"}</span>
                 <span className="uppercase tracking-wide">{fileType || "file"}</span>
               </div>
+              {preview.missingAccessCode ? <MissingAccessCodeNotice /> : null}
               <div className="relative min-h-0 flex-1 bg-[#111827]">
                 {loadingPreview ? (
                   <div className="absolute inset-0 flex items-center justify-center text-sm text-white/70">

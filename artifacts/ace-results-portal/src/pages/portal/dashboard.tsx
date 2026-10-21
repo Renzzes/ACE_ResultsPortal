@@ -35,6 +35,7 @@ import {
   getStoredPortalResultAccessCode,
   getStoredPortalResultUnlockToken,
   portalDocumentOpenErrorMessage,
+  requestPortalAccessCode,
   unlockPortalResult,
 } from "@/lib/portal-results-access";
 import { fetchPortalMessageUnreadCount } from "@/lib/comms-api";
@@ -98,6 +99,7 @@ export default function PortalDashboardPage() {
   const [unlockError, setUnlockError] = useState<string | null>(null);
   const [requestBusy, setRequestBusy] = useState(false);
   const [requestMessage, setRequestMessage] = useState<string | null>(null);
+  const [requestSucceeded, setRequestSucceeded] = useState(true);
   const [documentPickerOpen, setDocumentPickerOpen] = useState(false);
   const [documentOpening, setDocumentOpening] = useState(false);
   const [unlockResultId, setUnlockResultId] = useState<number | null>(null);
@@ -215,32 +217,14 @@ export default function PortalDashboardPage() {
     if (target) void openResultDocument(target);
   }
 
-  async function handleRequestAccessCode() {
+  async function handleRequestAccessCode(email: string) {
     setRequestBusy(true);
     setRequestMessage(null);
-    try {
-      const response = await fetch("/api/portal/request-access-code", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${portalAuth.token ?? ""}`,
-        },
-      });
-      const data = (await response.json().catch(() => ({}))) as { error?: string; message?: string };
-      if (!response.ok) {
-        setRequestMessage(data.error ?? "Could not send your request. Try again later.");
-        return;
-      }
-      const message =
-        data.message ??
-        "Your request was sent. Hospital staff will email a new access code when ready.";
-      setRequestMessage(message);
-      toast({ title: "Access code requested", description: message });
-    } catch {
-      setRequestMessage("Could not send your request. Try again later.");
-    } finally {
-      setRequestBusy(false);
-    }
+    const outcome = await requestPortalAccessCode({ resultId: unlockResultId, email });
+    setRequestBusy(false);
+    setRequestSucceeded(outcome.ok);
+    setRequestMessage(outcome.message);
+    if (outcome.ok) toast({ title: "Access code requested", description: outcome.message });
   }
 
   function handleUnlockAndView() {
@@ -292,6 +276,8 @@ export default function PortalDashboardPage() {
         error={unlockError}
         requestBusy={requestBusy}
         requestMessage={requestMessage}
+        requestSucceeded={requestSucceeded}
+        defaultEmail={patient?.email ?? null}
         documentTitle={
           unlockResultId != null
             ? (() => {
@@ -307,7 +293,7 @@ export default function PortalDashboardPage() {
           setUnlockOpen(false);
           setUnlockResultId(null);
         }}
-        onRequestAccessCode={() => void handleRequestAccessCode()}
+        onRequestAccessCode={(email) => void handleRequestAccessCode(email)}
       />
 
       <PortalDocumentPickerDialog

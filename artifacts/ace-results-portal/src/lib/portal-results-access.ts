@@ -124,6 +124,39 @@ export async function unlockPortalResult(
   return { ok: true };
 }
 
+/**
+ * Forgot Access Code: asks staff to issue a new code for this document and email it
+ * to the address the patient chose (may differ from the profile email).
+ */
+export async function requestPortalAccessCode(input: {
+  resultId: number | null;
+  email: string;
+}): Promise<{ ok: boolean; message: string }> {
+  try {
+    const response = await fetch("/api/portal/request-access-code", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${sessionStorage.getItem("ace_portal_token") ?? ""}`,
+      },
+      body: JSON.stringify({
+        email: input.email.trim(),
+        ...(input.resultId != null ? { resultId: input.resultId } : {}),
+      }),
+    });
+    const data = (await response.json().catch(() => ({}))) as { error?: string; message?: string };
+    if (!response.ok) {
+      return { ok: false, message: data.error ?? "Could not send your request. Try again later." };
+    }
+    return {
+      ok: true,
+      message: data.message ?? "Your request was sent. Hospital staff will email a new access code when ready.",
+    };
+  } catch {
+    return { ok: false, message: "Could not send your request. Try again later." };
+  }
+}
+
 /** @deprecated Use unlockPortalResult(resultId, code). */
 export async function unlockPortalResults(accessCode: string): Promise<{ ok: boolean; error?: string }> {
   void accessCode;

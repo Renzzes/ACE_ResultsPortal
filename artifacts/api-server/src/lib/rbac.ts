@@ -48,6 +48,14 @@ export function canRegenerateAccessCode(role: string): boolean {
   return roleHasPermission(role, "patients") && role !== "physician";
 }
 
+/**
+ * Contact-only edit (email + mobile) for the Staff Desk. Same population that may issue
+ * document access codes, which need a reachable patient email. Name/DOB stay with canEditPatients.
+ */
+export function canEditPatientContact(role: string): boolean {
+  return roleHasPermission(role, "patients") && role !== "physician" && role !== "patient";
+}
+
 export function canAssignPhysicians(role: string): boolean {
   return roleHasPermission(role, "patients") && (role === "super_admin" || role === "medical_records");
 }

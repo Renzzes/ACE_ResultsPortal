@@ -315,6 +315,18 @@ export type ResultAssignedPhysiciansItem = {
   name?: string;
 };
 
+/**
+ * @nullable
+ */
+export type ResultAccessCodeEmailStatus = typeof ResultAccessCodeEmailStatus[keyof typeof ResultAccessCodeEmailStatus] | null;
+
+
+export const ResultAccessCodeEmailStatus = {
+  none: 'none',
+  accepted: 'accepted',
+  failed: 'failed',
+} as const;
+
 export interface StaffResultReview {
   physicianId: number;
   physicianName: string;
@@ -363,6 +375,14 @@ export interface Result {
      */
   assignedPhysician?: ResultAssignedPhysician;
   assignedPhysicians?: ResultAssignedPhysiciansItem[];
+  /** True when a per-document access code is active. The code itself is never returned here. */
+  hasAccessCode?: boolean;
+  /** @nullable */
+  accessCodeIssuedAt?: string | null;
+  /** @nullable */
+  accessCodeEmailedAt?: string | null;
+  /** @nullable */
+  accessCodeEmailStatus?: ResultAccessCodeEmailStatus;
   /** Staff view of assigned physicians left-joined to their reviews. Omitted when review storage is not installed, and omitted from physician responses. */
   reviews?: StaffResultReview[];
   myReview?: PhysicianResultReview;
@@ -1133,6 +1153,31 @@ export type ListPatientsParams = {
 search?: string;
 page?: number;
 limit?: number;
+};
+
+export type UpdatePatientContactBody = {
+  /**
+     * @maxLength 255
+     * @nullable
+     */
+  email?: string | null;
+  /**
+     * @maxLength 20
+     * @nullable
+     */
+  mobileNumber?: string | null;
+};
+
+export type GetPatientAccessCodeRequest200 = {
+  requested: boolean;
+  /** @nullable */
+  requestedAt: string | null;
+  /** @nullable */
+  email: string | null;
+  /** @nullable */
+  resultId: number | null;
+  /** @nullable */
+  profileEmail: string | null;
 };
 
 export type ListPhysiciansParams = {

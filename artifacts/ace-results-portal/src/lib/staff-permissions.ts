@@ -46,6 +46,11 @@ export function canEditPatientsUi(role: string | undefined): boolean {
   return role === "super_admin" || role === "medical_records";
 }
 
+/** Email + mobile only; mirrors server canEditPatientContact. */
+export function canEditPatientContactUi(role: string | undefined): boolean {
+  return Boolean(role) && role !== "physician" && role !== "patient";
+}
+
 export function canAssignPhysiciansUi(role: string | undefined): boolean {
   return role === "super_admin" || role === "medical_records";
 }

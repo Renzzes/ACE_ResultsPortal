@@ -59,6 +59,7 @@ import type {
   ForbiddenResponse,
   GetMessageUnreadCount200,
   GetNotificationUnreadCount200,
+  GetPatientAccessCodeRequest200,
   GetPortalMessageUnreadCount200,
   GetPortalNotificationUnreadCount200,
   GetRecentActivityParams,
@@ -117,6 +118,7 @@ import type {
   SessionRefreshResponse,
   TooManyRequestsResponse,
   UnauthorizedResponse,
+  UpdatePatientContactBody,
   User,
   UserActivityStat,
   UserInput,
@@ -1510,6 +1512,163 @@ export const useRegenerateAccessCode = <TError = ErrorType<UnauthorizedResponse 
       > => {
       return useMutation(getRegenerateAccessCodeMutationOptions(options));
     }
+
+export const getUpdatePatientContactUrl = (id: number,) => {
+
+
+
+
+  return `/api/patients/${id}/contact`
+}
+
+/**
+ * Requires staff access JWT and the `patients` permission; physicians are denied.
+Department staff are limited to patients in their department scope.
+Only email and mobile number can change here; a blank value clears the field.
+
+ * @summary Update patient email and/or mobile number (Staff Desk)
+ */
+export const updatePatientContact = async (id: number,
+    updatePatientContactBody: UpdatePatientContactBody, options?: RequestInit): Promise<Patient> => {
+
+  return customFetch<Patient>(getUpdatePatientContactUrl(id),
+  {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      updatePatientContactBody,)
+  }
+);}
+
+
+
+
+export const getUpdatePatientContactMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updatePatientContact>>, TError,{id: number;data: BodyType<UpdatePatientContactBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updatePatientContact>>, TError,{id: number;data: BodyType<UpdatePatientContactBody>}, TContext> => {
+
+const mutationKey = ['updatePatientContact'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updatePatientContact>>, {id: number;data: BodyType<UpdatePatientContactBody>}> = (props) => {
+          const {id,data} = props ?? {};
+
+          return  updatePatientContact(id,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdatePatientContactMutationResult = NonNullable<Awaited<ReturnType<typeof updatePatientContact>>>
+    export type UpdatePatientContactMutationBody = BodyType<UpdatePatientContactBody>
+    export type UpdatePatientContactMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>
+
+    /**
+ * @summary Update patient email and/or mobile number (Staff Desk)
+ */
+export const useUpdatePatientContact = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updatePatientContact>>, TError,{id: number;data: BodyType<UpdatePatientContactBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updatePatientContact>>,
+        TError,
+        {id: number;data: BodyType<UpdatePatientContactBody>},
+        TContext
+      > => {
+      return useMutation(getUpdatePatientContactMutationOptions(options));
+    }
+
+export const getGetPatientAccessCodeRequestUrl = (id: number,) => {
+
+
+
+
+  return `/api/patients/${id}/access-code-request`
+}
+
+/**
+ * Requires staff access JWT and permission to issue document access codes.
+`email` is the address the patient asked the new code to be sent to (may differ from the profile email).
+`email` and `resultId` are null until migration 020 is applied.
+
+ * @summary Open Forgot Access Code request for a patient
+ */
+export const getPatientAccessCodeRequest = async (id: number, options?: RequestInit): Promise<GetPatientAccessCodeRequest200> => {
+
+  return customFetch<GetPatientAccessCodeRequest200>(getGetPatientAccessCodeRequestUrl(id),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPatientAccessCodeRequestQueryKey = (id: number,) => {
+    return [
+    `/api/patients/${id}/access-code-request`
+    ] as const;
+    }
+
+
+export const getGetPatientAccessCodeRequestQueryOptions = <TData = Awaited<ReturnType<typeof getPatientAccessCodeRequest>>, TError = ErrorType<UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>>(id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPatientAccessCodeRequest>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPatientAccessCodeRequestQueryKey(id);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPatientAccessCodeRequest>>> = ({ signal }) => getPatientAccessCodeRequest(id, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: !!(id), ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPatientAccessCodeRequest>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetPatientAccessCodeRequestQueryResult = NonNullable<Awaited<ReturnType<typeof getPatientAccessCodeRequest>>>
+export type GetPatientAccessCodeRequestQueryError = ErrorType<UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>
+
+
+/**
+ * @summary Open Forgot Access Code request for a patient
+ */
+
+export function useGetPatientAccessCodeRequest<TData = Awaited<ReturnType<typeof getPatientAccessCodeRequest>>, TError = ErrorType<UnauthorizedResponse | ForbiddenResponse | NotFoundResponse>>(
+ id: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getPatientAccessCodeRequest>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetPatientAccessCodeRequestQueryOptions(id,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
 
 export const getListPatientResultsStaffUrl = (id: number,) => {
 

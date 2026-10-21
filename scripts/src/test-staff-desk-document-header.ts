@@ -196,19 +196,42 @@ test("print-ready route keeps authorization + revealResultAccessCodeForPrint", (
 });
 
 test("staff preview Print/Download require print-ready; no unstamped fallback", () => {
+  const helper = read("artifacts/ace-results-portal/src/components/staff/print-ready.ts");
+  assert.match(helper, /\/print-ready/);
+  assert.match(helper, /ACCESS_TOKEN_KEY/);
+  assert.match(helper, /Authorization/);
+  assert.match(helper, /params\.set\("download", "1"\)/);
+  assert.match(helper, /params\.set\("purpose", "preview"\)/);
+
   const preview = read("artifacts/ace-results-portal/src/components/staff/document-preview.tsx");
-  assert.match(preview, /print-ready/);
-  assert.match(preview, /fetchPrintReadyBlob/);
-  assert.match(preview, /ACCESS_TOKEN_KEY/);
-  assert.match(preview, /Authorization/);
-  assert.match(preview, /download=1/);
+  assert.match(preview, /fetchPrintReadyBlob\(result\.id, "print"\)/);
+  assert.match(preview, /fetchPrintReadyBlob\(result\.id, "download"\)/);
   assert.match(preview, /staffPrintReadyErrorMessage/);
   assert.match(preview, /Document access code required/);
   // Must not silently open/download the original preview URL or raw download URL on failure.
   assert.doesNotMatch(preview, /Fallback: original file/);
   assert.doesNotMatch(preview, /window\.open\(previewUrl/);
-  const downloadFn = preview.slice(preview.indexOf("const handleDownload"), preview.indexOf("const fileType"));
-  assert.doesNotMatch(downloadFn, /getResultDownloadUrl/);
+  assert.doesNotMatch(preview, /getResultDownloadUrl/);
+});
+
+test("Staff Desk result page Print/Download use the stamped PDF and preview shows the header", () => {
+  const page = read("artifacts/ace-results-portal/src/pages/results/detail.tsx");
+  assert.match(page, /useStaffDocumentPreview\(result\?\.id\)/);
+  const handlers = page.slice(page.indexOf("const handleDownload"), page.indexOf("const handleArchive"));
+  assert.match(handlers, /fetchPrintReadyBlob\(result\.id, "download"\)/);
+  assert.match(handlers, /fetchPrintReadyBlob\(result\.id, "print"\)/);
+  assert.match(handlers, /staffPrintReadyErrorMessage/);
+  // The raw original must never be printed or downloaded from this page.
+  assert.doesNotMatch(page, /getResultDownloadUrl/);
+  assert.doesNotMatch(page, /window\.open\(previewUrl/);
+  assert.match(page, /MissingAccessCodeNotice/);
+});
+
+test("print-ready previews are audited as views, not downloads", () => {
+  const route = read("artifacts/api-server/src/routes/results.ts");
+  const slice = route.slice(route.indexOf('router.get("/results/:id/print-ready"'));
+  assert.match(slice, /asPreview = String\(req\.query\.purpose \?\? ""\) === "preview"/);
+  assert.match(slice, /action: asPreview \? "view" : "download"/);
 });
 
 test("multipage PDF keeps page count; every page has Document Access Code", async () => {

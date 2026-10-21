@@ -40,6 +40,7 @@ import {
   canAssignPhysicians,
   canCreatePatients,
   canDeletePatients,
+  canEditPatientContact,
   canEditPatients,
   canRegenerateAccessCode,
   resolveResultCategoryScope,
@@ -67,6 +68,7 @@ import {
   rememberRegistrationAccessCode,
 } from "../lib/registration-access-code-cache";
 import { normalizePortalEmail } from "../lib/portal-profile";
+import { isValidRecipientEmail, normalizeRecipientEmail } from "../lib/result-access-code";
 import { logger } from "../lib/logger";
 import type { Request, Response } from "express";
 
@@ -574,6 +576,122 @@ router.patch("/patients/:id", requireAuth, async (req, res): Promise<void> => {
     userName: req.user!.username,
     patientHisId: patient.patientHisId,
     details: "Updated patient record",
+  });
+
+  const resultCount = await resultsRepo.countResultsForPatient(patient.id);
+  res.json(formatPatient(patient, resultCount));
+});
+
+/** Open Forgot Access Code request: which document and which email the patient asked for. */
+router.get("/patients/:id/access-code-request", requireAuth, async (req, res): Promise<void> => {
+  if (!canRegenerateAccessCode(req.user!.role)) {
+    await denyAccess(req, res, {
+      error: "Forbidden",
+      details: "Unauthorized attempt to view access-code request",
+    });
+    return;
+  }
+  const id = parseInt(String(req.params.id), 10);
+  if (!Number.isFinite(id) || id <= 0) {
+    res.status(400).json({ error: "Invalid patient id" });
+    return;
+  }
+  const patient = await patientsRepo.findPatientById(id);
+  if (!patient) {
+    res.status(404).json({ error: "Patient not found" });
+    return;
+  }
+  if (!(await enforceDepartmentPatient(req, res, patient.id, patient.patientHisId))) {
+    return;
+  }
+  const request = await patientsRepo.getAccessCodeRequest(id);
+  res.json({
+    requested: Boolean(request?.requestedAt),
+    requestedAt: request?.requestedAt ? request.requestedAt.toISOString() : null,
+    email: request?.email ?? null,
+    resultId: request?.resultId ?? null,
+    profileEmail: resolvePatientPortalEmail(patient.email) ?? patient.email ?? null,
+  });
+});
+
+const MOBILE_NUMBER_PATTERN = /^[0-9+()\-\s]{7,20}$/;
+
+/** Parses an optional contact field: absent → unchanged, blank → cleared. */
+function parseContactField(value: unknown): { ok: true; value: string | null | undefined } | { ok: false } {
+  if (value === undefined) return { ok: true, value: undefined };
+  if (value === null) return { ok: true, value: null };
+  if (typeof value !== "string") return { ok: false };
+  const trimmed = value.trim();
+  return { ok: true, value: trimmed === "" ? null : trimmed };
+}
+
+/**
+ * Staff Desk contact edit: email + mobile only, for staff allowed to issue access codes.
+ * Name, date of birth, and HIS ID remain restricted to PATCH /patients/:id.
+ */
+router.patch("/patients/:id/contact", requireAuth, async (req, res): Promise<void> => {
+  if (!canEditPatientContact(req.user!.role)) {
+    await denyAccess(req, res, {
+      error: "Forbidden",
+      details: "Unauthorized attempt to modify patient contact details",
+    });
+    return;
+  }
+  const id = parseInt(String(req.params.id), 10);
+  if (!Number.isFinite(id) || id <= 0) {
+    res.status(400).json({ error: "Invalid patient id" });
+    return;
+  }
+
+  const email = parseContactField(req.body?.email);
+  const mobile = parseContactField(req.body?.mobileNumber);
+  if (!email.ok || !mobile.ok) {
+    res.status(400).json({ error: "Email and mobile number must be text." });
+    return;
+  }
+  if (email.value === undefined && mobile.value === undefined) {
+    res.status(400).json({ error: "Provide an email address or mobile number to update." });
+    return;
+  }
+  const nextEmail = email.value == null ? email.value : normalizeRecipientEmail(email.value);
+  if (nextEmail && !isValidRecipientEmail(nextEmail)) {
+    res.status(400).json({ error: "Enter a valid email address." });
+    return;
+  }
+  if (mobile.value && !MOBILE_NUMBER_PATTERN.test(mobile.value)) {
+    res.status(400).json({ error: "Enter a valid mobile number (digits, spaces, +, -, or parentheses)." });
+    return;
+  }
+
+  const existing = await patientsRepo.findPatientById(id);
+  if (!existing) {
+    res.status(404).json({ error: "Patient not found" });
+    return;
+  }
+  if (!(await enforceDepartmentPatient(req, res, existing.id, existing.patientHisId))) {
+    return;
+  }
+
+  const patient = await patientsRepo.updatePatient(id, {
+    ...(nextEmail !== undefined ? { email: nextEmail } : {}),
+    ...(mobile.value !== undefined ? { mobileNumber: mobile.value } : {}),
+  });
+  if (!patient) {
+    res.status(404).json({ error: "Patient not found" });
+    return;
+  }
+
+  const changed = [
+    nextEmail !== undefined && nextEmail !== (existing.email ?? null) ? "email" : null,
+    mobile.value !== undefined && mobile.value !== (existing.mobileNumber ?? null) ? "mobileNumber" : null,
+  ].filter(Boolean);
+  await logAudit({
+    action: "edit",
+    req,
+    userId: req.user!.userId,
+    userName: req.user!.username,
+    patientHisId: patient.patientHisId,
+    details: JSON.stringify({ operation: "patient_contact_update", fields: changed }),
   });
 
   const resultCount = await resultsRepo.countResultsForPatient(patient.id);

@@ -1,5 +1,4 @@
-import { useEffect, useState } from "react";
-import { getResultDownloadUrl } from "@workspace/api-client-react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -9,8 +8,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { StaffResultAssignmentControl } from "@/components/staff/result-assignment-control";
+import {
+  downloadBlob,
+  fetchPrintReadyBlob,
+  openBlobForPrint,
+  useStaffDocumentPreview,
+} from "@/components/staff/print-ready";
 import { useToast } from "@/hooks/use-toast";
-import { ACCESS_TOKEN_KEY } from "@/lib/workflow-stability";
 import { Archive, Download, FileText, Printer, Trash2, Unlock } from "lucide-react";
 
 /** Safe user-facing copy for print-ready failures (no secrets / PHI). */
@@ -48,6 +52,20 @@ export function staffPrintReadyErrorMessage(
     title: "Unable to prepare document",
     description: "The branded print-ready PDF could not be created. Try again or contact support.",
   };
+}
+
+/** Shown when a result has no document access code, so it cannot be printed or downloaded yet. */
+export function MissingAccessCodeNotice() {
+  return (
+    <div className="border-b border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900" role="status">
+      <p className="font-semibold">Document access code required</p>
+      <p className="mt-0.5">
+        This document has no access code yet, so this preview shows the original file without the ACE header.
+        Issue a code from the patient record (Regenerate Document Access Code) to print or download it with the
+        access code on every page.
+      </p>
+    </div>
+  );
 }
 
 export type StaffPreviewResult = {
@@ -107,11 +125,6 @@ const CATEGORY_LABELS: Record<string, string> = {
   ct_scan: "CT Scan", mri: "MRI", ecg: "ECG", echo_2d: "2D Echo",
   rehabilitation: "Rehabilitation", other: "Other Diagnostics",
 };
-
-function withInline(url: string) {
-  const sep = url.includes("?") ? "&" : "?";
-  return `${url}${sep}inline=1`;
-}
 
 export function StaffResultPreviewDialog({
   open,
@@ -200,85 +213,25 @@ export function StaffResultPreviewPane({
   const { toast } = useToast();
   const [downloading, setDownloading] = useState(false);
   const [printing, setPrinting] = useState(false);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [previewError, setPreviewError] = useState<string | null>(null);
-  const [loadingPreview, setLoadingPreview] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    if (!result?.id) {
-      setPreviewUrl(null);
-      setPreviewError(null);
-      return;
-    }
-    setLoadingPreview(true);
-    setPreviewError(null);
-    setPreviewUrl(null);
-    void getResultDownloadUrl(result.id)
-      .then((data) => {
-        if (cancelled) return;
-        if (!data?.url) {
-          setPreviewError("Preview link unavailable.");
-          return;
-        }
-        setPreviewUrl(withInline(data.url));
-      })
-      .catch(() => {
-        if (!cancelled) setPreviewError("You don't have permission to view this file.");
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingPreview(false);
-      });
-    return () => { cancelled = true; };
-  }, [result?.id]);
+  const preview = useStaffDocumentPreview(result?.id);
+  const previewUrl = preview.url;
+  const previewError = preview.error;
+  const loadingPreview = preview.loading;
 
   if (!result) return null;
 
-  /**
-   * Print and Download require a successful print-ready PDF.
-   * Never fall back to the unstamped original file.
-   */
-  async function fetchPrintReadyBlob(
-    resultId: number,
-    asDownload: boolean,
-  ): Promise<{ ok: true; blob: Blob } | { ok: false; status: number; error?: string }> {
-    const token = sessionStorage.getItem(ACCESS_TOKEN_KEY) ?? "";
-    const qs = asDownload ? "?download=1" : "";
-    const response = await fetch(`/api/results/${resultId}/print-ready${qs}`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-      credentials: "include",
-    });
-    if (!response.ok) {
-      let error: string | undefined;
-      try {
-        const body = (await response.json()) as { error?: string };
-        if (typeof body?.error === "string") error = body.error;
-      } catch {
-        /* ignore non-JSON */
-      }
-      return { ok: false, status: response.status, error };
-    }
-    return { ok: true, blob: await response.blob() };
-  }
-
+  // Print and Download require a successful print-ready PDF. Never fall back to the unstamped original.
   const handlePrint = async () => {
     if (!result) return;
     setPrinting(true);
     try {
-      const outcome = await fetchPrintReadyBlob(result.id, false);
+      const outcome = await fetchPrintReadyBlob(result.id, "print");
       if (!outcome.ok) {
         const message = staffPrintReadyErrorMessage(outcome.status, outcome.error);
         toast({ title: message.title, description: message.description, variant: "destructive" });
         return;
       }
-      const objectUrl = URL.createObjectURL(outcome.blob);
-      const win = window.open(objectUrl, "_blank");
-      if (win) {
-        win.focus();
-        window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
-        return;
-      }
-      URL.revokeObjectURL(objectUrl);
+      if (openBlobForPrint(outcome.blob)) return;
       toast({
         title: "Pop-up blocked",
         description: "Allow pop-ups for this site to open the print-ready document.",
@@ -299,20 +252,13 @@ export function StaffResultPreviewPane({
     if (!result) return;
     setDownloading(true);
     try {
-      const outcome = await fetchPrintReadyBlob(result.id, true);
+      const outcome = await fetchPrintReadyBlob(result.id, "download");
       if (!outcome.ok) {
         const message = staffPrintReadyErrorMessage(outcome.status, outcome.error);
         toast({ title: message.title, description: message.description, variant: "destructive" });
         return;
       }
-      const objectUrl = URL.createObjectURL(outcome.blob);
-      const link = document.createElement("a");
-      link.href = objectUrl;
-      link.download = `ACE-${result.originalFileName.replace(/\.pdf$/i, "")}.pdf`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      URL.revokeObjectURL(objectUrl);
+      downloadBlob(outcome.blob, result.originalFileName);
     } catch {
       toast({
         title: "Unable to prepare document",
@@ -325,8 +271,9 @@ export function StaffResultPreviewPane({
   };
 
   const fileType = (result.fileType ?? "").toLowerCase();
-  const isImage = fileType === "jpeg" || fileType === "png" || fileType === "jpg";
-  const isPdf = fileType === "pdf";
+  // The stamped preview is always a PDF, even when the original upload is an image.
+  const isImage = !preview.stamped && (fileType === "jpeg" || fileType === "png" || fileType === "jpg");
+  const isPdf = preview.stamped || fileType === "pdf";
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -453,6 +400,7 @@ export function StaffResultPreviewPane({
           })()}
         </div>
       </div>
+      {preview.missingAccessCode ? <MissingAccessCodeNotice /> : null}
       <div className="min-h-0 flex-1 overflow-hidden bg-[hsl(var(--st-cream))] p-3">
         {loadingPreview ? (
           <div className="flex h-full items-center justify-center text-sm text-muted-foreground">Loading preview…</div>

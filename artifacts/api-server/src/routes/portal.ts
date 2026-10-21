@@ -67,7 +67,11 @@ import {
   RESULTS_ACCESS_REQUIRED_ERROR,
   verifyPortalResultAccessCode,
 } from "../lib/portal-result-access";
-import { verifyResultAccessCode } from "../lib/result-access-code";
+import {
+  isValidRecipientEmail,
+  normalizeRecipientEmail,
+  verifyResultAccessCode,
+} from "../lib/result-access-code";
 import { isValidPortalPassword } from "../lib/portal-password-policy";
 import {
   completeForcedPasswordChange,
@@ -1205,20 +1209,48 @@ router.post("/portal/request-access-code", requirePortalAuth, portalLimiter, asy
     return;
   }
 
-  const updated = await patientsRepo.setAccessCodeRequestedAt(patient.id);
+  // Optional delivery address chosen by the patient (may differ from the profile email).
+  const rawEmail = typeof req.body?.email === "string" ? req.body.email : "";
+  const deliveryEmail = rawEmail.trim() ? normalizeRecipientEmail(rawEmail) : null;
+  if (deliveryEmail && !isValidRecipientEmail(deliveryEmail)) {
+    res.status(400).json({ error: "Enter a valid email address to receive the access code." });
+    return;
+  }
+
+  // Optional document the request is for; must be this patient's released result.
+  let requestedResult: Awaited<ReturnType<typeof resultsRepo.findResultById>> = undefined;
+  if (req.body?.resultId != null) {
+    const resultId = Number(req.body.resultId);
+    if (!Number.isInteger(resultId) || resultId <= 0) {
+      res.status(400).json({ error: "Invalid document." });
+      return;
+    }
+    requestedResult = await resultsRepo.findResultById(resultId);
+    if (!requestedResult || !canPortalAccessResult(requestedResult, req.portalUser!.patientId)) {
+      res.status(404).json({ error: "Result not found or not yet released" });
+      return;
+    }
+  }
+
+  const { patient: updated } = await patientsRepo.recordAccessCodeRequest(patient.id, {
+    email: deliveryEmail,
+    resultId: requestedResult?.id ?? null,
+  });
   if (!updated) {
     res.status(404).json({ error: "Patient not found" });
     return;
   }
 
   const patientLabel = `${patient.firstName} ${patient.lastName}`.trim();
+  const documentPart = requestedResult ? ` for "${requestedResult.originalFileName}"` : "";
+  const deliveryPart = deliveryEmail ? ` Send it to: ${deliveryEmail}.` : "";
   let notified = 0;
   if (await notificationsRepo.messagingSchemaReady()) {
     const adminIds = await notificationsRepo.listActiveAdminUserIds();
     notified = await notificationsRepo.insertNotificationsDeduped(adminIds, {
       type: "access_code_requested",
       title: "Access code requested",
-      body: `${patientLabel} (HIS ${patient.patientHisId}) requested a new results access code.`,
+      body: `${patientLabel} (HIS ${patient.patientHisId}) requested a new document access code${documentPart}.${deliveryPart}`,
       entityType: "patient",
       entityId: patient.id,
       priority: "important",
@@ -1234,13 +1266,16 @@ router.post("/portal/request-access-code", requirePortalAuth, portalLimiter, asy
       operation: "portal_access_code_requested",
       result: "success",
       notified,
+      resultId: requestedResult?.id ?? null,
+      deliveryEmailProvided: Boolean(deliveryEmail),
     }),
   });
 
   res.json({
     success: true,
-    message:
-      "Your request was sent to ACE Medical Center Cebu. Staff will issue a new access code and email it when ready.",
+    message: deliveryEmail
+      ? `Your request was sent to ACE Medical Center Cebu. Staff will issue a new access code and email it to ${deliveryEmail}.`
+      : "Your request was sent to ACE Medical Center Cebu. Staff will issue a new access code and email it when ready.",
     requestedAt: updated.accessCodeRequestedAt?.toISOString() ?? new Date().toISOString(),
   });
 });

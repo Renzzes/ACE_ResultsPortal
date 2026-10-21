@@ -471,6 +471,69 @@ export const RegenerateAccessCodeResponse = zod.object({
 
 
 /**
+ * Requires staff access JWT and the `patients` permission; physicians are denied.
+Department staff are limited to patients in their department scope.
+Only email and mobile number can change here; a blank value clears the field.
+
+ * @summary Update patient email and/or mobile number (Staff Desk)
+ */
+export const UpdatePatientContactParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const updatePatientContactBodyEmailMax = 255;
+
+export const updatePatientContactBodyMobileNumberMax = 20;
+
+
+
+export const UpdatePatientContactBody = zod.object({
+  "email": zod.string().max(updatePatientContactBodyEmailMax).nullish(),
+  "mobileNumber": zod.string().max(updatePatientContactBodyMobileNumberMax).nullish()
+})
+
+export const UpdatePatientContactResponse = zod.object({
+  "id": zod.number(),
+  "patientHisId": zod.string(),
+  "lastName": zod.string(),
+  "firstName": zod.string(),
+  "middleName": zod.string().nullish(),
+  "dateOfBirth": zod.string(),
+  "mobileNumber": zod.string().nullish(),
+  "email": zod.string().nullish(),
+  "accessCode": zod.string().nullish().describe('Present only immediately after create or regenerate. Stored as a hash thereafter.'),
+  "accessCodeRequestedAt": zod.string().nullish().describe('ISO timestamp when the patient requested a new results access code from admin.'),
+  "createdAt": zod.string(),
+  "updatedAt": zod.string(),
+  "resultCount": zod.number().optional(),
+  "assignedPhysicians": zod.array(zod.object({
+  "id": zod.number(),
+  "name": zod.string()
+})).optional()
+})
+
+
+/**
+ * Requires staff access JWT and permission to issue document access codes.
+`email` is the address the patient asked the new code to be sent to (may differ from the profile email).
+`email` and `resultId` are null until migration 020 is applied.
+
+ * @summary Open Forgot Access Code request for a patient
+ */
+export const GetPatientAccessCodeRequestParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const GetPatientAccessCodeRequestResponse = zod.object({
+  "requested": zod.boolean(),
+  "requestedAt": zod.string().nullable(),
+  "email": zod.string().nullable(),
+  "resultId": zod.number().nullable(),
+  "profileEmail": zod.string().nullable()
+})
+
+
+/**
  * Requires staff access JWT. Physicians must be assigned and receive only `released` results.
 Laboratory/radiology are scoped by category.
 
@@ -507,6 +570,10 @@ export const ListPatientResultsStaffResponseItem = zod.object({
   "id": zod.number().optional(),
   "name": zod.string().optional()
 })).optional(),
+  "hasAccessCode": zod.boolean().optional().describe('True when a per-document access code is active. The code itself is never returned here.'),
+  "accessCodeIssuedAt": zod.string().nullish(),
+  "accessCodeEmailedAt": zod.string().nullish(),
+  "accessCodeEmailStatus": zod.union([zod.literal('none'),zod.literal('accepted'),zod.literal('failed'),zod.literal(null)]).nullish(),
   "reviews": zod.array(zod.object({
   "physicianId": zod.number(),
   "physicianName": zod.string(),
@@ -632,6 +699,10 @@ export const ListResultsResponse = zod.object({
   "id": zod.number().optional(),
   "name": zod.string().optional()
 })).optional(),
+  "hasAccessCode": zod.boolean().optional().describe('True when a per-document access code is active. The code itself is never returned here.'),
+  "accessCodeIssuedAt": zod.string().nullish(),
+  "accessCodeEmailedAt": zod.string().nullish(),
+  "accessCodeEmailStatus": zod.union([zod.literal('none'),zod.literal('accepted'),zod.literal('failed'),zod.literal(null)]).nullish(),
   "reviews": zod.array(zod.object({
   "physicianId": zod.number(),
   "physicianName": zod.string(),
@@ -706,6 +777,10 @@ export const GetResultResponse = zod.object({
   "id": zod.number().optional(),
   "name": zod.string().optional()
 })).optional(),
+  "hasAccessCode": zod.boolean().optional().describe('True when a per-document access code is active. The code itself is never returned here.'),
+  "accessCodeIssuedAt": zod.string().nullish(),
+  "accessCodeEmailedAt": zod.string().nullish(),
+  "accessCodeEmailStatus": zod.union([zod.literal('none'),zod.literal('accepted'),zod.literal('failed'),zod.literal(null)]).nullish(),
   "reviews": zod.array(zod.object({
   "physicianId": zod.number(),
   "physicianName": zod.string(),
@@ -766,6 +841,10 @@ export const UpdateResultResponse = zod.object({
   "id": zod.number().optional(),
   "name": zod.string().optional()
 })).optional(),
+  "hasAccessCode": zod.boolean().optional().describe('True when a per-document access code is active. The code itself is never returned here.'),
+  "accessCodeIssuedAt": zod.string().nullish(),
+  "accessCodeEmailedAt": zod.string().nullish(),
+  "accessCodeEmailStatus": zod.union([zod.literal('none'),zod.literal('accepted'),zod.literal('failed'),zod.literal(null)]).nullish(),
   "reviews": zod.array(zod.object({
   "physicianId": zod.number(),
   "physicianName": zod.string(),
@@ -839,6 +918,10 @@ export const PutResultAssignmentResponse = zod.object({
   "id": zod.number().optional(),
   "name": zod.string().optional()
 })).optional(),
+  "hasAccessCode": zod.boolean().optional().describe('True when a per-document access code is active. The code itself is never returned here.'),
+  "accessCodeIssuedAt": zod.string().nullish(),
+  "accessCodeEmailedAt": zod.string().nullish(),
+  "accessCodeEmailStatus": zod.union([zod.literal('none'),zod.literal('accepted'),zod.literal('failed'),zod.literal(null)]).nullish(),
   "reviews": zod.array(zod.object({
   "physicianId": zod.number(),
   "physicianName": zod.string(),
@@ -922,6 +1005,10 @@ export const ReleaseResultResponse = zod.object({
   "id": zod.number().optional(),
   "name": zod.string().optional()
 })).optional(),
+  "hasAccessCode": zod.boolean().optional().describe('True when a per-document access code is active. The code itself is never returned here.'),
+  "accessCodeIssuedAt": zod.string().nullish(),
+  "accessCodeEmailedAt": zod.string().nullish(),
+  "accessCodeEmailStatus": zod.union([zod.literal('none'),zod.literal('accepted'),zod.literal('failed'),zod.literal(null)]).nullish(),
   "reviews": zod.array(zod.object({
   "physicianId": zod.number(),
   "physicianName": zod.string(),
@@ -1658,6 +1745,10 @@ export const ListPatientResultsPhysicianResponseItem = zod.object({
   "id": zod.number().optional(),
   "name": zod.string().optional()
 })).optional(),
+  "hasAccessCode": zod.boolean().optional().describe('True when a per-document access code is active. The code itself is never returned here.'),
+  "accessCodeIssuedAt": zod.string().nullish(),
+  "accessCodeEmailedAt": zod.string().nullish(),
+  "accessCodeEmailStatus": zod.union([zod.literal('none'),zod.literal('accepted'),zod.literal('failed'),zod.literal(null)]).nullish(),
   "reviews": zod.array(zod.object({
   "physicianId": zod.number(),
   "physicianName": zod.string(),
@@ -2048,6 +2139,10 @@ export const RestoreArchivedResultResponse = zod.object({
   "id": zod.number().optional(),
   "name": zod.string().optional()
 })).optional(),
+  "hasAccessCode": zod.boolean().optional().describe('True when a per-document access code is active. The code itself is never returned here.'),
+  "accessCodeIssuedAt": zod.string().nullish(),
+  "accessCodeEmailedAt": zod.string().nullish(),
+  "accessCodeEmailStatus": zod.union([zod.literal('none'),zod.literal('accepted'),zod.literal('failed'),zod.literal(null)]).nullish(),
   "reviews": zod.array(zod.object({
   "physicianId": zod.number(),
   "physicianName": zod.string(),

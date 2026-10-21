@@ -82,8 +82,9 @@ test("admin patient accounts no longer issue patient-level codes that cannot unl
   assert.doesNotMatch(admin, /useRegenerateAccessCode/);
   assert.doesNotMatch(admin, /\/email-access-code/);
   assert.doesNotMatch(admin, /Issue & Email New Code/);
-  assert.match(admin, /Regenerate Document Access Code/);
-  assert.match(admin, /href=\{`\/patients\/\$\{viewing\.id\}`\}/);
+  // Stays in the admin portal: per-document codes are issued from an admin dialog.
+  assert.match(admin, /<DocumentAccessCodesDialog/);
+  assert.doesNotMatch(admin, /href=\{`\/patients\//);
 });
 
 test("per-document regenerate clears the patient's Forgot Access Code request", () => {

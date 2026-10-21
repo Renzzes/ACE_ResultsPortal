@@ -1,8 +1,8 @@
 import { useMemo, useState } from "react";
-import { Link } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { AdminLayout } from "@/components/layout/admin-layout";
 import { PasswordDialog } from "@/components/admin/account-dialog";
+import { DocumentAccessCodesDialog } from "@/components/admin/document-access-codes-dialog";
 import { AdminCard, AdminTable, StatusPill } from "@/components/admin/shared";
 import {
   Dialog,
@@ -77,6 +77,7 @@ export default function AdminPatientsPage() {
   const [search, setSearch] = useState("");
   const [viewing, setViewing] = useState<AdminPatientAccount | null>(null);
   const [passwordFor, setPasswordFor] = useState<AdminPatientAccount | null>(null);
+  const [codesFor, setCodesFor] = useState<AdminPatientAccount | null>(null);
   const [resetting, setResetting] = useState(false);
 
   const params = { search: search || undefined, limit: 50 };
@@ -120,8 +121,8 @@ export default function AdminPatientsPage() {
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-sm text-[#64706A]">
             View portal accounts and access-code requests. Access codes are issued per document. To answer a
-            Forgot Access Code request, open the patient record and use Regenerate Document Access Code on the
-            document the patient needs — the new code is emailed and the old one stops working.
+            Forgot Access Code request, click the document-code icon to issue a new code for the requested
+            document and email it — the old code for that document stops working.
           </p>
           <Input
             value={search}
@@ -176,14 +177,15 @@ export default function AdminPatientsPage() {
                     >
                       <KeyRound className="h-4 w-4" />
                     </button>
-                    <Link
-                      href={`/patients/${patient.id}`}
+                    <button
+                      type="button"
                       className="rounded-lg p-1.5 text-[#64706A] hover:bg-[#F6F4EF]"
                       aria-label="Manage document access codes"
                       title="Manage document access codes"
+                      onClick={() => setCodesFor(patient)}
                     >
                       <FileKey2 className="h-4 w-4" />
-                    </Link>
+                    </button>
                   </div>
                 </td>
               </tr>
@@ -223,20 +225,32 @@ export default function AdminPatientsPage() {
           {viewing ? (
             <div className="mt-3 space-y-2">
               <p className="text-xs text-[#64706A]">
-                Each document has its own access code. Open the patient record, find the document the patient
-                needs, and choose <strong>Regenerate Document Access Code</strong>. The new code is emailed to the
-                patient and the previous code for that document stops working.
+                Each document has its own access code. Use <strong>Manage document access codes</strong> to issue a
+                new code for the document the patient needs and email it. The previous code for that document stops
+                working.
               </p>
-              <Button asChild className="h-11 w-full gap-2 bg-[#2F7D4A] text-white hover:bg-[#25653C]">
-                <Link href={`/patients/${viewing.id}`}>
-                  <FileKey2 className="h-4 w-4" />
-                  Open patient documents
-                </Link>
+              <Button
+                type="button"
+                className="h-11 w-full gap-2 bg-[#2F7D4A] text-white hover:bg-[#25653C]"
+                onClick={() => {
+                  setCodesFor(viewing);
+                  setViewing(null);
+                }}
+              >
+                <FileKey2 className="h-4 w-4" />
+                Manage document access codes
               </Button>
             </div>
           ) : null}
         </DialogContent>
       </Dialog>
+
+      <DocumentAccessCodesDialog
+        patient={codesFor}
+        onOpenChange={(open) => {
+          if (!open) setCodesFor(null);
+        }}
+      />
 
       <PasswordDialog
         open={Boolean(passwordFor)}

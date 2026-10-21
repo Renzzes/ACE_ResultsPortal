@@ -479,7 +479,89 @@ export async function setAccessCodeRequestedAt(
 }
 
 export async function clearAccessCodeRequestedAt(id: number): Promise<Patient | undefined> {
-  return setAccessCodeRequestedAt(id, null);
+  const cleared = await setAccessCodeRequestedAt(id, null);
+  if (cleared && (await accessCodeRequestDetailsSchemaReady())) {
+    await request()
+      .input("id", sql.Int, id)
+      .query(
+        `UPDATE dbo.patients
+         SET access_code_request_email = NULL, access_code_request_result_id = NULL
+         WHERE id = @id`,
+      );
+  }
+  return cleared;
+}
+
+/** True once migration 020 (access_code_request_email / _result_id) has been applied. */
+export async function accessCodeRequestDetailsSchemaReady(): Promise<boolean> {
+  try {
+    await getPool();
+    const result = await request().query(`
+      SELECT
+        COL_LENGTH(N'dbo.patients', N'access_code_request_email') AS email_len,
+        COL_LENGTH(N'dbo.patients', N'access_code_request_result_id') AS result_len
+    `);
+    const row = result.recordset[0] as { email_len?: number | null; result_len?: number | null } | undefined;
+    return Boolean(row?.email_len) && Boolean(row?.result_len);
+  } catch {
+    return false;
+  }
+}
+
+export type AccessCodeRequestDetails = {
+  requestedAt: Date | null;
+  email: string | null;
+  resultId: number | null;
+};
+
+/** Records a Forgot Access Code request; email/result are kept only when migration 020 exists. */
+export async function recordAccessCodeRequest(
+  id: number,
+  details: { email: string | null; resultId: number | null },
+): Promise<{ patient: Patient | undefined; detailsStored: boolean }> {
+  const patient = await setAccessCodeRequestedAt(id, new Date());
+  if (!patient || !(await accessCodeRequestDetailsSchemaReady())) {
+    return { patient, detailsStored: false };
+  }
+  await request()
+    .input("id", sql.Int, id)
+    .input("email", sql.NVarChar(255), details.email)
+    .input("resultId", sql.Int, details.resultId)
+    .query(
+      `UPDATE dbo.patients
+       SET access_code_request_email = @email, access_code_request_result_id = @resultId
+       WHERE id = @id`,
+    );
+  return { patient, detailsStored: true };
+}
+
+export async function getAccessCodeRequest(id: number): Promise<AccessCodeRequestDetails | undefined> {
+  await getPool();
+  if (!(await accessCodeRequestDetailsSchemaReady())) {
+    const patient = await findPatientById(id);
+    return patient
+      ? { requestedAt: patient.accessCodeRequestedAt ?? null, email: null, resultId: null }
+      : undefined;
+  }
+  const result = await request()
+    .input("id", sql.Int, id)
+    .query(
+      `SELECT access_code_requested_at, access_code_request_email, access_code_request_result_id
+       FROM dbo.patients WHERE id = @id`,
+    );
+  const row = result.recordset[0] as
+    | {
+        access_code_requested_at: Date | null;
+        access_code_request_email: string | null;
+        access_code_request_result_id: number | null;
+      }
+    | undefined;
+  if (!row) return undefined;
+  return {
+    requestedAt: row.access_code_requested_at ?? null,
+    email: row.access_code_request_email ?? null,
+    resultId: row.access_code_request_result_id ?? null,
+  };
 }
 
 export async function updatePortalUserId(

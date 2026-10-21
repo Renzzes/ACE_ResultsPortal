@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRoute, useLocation } from "wouter";
 import {
   useGetPatient,
@@ -7,8 +7,6 @@ import {
   useListPatientResultsStaff,
   getListPatientResultsStaffQueryKey,
   useReleaseResult,
-  useGetResultDownloadUrl,
-  getGetResultDownloadUrlQueryKey,
   useUpdateResult,
   useUpdatePatient,
   getListArchivedResultsQueryKey,
@@ -37,6 +35,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/lib/auth";
 import {
+  canEditPatientContactUi,
   canEditPatientsUi,
   canRegenerateAccessCodeUi,
   canUploadResultFileUi,
@@ -45,7 +44,18 @@ import {
   useDebouncedValue,
 } from "@/lib/staff-permissions";
 import { UploadResultDialog } from "@/components/staff/upload-result-dialog";
-import { StaffResultPreviewDialog, type StaffPreviewResult } from "@/components/staff/document-preview";
+import {
+  StaffResultPreviewDialog,
+  staffPrintReadyErrorMessage,
+  type StaffPreviewResult,
+} from "@/components/staff/document-preview";
+import { downloadBlob, fetchPrintReadyBlob } from "@/components/staff/print-ready";
+import {
+  apiErrorMessage,
+  defaultCodeRecipient,
+  fetchAccessCodeRequest,
+  isValidEmail,
+} from "@/lib/access-code-requests";
 import {
   ArrowLeft,
   Archive,
@@ -182,23 +192,138 @@ function InfoRow({ label, value }: { label: string; value: ReactNode }) {
   );
 }
 
-function DownloadMenuItem({ resultId }: { resultId: number }) {
-  const [enabled, setEnabled] = useState(false);
-  const { data } = useGetResultDownloadUrl(resultId, {
-    query: { enabled, queryKey: getGetResultDownloadUrlQueryKey(resultId) },
-  });
-
-  useEffect(() => {
-    if (data?.url && enabled) {
-      window.open(data.url, "_blank");
-      setEnabled(false);
+/** Downloads the stamped print-ready PDF (header + access code), never the raw original. */
+function DownloadMenuItem({ resultId, originalFileName }: { resultId: number; originalFileName: string }) {
+  const { toast } = useToast();
+  const onDownload = async () => {
+    try {
+      const outcome = await fetchPrintReadyBlob(resultId, "download");
+      if (!outcome.ok) {
+        const message = staffPrintReadyErrorMessage(outcome.status, outcome.error);
+        toast({ title: message.title, description: message.description, variant: "destructive" });
+        return;
+      }
+      downloadBlob(outcome.blob, originalFileName);
+    } catch {
+      toast({
+        title: "Unable to prepare document",
+        description: "The branded print-ready PDF could not be created. Try again.",
+        variant: "destructive",
+      });
     }
-  }, [data?.url, enabled]);
+  };
+
+  return <DropdownMenuItem onClick={() => void onDownload()}>Download file</DropdownMenuItem>;
+}
+
+/** Inline edit for one contact field (email or mobile) in Patient Information. */
+function EditableContactRow({
+  label,
+  value,
+  field,
+  patientId,
+  editable,
+  onSaved,
+}: {
+  label: string;
+  value: string | null | undefined;
+  field: "email" | "mobileNumber";
+  patientId: number;
+  editable: boolean;
+  onSaved: () => void;
+}) {
+  const { toast } = useToast();
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(value ?? "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const start = () => {
+    setDraft(value ?? "");
+    setError(null);
+    setEditing(true);
+  };
+
+  const save = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      await customFetch(`/api/patients/${patientId}/contact`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ [field]: draft.trim() }),
+      });
+      toast({ title: `${label} updated` });
+      setEditing(false);
+      onSaved();
+    } catch (err: unknown) {
+      const e = err as { data?: { error?: string } };
+      setError(e?.data?.error ?? `Could not update ${label.toLowerCase()}.`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (!editing) {
+    return (
+      <InfoRow
+        label={label}
+        value={
+          <span className="inline-flex items-center justify-end gap-1.5">
+            <span className="break-all">{value || "—"}</span>
+            {editable ? (
+              <button
+                type="button"
+                className="rounded-md p-1 text-[hsl(var(--st-muted))] hover:bg-[hsl(var(--st-cream))] hover:text-[hsl(var(--st-green))]"
+                aria-label={`Edit ${label}`}
+                title={`Edit ${label}`}
+                onClick={start}
+              >
+                <Pencil className="h-3.5 w-3.5" />
+              </button>
+            ) : null}
+          </span>
+        }
+      />
+    );
+  }
 
   return (
-    <DropdownMenuItem onClick={() => setEnabled(true)}>
-      Download file
-    </DropdownMenuItem>
+    <div className="border-b border-[hsl(var(--st-border))] py-2.5 last:border-b-0">
+      <Label htmlFor={`contact-${field}`} className="text-xs font-medium text-[hsl(var(--st-muted))]">
+        {label}
+      </Label>
+      <form
+        className="mt-1.5 flex items-center gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save();
+        }}
+      >
+        <Input
+          id={`contact-${field}`}
+          type={field === "email" ? "email" : "tel"}
+          autoComplete={field === "email" ? "email" : "tel"}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          placeholder={field === "email" ? "patient@example.com" : "09XX XXX XXXX"}
+          className="h-9"
+          autoFocus
+          disabled={saving}
+        />
+        <Button type="submit" size="sm" className="h-9 bg-[hsl(var(--st-green))]" disabled={saving}>
+          <Check className="mr-1 h-3.5 w-3.5" />
+          {saving ? "Saving…" : "Save"}
+        </Button>
+        <Button type="button" size="sm" variant="outline" className="h-9" disabled={saving} onClick={() => setEditing(false)}>
+          Cancel
+        </Button>
+      </form>
+      {error ? <p className="mt-1 text-xs text-red-600">{error}</p> : null}
+      {field === "email" ? (
+        <p className="mt-1 text-[11px] st-muted">Used as the default address for document access-code emails.</p>
+      ) : null}
+    </div>
   );
 }
 
@@ -233,6 +358,7 @@ export default function PatientDetailPage() {
   const patientId = parseInt(params?.id ?? "0", 10);
   const role = auth.user?.role;
   const canEditInfo = canEditPatientsUi(role);
+  const canEditContact = canEditPatientContactUi(role);
   const canRegen = canRegenerateAccessCodeUi(role);
   const canMutateResults = canUploadResultsUi(role);
   const canArchive = canArchiveResultsUi(role, auth.user?.permissions);
@@ -248,6 +374,12 @@ export default function PatientDetailPage() {
   const releaseResult = useReleaseResult();
   const archiveResult = useUpdateResult();
   const updatePatient = useUpdatePatient();
+
+  const { data: accessCodeRequest, refetch: refetchAccessCodeRequest } = useQuery({
+    queryKey: ["patient-access-code-request", patientId],
+    queryFn: () => fetchAccessCodeRequest(patientId),
+    enabled: Boolean(patientId) && canRegen,
+  });
 
   useEffect(() => {
     if (!patient) return;
@@ -304,8 +436,8 @@ export default function PatientDetailPage() {
 
   async function handleDocumentRegen() {
     if (!docRegen) return;
-    const email = (patient?.email?.trim() || docRegenEmail).trim();
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    const email = docRegenEmail.trim();
+    if (!email || !isValidEmail(email)) {
       setDocRegenError("Enter a valid recipient email.");
       return;
     }
@@ -319,12 +451,13 @@ export default function PatientDetailPage() {
       });
       toast({
         title: "Document access code regenerated",
-        description: "The new code was emailed to the patient. Other documents are unchanged.",
+        description: `The new code was emailed to ${email}. Other documents are unchanged.`,
       });
       setDocRegen(null);
       void refetchResults();
+      void refetchAccessCodeRequest();
     } catch (err) {
-      setDocRegenError(err instanceof Error ? err.message : "Unable to regenerate access code.");
+      setDocRegenError(apiErrorMessage(err, "Unable to regenerate access code."));
     } finally {
       setDocRegenPending(false);
     }
@@ -632,8 +765,22 @@ export default function PatientDetailPage() {
                           : formatDob(patient.dateOfBirth)
                       }
                     />
-                    <InfoRow label="Mobile Number" value={patient.mobileNumber || "—"} />
-                    <InfoRow label="Email Address" value={patient.email || "—"} />
+                    <EditableContactRow
+                      label="Mobile Number"
+                      field="mobileNumber"
+                      value={patient.mobileNumber}
+                      patientId={patientId}
+                      editable={canEditContact}
+                      onSaved={() => void refetchPatient()}
+                    />
+                    <EditableContactRow
+                      label="Email Address"
+                      field="email"
+                      value={patient.email}
+                      patientId={patientId}
+                      editable={canEditContact}
+                      onSaved={() => void refetchPatient()}
+                    />
                   </dl>
                 </section>
 
@@ -889,7 +1036,7 @@ export default function PatientDetailPage() {
                                     </DropdownMenuTrigger>
                                     <DropdownMenuContent align="end" className="staff-shell">
                                       <DropdownMenuItem onClick={() => openPreview(r)}>Open preview</DropdownMenuItem>
-                                      <DownloadMenuItem resultId={r.id} />
+                                      <DownloadMenuItem resultId={r.id} originalFileName={r.originalFileName} />
                                       {canRegen ? (
                                         <DropdownMenuItem
                                           onClick={() => {
@@ -898,7 +1045,7 @@ export default function PatientDetailPage() {
                                               title: r.originalFileName,
                                               category: r.category,
                                             });
-                                            setDocRegenEmail(patient.email?.trim() ?? "");
+                                            setDocRegenEmail(defaultCodeRecipient(accessCodeRequest, r.id, patient.email));
                                             setDocRegenError(null);
                                           }}
                                         >
@@ -1086,19 +1233,21 @@ export default function PatientDetailPage() {
           </DialogHeader>
           <div className="space-y-2">
             <Label htmlFor="doc-regen-email">Recipient email</Label>
-            {patient.email?.trim() ? (
-              <p className="rounded-lg border border-[hsl(var(--st-border))] bg-[hsl(var(--st-cream))] px-3 py-2 text-sm">
-                {patient.email.trim()}
+            <Input
+              id="doc-regen-email"
+              type="email"
+              value={docRegenEmail}
+              onChange={(e) => setDocRegenEmail(e.target.value)}
+              placeholder="patient@example.com"
+              required
+            />
+            {docRegen && accessCodeRequest?.requested && accessCodeRequest.email &&
+            (accessCodeRequest.resultId == null || accessCodeRequest.resultId === docRegen.id) ? (
+              <p className="text-xs text-amber-800">
+                The patient asked for the new code to be sent to this address.
               </p>
             ) : (
-              <Input
-                id="doc-regen-email"
-                type="email"
-                value={docRegenEmail}
-                onChange={(e) => setDocRegenEmail(e.target.value)}
-                placeholder="patient@example.com"
-                required
-              />
+              <p className="text-xs st-muted">Defaults to the patient&apos;s email on file. You can change it.</p>
             )}
             {docRegenError ? <p className="text-sm text-red-700">{docRegenError}</p> : null}
           </div>

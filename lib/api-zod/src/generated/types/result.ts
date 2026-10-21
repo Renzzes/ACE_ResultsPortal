@@ -22,6 +22,7 @@ JSON errors use `{ "error": string }`. Oversized uploads return **400**, not 413
  * OpenAPI spec version: 0.1.0
  */
 import type { PhysicianResultReview } from './physicianResultReview';
+import type { ResultAccessCodeEmailStatus } from './resultAccessCodeEmailStatus';
 import type { ResultAssignedPhysician } from './resultAssignedPhysician';
 import type { ResultAssignedPhysiciansItem } from './resultAssignedPhysiciansItem';
 import type { ResultCategory } from './resultCategory';
@@ -60,6 +61,14 @@ export interface Result {
      */
   assignedPhysician?: ResultAssignedPhysician;
   assignedPhysicians?: ResultAssignedPhysiciansItem[];
+  /** True when a per-document access code is active. The code itself is never returned here. */
+  hasAccessCode?: boolean;
+  /** @nullable */
+  accessCodeIssuedAt?: string | null;
+  /** @nullable */
+  accessCodeEmailedAt?: string | null;
+  /** @nullable */
+  accessCodeEmailStatus?: ResultAccessCodeEmailStatus;
   /** Staff view of assigned physicians left-joined to their reviews. Omitted when review storage is not installed, and omitted from physician responses. */
   reviews?: StaffResultReview[];
   myReview?: PhysicianResultReview;

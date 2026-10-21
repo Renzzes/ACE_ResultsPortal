@@ -603,6 +603,91 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /patients/{id}/contact:
+    patch:
+      operationId: updatePatientContact
+      tags: [patients]
+      summary: Update patient email and/or mobile number (Staff Desk)
+      description: |
+        Requires staff access JWT and the `patients` permission; physicians are denied.
+        Department staff are limited to patients in their department scope.
+        Only email and mobile number can change here; a blank value clears the field.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: ["string", "null"]
+                  maxLength: 255
+                mobileNumber:
+                  type: ["string", "null"]
+                  maxLength: 20
+      responses:
+        "200":
+          description: Updated patient record
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Patient"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /patients/{id}/access-code-request:
+    get:
+      operationId: getPatientAccessCodeRequest
+      tags: [patients]
+      summary: Open Forgot Access Code request for a patient
+      description: |
+        Requires staff access JWT and permission to issue document access codes.
+        `email` is the address the patient asked the new code to be sent to (may differ from the profile email).
+        `email` and `resultId` are null until migration 020 is applied.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Request details
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [requested, requestedAt, email, resultId, profileEmail]
+                properties:
+                  requested:
+                    type: boolean
+                  requestedAt:
+                    type: ["string", "null"]
+                  email:
+                    type: ["string", "null"]
+                  resultId:
+                    type: ["integer", "null"]
+                  profileEmail:
+                    type: ["string", "null"]
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /patients/{id}/results:
     get:
       operationId: listPatientResultsStaff
@@ -3194,6 +3279,16 @@ components:
                 type: integer
               name:
                 type: string
+        hasAccessCode:
+          type: boolean
+          description: True when a per-document access code is active. The code itself is never returned here.
+        accessCodeIssuedAt:
+          type: ["string", "null"]
+        accessCodeEmailedAt:
+          type: ["string", "null"]
+        accessCodeEmailStatus:
+          type: ["string", "null"]
+          enum: [none, accepted, failed, null]
         reviews:
           type: array
           description: Staff view of assigned physicians left-joined to their reviews. Omitted when review storage is not installed, and omitted from physician responses.

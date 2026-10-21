@@ -1285,14 +1285,15 @@ router.get("/results/:id/print-ready", requireAuth, async (req, res): Promise<vo
       staffLabel,
     });
     const patient = await patientsRepo.findPatientById(result.patientId);
+    const asPreview = String(req.query.purpose ?? "") === "preview";
     await logAudit({
-      action: "download",
+      action: asPreview ? "view" : "download",
       req,
       userId: req.user!.userId,
       userName: req.user!.username,
       patientHisId: patient?.patientHisId ?? null,
       resultId: result.id,
-      details: "result_print_ready_generated",
+      details: asPreview ? "result_print_ready_preview" : "result_print_ready_generated",
     });
     const asDownload = String(req.query.download ?? "") === "1";
     const safeBase = result.originalFileName.replace(/\.pdf$/i, "").replace(/[^\w.\-() ]+/g, "_");

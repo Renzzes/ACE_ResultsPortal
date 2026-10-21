@@ -15,6 +15,7 @@ import {
   getStoredPortalResultAccessCode,
   getStoredPortalResultUnlockToken,
   portalDocumentOpenErrorMessage,
+  requestPortalAccessCode,
   unlockPortalResult,
 } from "@/lib/portal-results-access";
 import {
@@ -47,6 +48,7 @@ export default function PortalResultsPage() {
   const [unlockError, setUnlockError] = useState<string | null>(null);
   const [requestBusy, setRequestBusy] = useState(false);
   const [requestMessage, setRequestMessage] = useState<string | null>(null);
+  const [requestSucceeded, setRequestSucceeded] = useState(true);
   const [unlockResultId, setUnlockResultId] = useState<number | null>(null);
   const [unlockedResultIds, setUnlockedResultIds] = useState<Set<number>>(() => new Set());
 
@@ -137,32 +139,14 @@ export default function PortalResultsPage() {
     setUnlockResultId(null);
   }
 
-  async function handleRequestAccessCode() {
+  async function handleRequestAccessCode(email: string) {
     setRequestBusy(true);
     setRequestMessage(null);
-    try {
-      const response = await fetch("/api/portal/request-access-code", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${portalAuth.token ?? ""}`,
-        },
-      });
-      const data = (await response.json().catch(() => ({}))) as { error?: string; message?: string };
-      if (!response.ok) {
-        setRequestMessage(data.error ?? "Could not send your request. Try again later.");
-        return;
-      }
-      const message =
-        data.message ??
-        "Your request was sent. Hospital staff will email a new access code when ready.";
-      setRequestMessage(message);
-      toast({ title: "Access code requested", description: message });
-    } catch {
-      setRequestMessage("Could not send your request. Try again later.");
-    } finally {
-      setRequestBusy(false);
-    }
+    const outcome = await requestPortalAccessCode({ resultId: unlockResultId, email });
+    setRequestBusy(false);
+    setRequestSucceeded(outcome.ok);
+    setRequestMessage(outcome.message);
+    if (outcome.ok) toast({ title: "Access code requested", description: outcome.message });
   }
 
   const resultList = useMemo(() => {
@@ -198,10 +182,12 @@ export default function PortalResultsPage() {
         error={unlockError}
         requestBusy={requestBusy}
         requestMessage={requestMessage}
+        requestSucceeded={requestSucceeded}
         documentTitle={unlockDocumentTitle}
+        defaultEmail={typeof portalAuth.patient?.email === "string" ? portalAuth.patient.email : null}
         onSubmit={(code) => void handleUnlock(code)}
         onClose={handleCloseUnlock}
-        onRequestAccessCode={() => void handleRequestAccessCode()}
+        onRequestAccessCode={(email) => void handleRequestAccessCode(email)}
       />
       {viewer ? (
         <ResultFileViewer
