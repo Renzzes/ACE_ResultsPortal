@@ -305,6 +305,17 @@ export function roleHasPermission(role: string, permission: RolePermissionKey): 
   return Boolean(DEFAULT_DEPT_PERMS[permission]);
 }
 
+/**
+ * Test-only: replace the in-memory role-permission cache.
+ * Pass null to clear and fall back to built-in defaults on next read.
+ */
+export function setRolePermissionsCacheForTests(
+  map: Record<string, Record<RolePermissionKey, boolean>> | null,
+): void {
+  cache = map;
+  cacheSource = map ? "defaults" : "defaults";
+}
+
 export async function getRolePermissionsMatrix(): Promise<RolePermissionsMatrix> {
   await ensureRolePermissionsCache();
   const roles = await listRbacRoles();

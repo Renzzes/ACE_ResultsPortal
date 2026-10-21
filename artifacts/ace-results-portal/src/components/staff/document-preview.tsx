@@ -9,7 +9,46 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { StaffResultAssignmentControl } from "@/components/staff/result-assignment-control";
+import { useToast } from "@/hooks/use-toast";
+import { ACCESS_TOKEN_KEY } from "@/lib/workflow-stability";
 import { Archive, Download, FileText, Printer, Trash2, Unlock } from "lucide-react";
+
+/** Safe user-facing copy for print-ready failures (no secrets / PHI). */
+export function staffPrintReadyErrorMessage(
+  status: number,
+  bodyError?: string | null,
+): { title: string; description: string } {
+  if (status === 401) {
+    return {
+      title: "Session expired",
+      description: "Sign in again, then retry print or download.",
+    };
+  }
+  if (status === 403) {
+    return {
+      title: "Not authorized",
+      description: "You do not have permission to print or download this result.",
+    };
+  }
+  if (status === 404) {
+    return {
+      title: "Document unavailable",
+      description: "This result file was not found. Contact Medical Records if this continues.",
+    };
+  }
+  if (status === 409) {
+    return {
+      title: "Document access code required",
+      description:
+        bodyError?.trim() ||
+        "Issue or regenerate the document access code for this result before printing or downloading.",
+    };
+  }
+  return {
+    title: "Unable to prepare document",
+    description: "The branded print-ready PDF could not be created. Try again or contact support.",
+  };
+}
 
 export type StaffPreviewResult = {
   id: number;
@@ -158,7 +197,9 @@ export function StaffResultPreviewPane({
   releasing?: boolean;
   deleting?: boolean;
 }) {
+  const { toast } = useToast();
   const [downloading, setDownloading] = useState(false);
+  const [printing, setPrinting] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [loadingPreview, setLoadingPreview] = useState(false);
@@ -193,23 +234,91 @@ export function StaffResultPreviewPane({
 
   if (!result) return null;
 
-  const handlePrint = () => {
-    if (!previewUrl) return;
-    const win = window.open(previewUrl, "_blank");
-    if (win) win.focus();
+  /**
+   * Print and Download require a successful print-ready PDF.
+   * Never fall back to the unstamped original file.
+   */
+  async function fetchPrintReadyBlob(
+    resultId: number,
+    asDownload: boolean,
+  ): Promise<{ ok: true; blob: Blob } | { ok: false; status: number; error?: string }> {
+    const token = sessionStorage.getItem(ACCESS_TOKEN_KEY) ?? "";
+    const qs = asDownload ? "?download=1" : "";
+    const response = await fetch(`/api/results/${resultId}/print-ready${qs}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      credentials: "include",
+    });
+    if (!response.ok) {
+      let error: string | undefined;
+      try {
+        const body = (await response.json()) as { error?: string };
+        if (typeof body?.error === "string") error = body.error;
+      } catch {
+        /* ignore non-JSON */
+      }
+      return { ok: false, status: response.status, error };
+    }
+    return { ok: true, blob: await response.blob() };
+  }
+
+  const handlePrint = async () => {
+    if (!result) return;
+    setPrinting(true);
+    try {
+      const outcome = await fetchPrintReadyBlob(result.id, false);
+      if (!outcome.ok) {
+        const message = staffPrintReadyErrorMessage(outcome.status, outcome.error);
+        toast({ title: message.title, description: message.description, variant: "destructive" });
+        return;
+      }
+      const objectUrl = URL.createObjectURL(outcome.blob);
+      const win = window.open(objectUrl, "_blank");
+      if (win) {
+        win.focus();
+        window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+        return;
+      }
+      URL.revokeObjectURL(objectUrl);
+      toast({
+        title: "Pop-up blocked",
+        description: "Allow pop-ups for this site to open the print-ready document.",
+        variant: "destructive",
+      });
+    } catch {
+      toast({
+        title: "Unable to prepare document",
+        description: "The branded print-ready PDF could not be created. Try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setPrinting(false);
+    }
   };
 
   const handleDownload = async () => {
+    if (!result) return;
     setDownloading(true);
     try {
-      const data = await getResultDownloadUrl(result.id);
-      if (!data?.url) return;
+      const outcome = await fetchPrintReadyBlob(result.id, true);
+      if (!outcome.ok) {
+        const message = staffPrintReadyErrorMessage(outcome.status, outcome.error);
+        toast({ title: message.title, description: message.description, variant: "destructive" });
+        return;
+      }
+      const objectUrl = URL.createObjectURL(outcome.blob);
       const link = document.createElement("a");
-      link.href = data.url;
-      link.download = result.originalFileName;
+      link.href = objectUrl;
+      link.download = `ACE-${result.originalFileName.replace(/\.pdf$/i, "")}.pdf`;
       document.body.appendChild(link);
       link.click();
       link.remove();
+      URL.revokeObjectURL(objectUrl);
+    } catch {
+      toast({
+        title: "Unable to prepare document",
+        description: "The branded print-ready PDF could not be created. Try again.",
+        variant: "destructive",
+      });
     } finally {
       setDownloading(false);
     }
@@ -250,11 +359,25 @@ export function StaffResultPreviewPane({
               {result.status}
             </span>
           ) : null}
-          <Button type="button" size="sm" variant="outline" onClick={handlePrint} disabled={!previewUrl} className="gap-1.5">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => void handlePrint()}
+            disabled={printing || downloading}
+            className="gap-1.5"
+          >
             <Printer className="h-4 w-4" />
-            Print
+            {printing ? "Preparing…" : "Print"}
           </Button>
-          <Button type="button" size="sm" variant="outline" onClick={() => void handleDownload()} disabled={downloading} className="gap-1.5">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => void handleDownload()}
+            disabled={downloading || printing}
+            className="gap-1.5"
+          >
             <Download className="h-4 w-4" />
             {downloading ? "Downloading…" : "Download"}
           </Button>

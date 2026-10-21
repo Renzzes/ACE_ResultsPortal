@@ -63,6 +63,21 @@ export function patientInitials(p: Pick<StaffPatientRow, "lastName" | "firstName
   return `${a}${b}` || "PT";
 }
 
+/** Empty-state dash when the directory union has no physicians. */
+export function assignedPhysiciansEmptyLabel(
+  physicians: StaffPatientRow["assignedPhysicians"],
+): string {
+  return physicians?.length ? physicians.map((p) => p.name).join(", ") : "—";
+}
+
+/** Distinct names for stacked/wrapping directory cells (already deduped by API id). */
+export function assignedPhysicianDisplayNames(
+  physicians: StaffPatientRow["assignedPhysicians"],
+): string[] {
+  if (!physicians?.length) return [];
+  return physicians.map((p) => p.name);
+}
+
 export function ageFromDob(dob?: string | null): number | null {
   if (!dob) return null;
   const birth = new Date(dob);

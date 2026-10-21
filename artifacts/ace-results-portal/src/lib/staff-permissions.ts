@@ -55,8 +55,8 @@ export function canRegenerateAccessCodeUi(role: string | undefined): boolean {
 }
 
 /**
- * Coarse staff results permission (release/archive/assignment UI).
- * Mirrors API `results` permission for non-physician staff.
+ * Coarse staff results UI (release/assignment). Not archive — see canArchiveResultsUi.
+ * Prefer server `user.permissions` when available for upload-specific gates.
  */
 export function canUploadResultsUi(role: string | undefined): boolean {
   return Boolean(role && role !== "physician" && role !== "patient");
@@ -87,8 +87,21 @@ export function canReleaseResultsUi(role: string | undefined): boolean {
   return canUploadResultsUi(role);
 }
 
-export function canArchiveResultsUi(role: string | undefined): boolean {
-  return canUploadResultsUi(role);
+/**
+ * Archive-result UI. Prefer server-provided `user.permissions.archive`
+ * (Admin Roles → Archive). Falls back to false when unresolved (fail closed).
+ * Do not treat non-physician role alone as sufficient.
+ */
+export function canArchiveResultsUi(
+  role: string | undefined,
+  permissions?: { archive?: boolean } | null,
+): boolean {
+  if (!role || role === "physician" || role === "patient") return false;
+  if (permissions && typeof permissions.archive === "boolean") {
+    return permissions.archive;
+  }
+  // Fail closed when effective permissions are not loaded yet.
+  return false;
 }
 
 export function canDeleteResultsUi(role: string | undefined): boolean {

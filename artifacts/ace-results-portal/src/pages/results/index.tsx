@@ -121,7 +121,7 @@ export default function ResultsPage() {
   const [, setLocation] = useLocation();
   const searchStr = useSearch();
   const role = auth.user?.role;
-  const canArchive = canArchiveResultsUi(role);
+  const canArchive = canArchiveResultsUi(role, auth.user?.permissions);
   const canRelease = canReleaseResultsUi(role);
   const canDelete = canDeleteResultsUi(role);
   const canUpload = canUploadResultFileUi(role, auth.user?.permissions);
@@ -136,7 +136,6 @@ export default function ResultsPage() {
   const debouncedSearch = useDebouncedValue(patientSearch, 350);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
-  const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [deleteId, setDeleteId] = useState<number | null>(null);
 
   useEffect(() => {
@@ -146,7 +145,6 @@ export default function ResultsPage() {
 
   useEffect(() => {
     setPage(1);
-    setSelectedIds(new Set());
   }, [debouncedSearch, category, status, dateFrom, dateTo, pageSize]);
 
   const params = {
@@ -177,30 +175,6 @@ export default function ResultsPage() {
   const safePage = Math.min(page, totalPages);
   const rangeStart = total === 0 ? 0 : (safePage - 1) * pageSize + 1;
   const rangeEnd = total === 0 ? 0 : Math.min(safePage * pageSize, total);
-
-  const pageIds = results.map((r) => r.id);
-  const allPageSelected = pageIds.length > 0 && pageIds.every((id) => selectedIds.has(id));
-
-  const toggleAll = () => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (allPageSelected) {
-        pageIds.forEach((id) => next.delete(id));
-      } else {
-        pageIds.forEach((id) => next.add(id));
-      }
-      return next;
-    });
-  };
-
-  const toggleOne = (id: number) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
 
   const resetFilters = () => {
     setCategory("");
@@ -431,18 +405,8 @@ export default function ResultsPage() {
                     const size = formatBytes(r.fileSizeBytes);
                     const typeLabel = fileTypeLabel(r.fileType);
                     return (
-                      <div
-                        key={`m-${r.id}`}
-                        className={`space-y-2 px-3 py-3 ${selectedIds.has(r.id) ? "bg-[hsl(var(--st-green-soft))]/40" : ""}`}
-                      >
+                      <div key={`m-${r.id}`} className="space-y-2 px-3 py-3">
                         <div className="flex items-start gap-2">
-                          <input
-                            type="checkbox"
-                            checked={selectedIds.has(r.id)}
-                            onChange={() => toggleOne(r.id)}
-                            aria-label={`Select ${r.originalFileName}`}
-                            className="mt-1 h-4 w-4 rounded border-[hsl(var(--st-border))]"
-                          />
                           <button type="button" className="min-w-0 flex-1 text-left" onClick={() => openResult(r.id)}>
                             <p className="truncate text-sm font-semibold text-[hsl(var(--st-text))]">
                               {r.originalFileName}
@@ -457,7 +421,7 @@ export default function ResultsPage() {
                             <p className="font-mono text-xs text-[hsl(var(--st-green))]">{r.patientHisId || "—"}</p>
                           </button>
                         </div>
-                        <div className="flex flex-wrap items-center gap-2 pl-6">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span
                             className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-bold ${
                               CATEGORY_COLORS[r.category] ?? "bg-gray-100 text-gray-700"
@@ -492,15 +456,6 @@ export default function ResultsPage() {
                 <table className="hidden w-full min-w-[68rem] text-sm md:table">
                   <thead className="sticky top-0 z-[1] border-b border-[hsl(var(--st-border))] bg-[hsl(var(--st-cream))]">
                     <tr>
-                      <th className="w-10 px-3 py-3">
-                        <input
-                          type="checkbox"
-                          checked={allPageSelected}
-                          onChange={toggleAll}
-                          aria-label="Select all results on this page"
-                          className="h-4 w-4 rounded border-[hsl(var(--st-border))]"
-                        />
-                      </th>
                       <th className="px-3 py-3 text-left text-[11px] font-semibold uppercase tracking-wide text-[hsl(var(--st-muted))]">
                         Result File
                       </th>
@@ -529,21 +484,7 @@ export default function ResultsPage() {
                       const size = formatBytes(r.fileSizeBytes);
                       const typeLabel = fileTypeLabel(r.fileType);
                       return (
-                        <tr
-                          key={r.id}
-                          className={`transition-colors hover:bg-[hsl(var(--st-cream))]/70 ${
-                            selectedIds.has(r.id) ? "bg-[hsl(var(--st-green-soft))]/40" : ""
-                          }`}
-                        >
-                          <td className="px-3 py-3" onClick={(e) => e.stopPropagation()}>
-                            <input
-                              type="checkbox"
-                              checked={selectedIds.has(r.id)}
-                              onChange={() => toggleOne(r.id)}
-                              aria-label={`Select ${r.originalFileName}`}
-                              className="h-4 w-4 rounded border-[hsl(var(--st-border))]"
-                            />
-                          </td>
+                        <tr key={r.id} className="transition-colors hover:bg-[hsl(var(--st-cream))]/70">
                           <td className="px-3 py-3">
                             <button
                               type="button"
@@ -658,7 +599,6 @@ export default function ResultsPage() {
               <div className="flex flex-col gap-3 border-t border-[hsl(var(--st-border))] px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
                 <p className="text-sm st-muted">
                   Showing {rangeStart} – {rangeEnd} of {total.toLocaleString("en-US")} results
-                  {selectedIds.size > 0 ? ` · ${selectedIds.size} selected` : ""}
                 </p>
                 <div className="flex flex-wrap items-center gap-3">
                   <label className="flex items-center gap-2 text-sm st-muted">

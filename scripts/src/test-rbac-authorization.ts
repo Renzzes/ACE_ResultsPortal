@@ -37,6 +37,11 @@ function fakeResult(overrides: Partial<ResultRow> = {}): ResultRow {
     uploadedAt: new Date(),
     createdAt: new Date(),
     updatedAt: new Date(),
+    accessCodeHash: null,
+    accessCodeEncrypted: null,
+    accessCodeIssuedAt: null,
+    accessCodeEmailedAt: null,
+    accessCodeEmailStatus: null,
     ...overrides,
   };
 }
@@ -83,9 +88,14 @@ test("result delete is medical_records/super_admin only", () => {
   assert.equal(canDeleteResult("super_admin"), true);
 });
 
-test("lab/rad can release and archive in-scope; restore needs archive flag", () => {
+test("lab/rad can release; archive-result uses archive RBAC (default dept denied)", () => {
   assert.equal(canReleaseResult("laboratory"), true);
-  assert.equal(canArchiveResult("radiology"), true);
+  // Default department seeds: results=true, archive=false — archive-result must not follow results alone.
+  assert.equal(canArchiveResult("radiology"), false);
+  assert.equal(canArchiveResult("laboratory"), false);
+  assert.equal(canArchiveResult("medical_records"), true);
+  assert.equal(canArchiveResult("super_admin"), true);
+  assert.equal(canArchiveResult("physician"), false);
   assert.equal(canViewAuditLogs("laboratory"), false);
   assert.equal(canViewAuditLogs("medical_records"), true);
 });

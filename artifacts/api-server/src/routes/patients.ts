@@ -34,6 +34,7 @@ import {
 import { PORTAL_USER_ROLE } from "@workspace/db";
 import { denyAccess, logAudit } from "../lib/audit";
 import { formatPatient, formatResult, physicianName, resolvePatientPortalEmail } from "../lib/formatters";
+import { listDirectoryAssignedPhysiciansForPatients } from "../lib/portal-assigned-doctors";
 import { loadReviewExtras } from "../lib/result-review";
 import {
   canAssignPhysicians,
@@ -104,7 +105,11 @@ async function resolveStaffPatientScope(
   res: Response,
 ): Promise<{ ok: true; ids?: number[] } | { ok: false }> {
   if (req.user!.role === "physician") {
-    const ids = await patientPhysiciansRepo.listAssignedPatientIds(req.user!.userId);
+    const [careTeamIds, resultCopyIds] = await Promise.all([
+      patientPhysiciansRepo.listAssignedPatientIds(req.user!.userId),
+      resultPhysiciansRepo.listPatientIdsForPhysician(req.user!.userId),
+    ]);
+    const ids = [...new Set([...careTeamIds, ...resultCopyIds])];
     return { ok: true, ids };
   }
   const constraint = await staffDirectoryConstraint(req.user!.role);
@@ -156,7 +161,7 @@ router.get("/patients", requireAuth, async (req, res): Promise<void> => {
     .filter((id): id is number => id != null);
   const [counts, physiciansByPatient, portalUsers] = await Promise.all([
     resultsRepo.countResultsByPatientIds(patientIds, { status: countStatus }),
-    patientsRepo.listAssignedPhysiciansForPatients(patientIds),
+    listDirectoryAssignedPhysiciansForPatients(patientIds),
     usersRepo.findUsersByIds(portalUserIds),
   ]);
   const activePortalUserIds = new Set(
@@ -166,10 +171,7 @@ router.get("/patients", requireAuth, async (req, res): Promise<void> => {
   );
   res.json({
     data: result.data.map((p) => {
-      const assigned = (physiciansByPatient.get(p.id) ?? []).map((r) => ({
-        id: r.id,
-        name: physicianName(r.lastName, r.firstName),
-      }));
+      const assigned = physiciansByPatient.get(p.id) ?? [];
       return {
         ...formatPatient(p, counts[p.id] ?? 0, assigned),
         portalActive: p.portalUserId != null && activePortalUserIds.has(p.portalUserId),
@@ -350,6 +352,8 @@ router.post("/patients", requireAuth, async (req, res): Promise<void> => {
         registeredById: req.user!.userId,
       });
     }
+    // Surface linked patients near the top of Staff Patients (ORDER BY updated_at DESC).
+    await patientsRepo.touchUpdatedAt(existing.id);
     await logAudit({
       action: "edit",
       req,
@@ -375,9 +379,6 @@ router.post("/patients", requireAuth, async (req, res): Promise<void> => {
     return;
   }
 
-  const plaintextCode = generateAccessCode();
-  const accessCodeHash = await hashAccessCode(plaintextCode);
-
   const patient = await withTransaction(async (tx) => {
     const created = await patientsRepo.insertPatient(
       {
@@ -388,7 +389,8 @@ router.post("/patients", requireAuth, async (req, res): Promise<void> => {
         dateOfBirth: hospital.dateOfBirth,
         mobileNumber: parsed.data.mobileNumber ?? null,
         email: parsed.data.email ?? null,
-        accessCodeHash,
+        // Document unlock codes are issued per result on upload — not at registration.
+        accessCodeHash: null,
         createdById: req.user!.userId,
       },
       tx,
@@ -459,13 +461,8 @@ router.post("/patients", requireAuth, async (req, res): Promise<void> => {
 
   if (!patient) return;
 
-  // Plaintext is available only for this response and a short-lived in-memory email window.
-  // The database stores only the hash.
-  rememberRegistrationAccessCode(patient.id, req.user!.userId, plaintextCode);
-
   res.status(201).json({
-    ...formatPatient(patient, 0, [], plaintextCode),
-    accessCode: plaintextCode,
+    ...formatPatient(patient, 0, [], null),
   });
 });
 

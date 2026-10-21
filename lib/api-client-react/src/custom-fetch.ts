@@ -8,7 +8,22 @@ export type BodyType<T> = T;
 
 export type AuthTokenGetter = () => Promise<string | null> | string | null;
 
-export type PortalAccessCodeGetter = () => Promise<string | null> | string | null;
+/**
+ * Supplies portal document auth for result download requests.
+ * May return a plaintext access code string (legacy) or structured auth.
+ */
+export type PortalResultRequestAuth = {
+  accessCode?: string | null;
+  unlockToken?: string | null;
+};
+
+export type PortalAccessCodeGetter = (
+  url: string,
+) =>
+  | Promise<string | null | PortalResultRequestAuth>
+  | string
+  | null
+  | PortalResultRequestAuth;
 
 /**
  * Invoked when a request receives a 401. If it resolves to `true`, the original
@@ -392,12 +407,24 @@ export async function customFetch<T = unknown>(
         finalHeaders.set("authorization", `Bearer ${token}`);
       }
     }
-    if (_portalAccessCodeGetter && !finalHeaders.has("x-portal-access-code")) {
+    if (_portalAccessCodeGetter) {
       const url = requestInfo.url;
-      if (url.includes("/portal/results")) {
-        const accessCode = await _portalAccessCodeGetter();
-        if (accessCode) {
+      // Results list/download and message attachments both need unlock credentials when present.
+      if (url.includes("/portal/results") || url.includes("/portal/messages") || url.includes("/portal/file/")) {
+        const auth = await _portalAccessCodeGetter(url);
+        const accessCode =
+          typeof auth === "string"
+            ? auth
+            : auth && typeof auth === "object"
+              ? auth.accessCode
+              : null;
+        const unlockToken =
+          auth && typeof auth === "object" ? auth.unlockToken : null;
+        if (accessCode && !finalHeaders.has("x-portal-access-code")) {
           finalHeaders.set("x-portal-access-code", accessCode);
+        }
+        if (unlockToken && !finalHeaders.has("x-portal-result-unlock")) {
+          finalHeaders.set("x-portal-result-unlock", unlockToken);
         }
       }
     }

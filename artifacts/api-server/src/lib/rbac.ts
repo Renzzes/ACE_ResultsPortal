@@ -54,7 +54,8 @@ export function canAssignPhysicians(role: string): boolean {
 
 export function canUploadResults(role: string): boolean {
   // File upload is controlled by the dedicated upload_results Admin permission.
-  // Coarse "results" still gates release/archive via canMutateResultMetadata.
+  // Coarse "results" gates release (and other metadata) via canMutateResultMetadata.
+  // Archive-result is gated separately by Admin RBAC key `archive` (canArchiveResult).
   return roleHasPermission(role, "upload_results") && role !== "physician" && role !== "patient";
 }
 
@@ -81,8 +82,14 @@ export function canReleaseResult(role: string): boolean {
   return canMutateResultMetadata(role);
 }
 
+/**
+ * Staff Desk archive-result action and PATCH status=archived.
+ * Uses Admin RBAC key `archive` (same key as archive list/restore).
+ * The coarse `results` permission alone must not bypass a denied archive flag.
+ */
 export function canArchiveResult(role: string): boolean {
-  return canMutateResultMetadata(role);
+  if (role === "physician" || role === "patient") return false;
+  return roleHasPermission(role, "archive");
 }
 
 export function canDeleteResult(role: string): boolean {

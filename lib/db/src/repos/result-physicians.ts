@@ -1,5 +1,6 @@
 import type { Transaction } from "mssql";
 import { getPool, request, sql } from "../pool";
+import { bindInInts } from "../sql-helpers";
 
 export type ResultPhysicianAssignment = {
   id: number;
@@ -84,6 +85,58 @@ export async function listResultIdsForPhysician(physicianId: number): Promise<nu
       SELECT result_id FROM dbo.result_physicians WHERE physician_id = @physicianId
     `);
   return (result.recordset as Array<{ result_id: number }>).map((r) => Number(r.result_id));
+}
+
+/** Distinct patients who have at least one result_physicians row for this physician. */
+export async function listPatientIdsForPhysician(physicianId: number): Promise<number[]> {
+  if (!(await schemaReady())) return [];
+  await getPool();
+  const result = await request()
+    .input("physicianId", sql.Int, physicianId)
+    .query(`
+      SELECT DISTINCT r.patient_id
+      FROM dbo.result_physicians rp
+      INNER JOIN dbo.results r ON r.id = rp.result_id
+      WHERE rp.physician_id = @physicianId
+        AND r.status <> N'archived'
+    `);
+  return (result.recordset as Array<{ patient_id: number }>).map((row) => Number(row.patient_id));
+}
+
+/** Distinct physicians assigned to any non-archived result for this patient. */
+export async function listPhysicianIdsForPatient(patientId: number): Promise<number[]> {
+  const map = await listPhysicianIdsForPatients([patientId]);
+  return map.get(patientId) ?? [];
+}
+
+/**
+ * Batch: distinct physicians assigned to non-archived results for each patient.
+ * One query for the whole page — avoids N+1 on directory enrichment.
+ */
+export async function listPhysicianIdsForPatients(
+  patientIds: number[],
+): Promise<Map<number, number[]>> {
+  const map = new Map<number, number[]>();
+  if (patientIds.length === 0) return map;
+  if (!(await schemaReady())) return map;
+  await getPool();
+  const req = request();
+  const list = bindInInts(req, "pid", patientIds);
+  const result = await req.query(`
+    SELECT DISTINCT r.patient_id, rp.physician_id
+    FROM dbo.result_physicians rp
+    INNER JOIN dbo.results r ON r.id = rp.result_id
+    WHERE r.patient_id IN (${list})
+      AND r.status <> N'archived'
+  `);
+  for (const row of result.recordset as Array<{ patient_id: number; physician_id: number }>) {
+    const patientId = Number(row.patient_id);
+    const physicianId = Number(row.physician_id);
+    const existing = map.get(patientId) ?? [];
+    if (!existing.includes(physicianId)) existing.push(physicianId);
+    map.set(patientId, existing);
+  }
+  return map;
 }
 
 export async function listAssignmentsForResult(

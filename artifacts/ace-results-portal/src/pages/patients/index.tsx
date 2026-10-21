@@ -32,6 +32,7 @@ import { useAuth } from "@/lib/auth";
 import { canCreatePatientsUi, canUploadResultFileUi, useDebouncedValue } from "@/lib/staff-permissions";
 import {
   ageFromDob,
+  assignedPhysiciansEmptyLabel,
   avatarToneForName,
   fetchStaffPatientDirectorySummary,
   fetchStaffPatientList,
@@ -55,10 +56,33 @@ function formatRegistered(iso: string) {
   return d.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
 }
 
-function physicianLabel(physicians: StaffPatientRow["assignedPhysicians"]) {
-  if (!physicians?.length) return "—";
-  if (physicians.length === 1) return physicians[0]!.name;
-  return `${physicians[0]!.name} +${physicians.length - 1}`;
+function AssignedPhysiciansCell({
+  physicians,
+  compact = false,
+}: {
+  physicians: StaffPatientRow["assignedPhysicians"];
+  compact?: boolean;
+}) {
+  if (!physicians?.length) {
+    return <span className="st-muted">—</span>;
+  }
+  const title = assignedPhysiciansEmptyLabel(physicians);
+  if (compact) {
+    return (
+      <p className="mt-1 truncate text-xs st-muted" title={title}>
+        {title}
+      </p>
+    );
+  }
+  return (
+    <div className="min-w-0 space-y-0.5" title={title}>
+      {physicians.map((physician) => (
+        <p key={physician.id} className="truncate text-[hsl(var(--st-text))]">
+          {physician.name}
+        </p>
+      ))}
+    </div>
+  );
 }
 
 function formatCount(n: number) {
@@ -372,18 +396,19 @@ export default function PatientsPage() {
             </div>
           ) : (
             <>
-              <div className="st-scroll min-h-0 flex-1 overflow-auto">
-                <table className="hidden w-full min-w-[68rem] table-fixed text-sm md:table">
+              <div className="st-scroll min-h-0 flex-1 overflow-x-auto overflow-y-auto">
+                {/* Full table only when the content pane is wide enough to avoid column crush. */}
+                <table className="hidden w-full min-w-[56rem] table-fixed text-sm xl:table 2xl:min-w-[64rem]">
                   <thead className="sticky top-0 z-[1] border-b border-[hsl(var(--st-border))] bg-white">
                     <tr>
-                      <th className="w-[20%] px-4 py-3.5 text-left text-[13px] font-semibold text-[hsl(var(--st-muted))]">Patient</th>
-                      <th className="w-[9%] px-4 py-3.5 text-left text-[13px] font-semibold text-[hsl(var(--st-muted))]">HIS ID</th>
-                      <th className="w-[11%] px-4 py-3.5 text-left text-[13px] font-semibold text-[hsl(var(--st-muted))]">Date of Birth</th>
-                      <th className="w-[16%] px-4 py-3.5 text-left text-[13px] font-semibold text-[hsl(var(--st-muted))]">Contact</th>
-                      <th className="w-[14%] px-4 py-3.5 text-left text-[13px] font-semibold text-[hsl(var(--st-muted))]">Assigned Physician</th>
-                      <th className="w-[10%] px-4 py-3.5 text-left text-[13px] font-semibold text-[hsl(var(--st-muted))]">Registered</th>
-                      <th className="w-[8%] px-4 py-3.5 text-left text-[13px] font-semibold text-[hsl(var(--st-muted))]">Results</th>
-                      <th className="w-[12%] px-4 py-3.5 text-right text-[13px] font-semibold text-[hsl(var(--st-muted))]">Actions</th>
+                      <th className="w-[22%] px-3 py-3.5 text-left text-[13px] font-semibold text-[hsl(var(--st-muted))] 2xl:px-4">Patient</th>
+                      <th className="w-[12%] px-3 py-3.5 text-left text-[13px] font-semibold text-[hsl(var(--st-muted))] 2xl:px-4">HIS ID</th>
+                      <th className="w-[12%] px-3 py-3.5 text-left text-[13px] font-semibold text-[hsl(var(--st-muted))] 2xl:px-4">Date of Birth</th>
+                      <th className="hidden w-[14%] px-3 py-3.5 text-left text-[13px] font-semibold text-[hsl(var(--st-muted))] 2xl:table-cell 2xl:px-4">Contact</th>
+                      <th className="w-[16%] px-3 py-3.5 text-left text-[13px] font-semibold text-[hsl(var(--st-muted))] 2xl:px-4">Assigned Physician</th>
+                      <th className="hidden w-[10%] px-3 py-3.5 text-left text-[13px] font-semibold text-[hsl(var(--st-muted))] 2xl:table-cell 2xl:px-4">Registered</th>
+                      <th className="w-[8%] px-3 py-3.5 text-left text-[13px] font-semibold text-[hsl(var(--st-muted))] 2xl:px-4">Results</th>
+                      <th className="w-[14%] px-3 py-3.5 text-right text-[13px] font-semibold text-[hsl(var(--st-muted))] 2xl:w-[12%] 2xl:px-4">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[hsl(var(--st-border))]">
@@ -398,45 +423,48 @@ export default function PatientsPage() {
                           className="cursor-pointer transition-colors hover:bg-[hsl(var(--st-cream))]/70"
                           onClick={() => openPatient(p.id)}
                         >
-                          <td className="px-4 py-3">
+                          <td className="max-w-0 px-3 py-3 2xl:px-4">
                             <div className="flex min-w-0 items-center gap-3">
                               <span className={`flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full text-xs font-bold ${avatarToneForName(name)}`}>
                                 {initials}
                               </span>
                               <div className="min-w-0">
-                                <p className="truncate font-semibold text-[hsl(var(--st-text))]">{name}</p>
+                                <p className="truncate font-semibold text-[hsl(var(--st-text))]" title={name}>{name}</p>
                                 {age != null ? (
                                   <p className="truncate text-xs st-muted">{age} yrs</p>
                                 ) : null}
                               </div>
                             </div>
                           </td>
-                          <td className="px-4 py-3">
-                            <span className="font-mono text-sm font-semibold text-[hsl(var(--st-green))]">
+                          <td className="max-w-0 px-3 py-3 2xl:px-4">
+                            <span
+                              className="block truncate font-mono text-sm font-semibold text-[hsl(var(--st-green))]"
+                              title={p.patientHisId}
+                            >
                               {p.patientHisId}
                             </span>
                           </td>
-                          <td className="px-4 py-3">
-                            <p className="text-[hsl(var(--st-text))]">{formatDOB(p.dateOfBirth)}</p>
-                            {age != null ? <p className="text-xs st-muted">{age} yrs</p> : null}
+                          <td className="max-w-0 px-3 py-3 2xl:px-4">
+                            <p className="truncate text-[hsl(var(--st-text))]">{formatDOB(p.dateOfBirth)}</p>
+                            {age != null ? <p className="truncate text-xs st-muted">{age} yrs</p> : null}
                           </td>
-                          <td className="px-4 py-3">
+                          <td className="hidden max-w-0 px-3 py-3 2xl:table-cell 2xl:px-4">
                             {p.mobileNumber || p.email ? (
                               <div className="min-w-0">
-                                <p className="truncate text-[hsl(var(--st-text))]">{p.mobileNumber || "—"}</p>
-                                <p className="truncate text-xs st-muted">{p.email || "—"}</p>
+                                <p className="truncate text-[hsl(var(--st-text))]" title={p.mobileNumber ?? undefined}>{p.mobileNumber || "—"}</p>
+                                <p className="truncate text-xs st-muted" title={p.email ?? undefined}>{p.email || "—"}</p>
                               </div>
                             ) : (
                               <span className="st-muted">—</span>
                             )}
                           </td>
-                          <td className="px-4 py-3">
-                            <p className="truncate text-[hsl(var(--st-text))]">{physicianLabel(p.assignedPhysicians)}</p>
+                          <td className="max-w-0 px-3 py-3 2xl:px-4">
+                            <AssignedPhysiciansCell physicians={p.assignedPhysicians} />
                           </td>
-                          <td className="px-4 py-3 whitespace-nowrap text-[hsl(var(--st-text))]">
+                          <td className="hidden whitespace-nowrap px-3 py-3 text-[hsl(var(--st-text))] 2xl:table-cell 2xl:px-4">
                             {formatRegistered(p.createdAt)}
                           </td>
-                          <td className="px-4 py-3">
+                          <td className="px-3 py-3 2xl:px-4">
                             <span
                               className={`inline-flex min-w-8 items-center justify-center rounded-full px-2 py-0.5 text-xs font-bold ${
                                 results > 0
@@ -447,7 +475,7 @@ export default function PatientsPage() {
                               {results}
                             </span>
                           </td>
-                          <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
+                          <td className="px-3 py-3 2xl:px-4" onClick={(e) => e.stopPropagation()}>
                             <div className="flex items-center justify-end gap-1">
                               <Button
                                 size="sm"
@@ -488,7 +516,8 @@ export default function PatientsPage() {
                   </tbody>
                 </table>
 
-                <div className="divide-y divide-[hsl(var(--st-border))] md:hidden">
+                {/* Card/list layout for phone + mid-width desktops (sidebar leaves a narrow content pane). */}
+                <div className="divide-y divide-[hsl(var(--st-border))] xl:hidden">
                   {patients.map((p) => {
                     const name = patientDisplayName(p);
                     const age = ageFromDob(p.dateOfBirth);
@@ -503,16 +532,26 @@ export default function PatientsPage() {
                           {patientInitials(p)}
                         </span>
                         <div className="min-w-0 flex-1">
-                          <p className="font-semibold text-[hsl(var(--st-text))]">{name}</p>
-                          <p className="mt-0.5 font-mono text-xs font-semibold text-[hsl(var(--st-green))]">{p.patientHisId}</p>
-                          <p className="mt-1 text-xs st-muted">
+                          <p className="truncate font-semibold text-[hsl(var(--st-text))]" title={name}>{name}</p>
+                          <p
+                            className="mt-0.5 truncate font-mono text-xs font-semibold text-[hsl(var(--st-green))]"
+                            title={p.patientHisId}
+                          >
+                            {p.patientHisId}
+                          </p>
+                          <p className="mt-1 truncate text-xs st-muted">
                             {formatDOB(p.dateOfBirth)}
                             {age != null ? ` · ${age} yrs` : ""}
                           </p>
-                          <p className="mt-1 text-xs st-muted">{physicianLabel(p.assignedPhysicians)}</p>
+                          {(p.mobileNumber || p.email) ? (
+                            <p className="mt-1 truncate text-xs st-muted" title={[p.mobileNumber, p.email].filter(Boolean).join(" · ")}>
+                              {[p.mobileNumber, p.email].filter(Boolean).join(" · ")}
+                            </p>
+                          ) : null}
+                          <AssignedPhysiciansCell physicians={p.assignedPhysicians} compact />
                         </div>
                         <span
-                          className={`rounded-full px-2 py-0.5 text-xs font-bold ${
+                          className={`flex-shrink-0 rounded-full px-2 py-0.5 text-xs font-bold ${
                             (p.resultCount ?? 0) > 0
                               ? "bg-[hsl(var(--st-green-soft))] text-[hsl(var(--st-green))]"
                               : "bg-[hsl(var(--st-cream))] text-[hsl(var(--st-muted))]"

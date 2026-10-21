@@ -8,6 +8,8 @@ const REGISTRATION_TOKEN_EXPIRY = "15m";
 const RECOVERY_TOKEN_EXPIRY = "15m";
 const STAFF_PATIENT_REUSE_EXPIRY = "15m";
 const DOWNLOAD_TOKEN_EXPIRY = "5m";
+/** Short-lived grant after document unlock; authorizes download without re-sending plaintext code. */
+const PORTAL_RESULT_UNLOCK_EXPIRY = "15m";
 const MIN_SECRET_LENGTH = 32;
 
 let cachedSecret: string | null = null;
@@ -58,6 +60,13 @@ export interface DownloadTokenPayload {
   forType: "staff" | "portal" | "physician";
   subjectId: number;
   type: "download";
+}
+
+/** Issued by POST /portal/verify; accepted by download in lieu of X-Portal-Access-Code. */
+export interface PortalResultUnlockTokenPayload {
+  patientId: number;
+  resultId: number;
+  type: "portal_result_unlock";
 }
 
 /** Binds a staff "use existing patient" action to the hospital id from lookup. */
@@ -148,6 +157,24 @@ export function maskEmail(email: string): string {
 
 export function signDownloadToken(payload: Omit<DownloadTokenPayload, "type">): string {
   return jwt.sign({ ...payload, type: "download" }, getJwtSecret(), { expiresIn: DOWNLOAD_TOKEN_EXPIRY });
+}
+
+export function signPortalResultUnlockToken(
+  payload: Omit<PortalResultUnlockTokenPayload, "type">,
+): string {
+  return jwt.sign({ ...payload, type: "portal_result_unlock" }, getJwtSecret(), {
+    expiresIn: PORTAL_RESULT_UNLOCK_EXPIRY,
+  });
+}
+
+export function verifyPortalResultUnlockToken(token: string): PortalResultUnlockTokenPayload | null {
+  const payload = verifyToken(token);
+  if (!payload || payload["type"] !== "portal_result_unlock") return null;
+  const patientId = Number(payload["patientId"]);
+  const resultId = Number(payload["resultId"]);
+  if (!Number.isFinite(patientId) || patientId <= 0) return null;
+  if (!Number.isFinite(resultId) || resultId <= 0) return null;
+  return { patientId, resultId, type: "portal_result_unlock" };
 }
 
 export function signStaffPatientReuseToken(
