@@ -30,8 +30,9 @@ async function sourcePdf(pages: Array<{ w: number; h: number; rotate?: number }>
   return Buffer.from(await doc.save());
 }
 
-test("every source size fits entirely inside the content box (never cropped)", async () => {
-  const { computeContentPlacement, contentBoxForPage, paperSizeFor } = await loadPrintLib();
+test("every source size fills the narrow-margin area without cropping", async () => {
+  const { computeContentPlacement, contentBoxForPage, paperSizeFor, PRINT_MARGIN } = await loadPrintLib();
+  assert.equal(PRINT_MARGIN, 36, "Narrow margins are 0.5 in");
   const sources = [
     [612, 792], // Letter
     [595, 842], // A4
@@ -43,11 +44,17 @@ test("every source size fits entirely inside the content box (never cropped)", a
   for (const [w, h] of sources) {
     const [pw, ph] = paperSizeFor(w, h);
     const box = contentBoxForPage(pw, ph);
+    assert.equal(box.x, 36);
+    assert.equal(box.y, 36);
+    assert.equal(box.x + box.width, pw - 36);
     const place = computeContentPlacement(w, h, box);
     const eps = 0.001;
     assert.ok(place.x >= box.x - eps && place.x + place.width <= box.x + box.width + eps, `${w}x${h} overflows horizontally`);
     assert.ok(place.y >= box.y - eps && place.y + place.height <= box.y + box.height + eps, `${w}x${h} overflows vertically`);
-    assert.ok(place.scale <= 1, `${w}x${h} must not be enlarged`);
+    // Fitted: as large as possible, so one dimension touches the margins.
+    const fillsWidth = Math.abs(place.width - box.width) < eps;
+    const fillsHeight = Math.abs(place.height - box.height) < eps;
+    assert.ok(fillsWidth || fillsHeight, `${w}x${h} does not fill the printable area`);
     assert.ok(Math.abs(place.width / place.height - w / h) < 1e-6, `${w}x${h} aspect ratio changed`);
   }
 });

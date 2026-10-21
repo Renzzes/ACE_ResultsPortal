@@ -14,14 +14,18 @@ import {
 /** US Letter ("short" bond paper), in PDF points. */
 export const PAPER_PORTRAIT = { width: 612, height: 792 } as const;
 
-const MARGIN_X = 28;
-const MARGIN_TOP = 20;
-const MARGIN_BOTTOM = 26;
-const HEADER_BAND = 52;
+/** "Narrow" page margins (Word preset): 0.5 in on every side. */
+export const PRINT_MARGIN = 36;
+
+const MARGIN_X = PRINT_MARGIN;
+const MARGIN_TOP = PRINT_MARGIN;
+const MARGIN_BOTTOM = PRINT_MARGIN;
+const HEADER_BAND = 48;
 const RULE_GAP = 4;
 const RULE_HEIGHT = 2.5;
-const CONTENT_GAP = 10;
-const FOOTER_HEIGHT = 12;
+const CONTENT_GAP = 8;
+/** Footer baseline sits inside the bottom margin so the document keeps the full area. */
+const FOOTER_BASELINE = 16;
 
 /** Space reserved at the top of every page (margin + header + rule + gap). */
 export const PRINT_HEADER_HEIGHT = MARGIN_TOP + HEADER_BAND + RULE_GAP + RULE_HEIGHT + CONTENT_GAP;
@@ -38,30 +42,26 @@ export function computeContentScaleBelowHeader(pageHeight: number, headerHeight 
 
 export type ContentBox = { x: number; y: number; width: number; height: number };
 
-/** Area for the original document on a printed page: inside margins, below header, above footer. */
+/** Area for the original document: inside the 0.5 in margins and below the header. */
 export function contentBoxForPage(pageWidth: number, pageHeight: number): ContentBox {
-  const bottom = MARGIN_BOTTOM + FOOTER_HEIGHT;
   return {
     x: MARGIN_X,
-    y: bottom,
+    y: MARGIN_BOTTOM,
     width: pageWidth - MARGIN_X * 2,
-    height: pageHeight - PRINT_HEADER_HEIGHT - bottom,
+    height: pageHeight - PRINT_HEADER_HEIGHT - MARGIN_BOTTOM,
   };
 }
 
 /**
- * Fit a source of (width × height) entirely inside the box: uniform scale, never cropped,
- * never enlarged beyond its original size (allowUpscale for raster images).
- * Centered horizontally, aligned to the top of the box (documents read top-down).
+ * Fit a source of (width × height) to fill the box with one uniform scale: as large as
+ * possible without cropping or distorting. Centered horizontally, aligned to the top.
  */
 export function computeContentPlacement(
   sourceWidth: number,
   sourceHeight: number,
   box: ContentBox,
-  options: { allowUpscale?: boolean } = {},
 ): { x: number; y: number; width: number; height: number; scale: number } {
-  const fit = Math.min(box.width / sourceWidth, box.height / sourceHeight);
-  const scale = options.allowUpscale ? fit : Math.min(1, fit);
+  const scale = Math.min(box.width / sourceWidth, box.height / sourceHeight);
   const width = sourceWidth * scale;
   const height = sourceHeight * scale;
   return {
@@ -266,9 +266,7 @@ async function wrapImageAsPrintPdf(
 
   const [pageW, pageH] = paperSizeFor(image.width, image.height);
   const page = doc.addPage([pageW, pageH]);
-  const place = computeContentPlacement(image.width, image.height, contentBoxForPage(pageW, pageH), {
-    allowUpscale: true,
-  });
+  const place = computeContentPlacement(image.width, image.height, contentBoxForPage(pageW, pageH));
   page.drawImage(image, { x: place.x, y: place.y, width: place.width, height: place.height });
 
   drawBrandedHeader(page, header, fonts, logo);
@@ -397,7 +395,7 @@ function drawBrandedHeader(page: PDFPage, header: HeaderContent, fonts: Fonts, l
 
 function drawFooter(page: PDFPage, documentLabel: string, fonts: Fonts, pageNumber: number, pageCount: number): void {
   const { width } = page.getSize();
-  const y = MARGIN_BOTTOM - 10;
+  const y = FOOTER_BASELINE;
   const size = 7;
   const pageText = `Page ${pageNumber} of ${pageCount}`;
   const pageTextW = fonts.regular.widthOfTextAtSize(pageText, size);
