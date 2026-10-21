@@ -28,6 +28,9 @@ export type StaffPatientListFilter = {
   limit?: number;
   hasResults?: boolean;
   hasPhysician?: boolean;
+  /** Registration window: inclusive start, exclusive end. */
+  registeredFrom?: Date;
+  registeredTo?: Date;
 };
 
 export function fetchStaffPatientDirectorySummary() {
@@ -43,6 +46,8 @@ export function fetchStaffPatientList(filters: StaffPatientListFilter = {}) {
   if (filters.hasResults === false) params.set("hasResults", "0");
   if (filters.hasPhysician === true) params.set("hasPhysician", "1");
   if (filters.hasPhysician === false) params.set("hasPhysician", "0");
+  if (filters.registeredFrom) params.set("registeredFrom", filters.registeredFrom.toISOString());
+  if (filters.registeredTo) params.set("registeredTo", filters.registeredTo.toISOString());
   const qs = params.toString();
   return customFetch<{
     data: StaffPatientRow[];
@@ -68,6 +73,20 @@ export function assignedPhysiciansEmptyLabel(
   physicians: StaffPatientRow["assignedPhysicians"],
 ): string {
   return physicians?.length ? physicians.map((p) => p.name).join(", ") : "—";
+}
+
+/** Initials for a physician avatar; ignores a leading "Dr." and punctuation. */
+export function physicianInitials(name: string): string {
+  const parts = name
+    .replace(/^\s*dr\.?(\s+|$)/i, "")
+    .split(/[\s,]+/)
+    .map((part) => part.replace(/[^A-Za-z]/g, ""))
+    .filter(Boolean);
+  const initials = parts
+    .slice(0, 2)
+    .map((part) => part[0]!.toUpperCase())
+    .join("");
+  return initials || "DR";
 }
 
 /** Distinct names for stacked/wrapping directory cells (already deduped by API id). */

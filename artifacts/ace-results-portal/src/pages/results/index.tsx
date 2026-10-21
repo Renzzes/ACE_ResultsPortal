@@ -42,7 +42,16 @@ import {
   useDebouncedValue,
 } from "@/lib/staff-permissions";
 import {
+  localDayEndIso,
+  localDayStartIso,
+  monthDateInputs,
+  staffMonthRange,
+  useStaffMonthFilter,
+  type StaffMonthFilter,
+} from "@/lib/staff-month";
+import {
   Archive,
+  CalendarX2,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -130,8 +139,20 @@ export default function ResultsPage() {
   const initialSearch = new URLSearchParams(searchStr).get("search") ?? "";
   const [category, setCategory] = useState("");
   const [status, setStatus] = useState("");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
+  const storedMonth = useStaffMonthFilter();
+  const [dateFrom, setDateFrom] = useState(() => monthDateInputs(storedMonth.month).from);
+  const [dateTo, setDateTo] = useState(() => monthDateInputs(storedMonth.month).to);
+  const monthRange = staffMonthRange(storedMonth.month);
+  // Picking a month fills the date range; typing a date by hand leaves month mode.
+  const monthFilter: StaffMonthFilter = {
+    month: storedMonth.month,
+    onChange: (next) => {
+      storedMonth.onChange(next);
+      const range = monthDateInputs(next);
+      setDateFrom(range.from);
+      setDateTo(range.to);
+    },
+  };
   const [patientSearch, setPatientSearch] = useState(initialSearch);
   const debouncedSearch = useDebouncedValue(patientSearch, 350);
   const [page, setPage] = useState(1);
@@ -152,8 +173,8 @@ export default function ResultsPage() {
     limit: pageSize,
     ...(category ? { category: category as (typeof allowedCategories)[number] } : {}),
     ...(status ? { status: status as "pending" | "released" | "archived" } : {}),
-    ...(dateFrom ? { dateFrom } : {}),
-    ...(dateTo ? { dateTo } : {}),
+    ...(dateFrom ? { dateFrom: localDayStartIso(dateFrom) } : {}),
+    ...(dateTo ? { dateTo: localDayEndIso(dateTo) } : {}),
     ...(debouncedSearch.trim() ? { search: debouncedSearch.trim() } : {}),
   };
 
@@ -181,6 +202,7 @@ export default function ResultsPage() {
     setStatus("");
     setDateFrom("");
     setDateTo("");
+    storedMonth.onChange(null);
     setPatientSearch("");
     setPage(1);
   };
@@ -274,6 +296,7 @@ export default function ResultsPage() {
       contextLine="Clinical results work queue. Click a row to preview the file."
       fill
       showSearch
+      monthFilter={monthFilter}
     >
       <div className="st-scroll flex h-full min-h-0 flex-col gap-4 overflow-y-auto pb-2">
         <div className="flex justify-stretch sm:justify-end">
@@ -349,7 +372,10 @@ export default function ResultsPage() {
             <Input
               type="date"
               value={dateFrom}
-              onChange={(e) => setDateFrom(e.target.value)}
+              onChange={(e) => {
+                setDateFrom(e.target.value);
+                storedMonth.onChange(null);
+              }}
               className="h-11 w-full min-w-0 rounded-xl sm:h-10 sm:w-[9.5rem]"
               aria-label="Date from"
             />
@@ -357,7 +383,10 @@ export default function ResultsPage() {
             <Input
               type="date"
               value={dateTo}
-              onChange={(e) => setDateTo(e.target.value)}
+              onChange={(e) => {
+                setDateTo(e.target.value);
+                storedMonth.onChange(null);
+              }}
               className="h-11 w-full min-w-0 rounded-xl sm:h-10 sm:w-[9.5rem]"
               aria-label="Date to"
             />
@@ -389,12 +418,24 @@ export default function ResultsPage() {
             </div>
           ) : results.length === 0 ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-2 p-12 text-center">
-              <p className="text-lg font-semibold text-[hsl(var(--st-text))]">No results found</p>
-              <p className="text-sm st-muted">
-                {category || status || dateFrom || dateTo || debouncedSearch
-                  ? "No results match your filters."
-                  : "Upload a diagnostic result to get started."}
+              <CalendarX2 className="h-10 w-10 text-[hsl(var(--st-muted))]" aria-hidden />
+              <p className="text-lg font-semibold text-[hsl(var(--st-text))]">
+                {monthRange ? `No results uploaded in ${monthRange.label}` : "No results found"}
               </p>
+              <p className="max-w-md text-sm st-muted">
+                {monthRange
+                  ? category || status || debouncedSearch
+                    ? `No results from ${monthRange.label} match this search or filter. Try a different month, or choose All months.`
+                    : `There are no diagnostic results uploaded in ${monthRange.label}. Choose another month, or All months to see every result.`
+                  : category || status || dateFrom || dateTo || debouncedSearch
+                    ? "No results match your filters."
+                    : "Upload a diagnostic result to get started."}
+              </p>
+              {monthRange ? (
+                <Button variant="outline" className="mt-2" onClick={() => monthFilter.onChange(null)}>
+                  Show all months
+                </Button>
+              ) : null}
             </div>
           ) : (
             <>

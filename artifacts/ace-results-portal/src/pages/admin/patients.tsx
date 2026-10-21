@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link } from "wouter";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRegenerateAccessCode } from "@workspace/api-client-react";
+import { useQuery } from "@tanstack/react-query";
 import { AdminLayout } from "@/components/layout/admin-layout";
 import { PasswordDialog } from "@/components/admin/account-dialog";
 import { AdminCard, AdminTable, StatusPill } from "@/components/admin/shared";
@@ -17,7 +16,7 @@ import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import { fetchAdminPatientAccounts } from "@/lib/admin-api";
 import { type AdminPatientAccount } from "@/lib/admin-mock-data";
-import { Eye, KeyRound, Mail, RefreshCw } from "lucide-react";
+import { Eye, FileKey2, KeyRound } from "lucide-react";
 
 const STRONG_PASSWORD = /^(?=.*\d)(?=.*[A-Z])(?=.*[a-z])(?=.*[^A-Za-z0-9]).{8,}$/;
 
@@ -35,23 +34,6 @@ async function resetPortalPassword(patientId: number, newPassword: string) {
   if (!response.ok) {
     throw new Error(typeof body.error === "string" ? body.error : "Could not reset password");
   }
-}
-
-async function emailAccessCode(patientId: number) {
-  const token = sessionStorage.getItem("ace_access_token");
-  const response = await fetch(`/api/patients/${patientId}/email-access-code`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    body: JSON.stringify({}),
-  });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error(typeof body.error === "string" ? body.error : "Could not email access code");
-  }
-  return body as { message?: string; accessCode?: string };
 }
 
 function toPatient(row: {
@@ -92,20 +74,16 @@ function formatDateOfBirth(value?: string | null): string {
 
 export default function AdminPatientsPage() {
   const { toast } = useToast();
-  const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const [viewing, setViewing] = useState<AdminPatientAccount | null>(null);
   const [passwordFor, setPasswordFor] = useState<AdminPatientAccount | null>(null);
   const [resetting, setResetting] = useState(false);
-  const [emailing, setEmailing] = useState(false);
-  const [accessCode, setAccessCode] = useState<string | null>(null);
 
   const params = { search: search || undefined, limit: 50 };
   const { data, isLoading } = useQuery({
     queryKey: ["admin-patient-accounts", params.search, params.limit],
     queryFn: () => fetchAdminPatientAccounts(params),
   });
-  const regenerate = useRegenerateAccessCode();
 
   const live = useMemo(() => (data?.data ?? []).map(toPatient), [data]);
   const patients = live;
@@ -136,52 +114,14 @@ export default function AdminPatientsPage() {
     }
   }
 
-  function onRegenCode(patient: AdminPatientAccount) {
-    regenerate.mutate(
-      { id: patient.id },
-      {
-        onSuccess: (result) => {
-          setAccessCode(result.accessCode ?? null);
-          setViewing({ ...patient, accessCodeRequestedAt: null });
-          void queryClient.invalidateQueries({ queryKey: ["admin-patient-accounts"] });
-          toast({ title: "New access code issued", description: "Previous code no longer works." });
-        },
-        onError: () => toast({ title: "Could not issue access code", variant: "destructive" }),
-      },
-    );
-  }
-
-  async function onIssueAndEmailAccessCode() {
-    if (!viewing) return;
-    setEmailing(true);
-    try {
-      const result = await emailAccessCode(viewing.id);
-      if (result.accessCode) setAccessCode(result.accessCode);
-      setViewing({ ...viewing, accessCodeRequestedAt: null });
-      void queryClient.invalidateQueries({ queryKey: ["admin-patient-accounts"] });
-      toast({
-        title: "New access code issued & emailed",
-        description: result.message ?? `Sent to ${viewing.email || "patient email"}. Previous code no longer works.`,
-      });
-    } catch (error) {
-      toast({
-        title: "Could not issue and email access code",
-        description: error instanceof Error ? error.message : "Try again.",
-        variant: "destructive",
-      });
-    } finally {
-      setEmailing(false);
-    }
-  }
-
   return (
     <AdminLayout title="Patient accounts" fill>
       <div className="flex h-full min-h-0 flex-col gap-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-sm text-[#64706A]">
-            View portal accounts and access-code requests. Patient access codes do not expire unless staff
-            issues a replacement (for example after Forgot Access Code). Each issue creates a new code — the
-            previous one stops working.
+            View portal accounts and access-code requests. Access codes are issued per document. To answer a
+            Forgot Access Code request, open the patient record and use Regenerate Document Access Code on the
+            document the patient needs — the new code is emailed and the old one stops working.
           </p>
           <Input
             value={search}
@@ -224,10 +164,7 @@ export default function AdminPatientsPage() {
                       type="button"
                       className="rounded-lg p-1.5 text-[#64706A] hover:bg-[#F6F4EF]"
                       aria-label="View account"
-                      onClick={() => {
-                        setAccessCode(null);
-                        setViewing(patient);
-                      }}
+                      onClick={() => setViewing(patient)}
                     >
                       <Eye className="h-4 w-4" />
                     </button>
@@ -239,14 +176,14 @@ export default function AdminPatientsPage() {
                     >
                       <KeyRound className="h-4 w-4" />
                     </button>
-                    <button
-                      type="button"
+                    <Link
+                      href={`/patients/${patient.id}`}
                       className="rounded-lg p-1.5 text-[#64706A] hover:bg-[#F6F4EF]"
-                      aria-label="Issue new access code"
-                      onClick={() => onRegenCode(patient)}
+                      aria-label="Manage document access codes"
+                      title="Manage document access codes"
                     >
-                      <RefreshCw className="h-4 w-4" />
-                    </button>
+                      <FileKey2 className="h-4 w-4" />
+                    </Link>
                   </div>
                 </td>
               </tr>
@@ -258,10 +195,7 @@ export default function AdminPatientsPage() {
       <Dialog
         open={Boolean(viewing)}
         onOpenChange={(open) => {
-          if (!open) {
-            setViewing(null);
-            setAccessCode(null);
-          }
+          if (!open) setViewing(null);
         }}
       >
         <DialogContent className="w-[min(96vw,32rem)] sm:rounded-2xl">
@@ -282,47 +216,24 @@ export default function AdminPatientsPage() {
               <Cell label="Portal" value={viewing.portalActive ? "Active" : "Inactive"} />
               <Cell
                 label="Access code request"
-                value={viewing.accessCodeRequestedAt ? "Requested — issue & email a new code" : "None"}
+                value={viewing.accessCodeRequestedAt ? "Requested — regenerate the document's code" : "None"}
               />
-              {accessCode ? <Cell label="New access code (shown once)" value={accessCode} /> : null}
             </dl>
           ) : null}
           {viewing ? (
             <div className="mt-3 space-y-2">
               <p className="text-xs text-[#64706A]">
-                Codes do not expire for the patient. Issuing again always creates a <strong>new</strong> code
-                and invalidates the old one. Take note if you only issue without email.
+                Each document has its own access code. Open the patient record, find the document the patient
+                needs, and choose <strong>Regenerate Document Access Code</strong>. The new code is emailed to the
+                patient and the previous code for that document stops working.
               </p>
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="h-11 flex-1 gap-2 border-[#DDE5E0]"
-                  disabled={regenerate.isPending}
-                  onClick={() => onRegenCode(viewing)}
-                >
-                  <RefreshCw className="h-4 w-4" />
-                  {regenerate.isPending ? "Issuing…" : "Issue New Access Code"}
-                </Button>
-                <Button
-                  type="button"
-                  className="h-11 flex-1 gap-2 bg-[#2F7D4A] text-white hover:bg-[#25653C]"
-                  disabled={emailing || !viewing.email}
-                  onClick={() => void onIssueAndEmailAccessCode()}
-                >
-                  <Mail className="h-4 w-4" />
-                  {emailing ? "Sending…" : "Issue & Email New Code"}
-                </Button>
-              </div>
-              {!viewing.email ? (
-                <p className="text-xs text-red-600">This patient has no portal email on file.</p>
-              ) : null}
+              <Button asChild className="h-11 w-full gap-2 bg-[#2F7D4A] text-white hover:bg-[#25653C]">
+                <Link href={`/patients/${viewing.id}`}>
+                  <FileKey2 className="h-4 w-4" />
+                  Open patient documents
+                </Link>
+              </Button>
             </div>
-          ) : null}
-          {viewing ? (
-            <Link href={`/patients/${viewing.id}`} className="mt-2 inline-flex text-sm font-semibold text-[#2F7D4A]">
-              Open hospital record
-            </Link>
           ) : null}
         </DialogContent>
       </Dialog>

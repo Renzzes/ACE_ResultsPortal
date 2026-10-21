@@ -1137,6 +1137,9 @@ router.post("/results/:id/regenerate-access-code", requireAuth, async (req, res)
     return;
   }
 
+  // A per-document regenerate answers the patient's "Forgot Access Code?" request.
+  await patientsRepo.clearAccessCodeRequestedAt(patient.id).catch(() => undefined);
+
   res.json({
     ...formatResult(issued.result, await resultExtras(issued.result, req.user!)),
     accessCodeEmail: {

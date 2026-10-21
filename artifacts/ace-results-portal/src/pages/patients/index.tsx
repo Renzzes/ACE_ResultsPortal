@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useLocation, useSearch } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import {
+  CalendarX2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -29,6 +30,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useAuth } from "@/lib/auth";
+import { staffMonthRange, useStaffMonthFilter } from "@/lib/staff-month";
 import { canCreatePatientsUi, canUploadResultFileUi, useDebouncedValue } from "@/lib/staff-permissions";
 import {
   ageFromDob,
@@ -38,8 +40,10 @@ import {
   fetchStaffPatientList,
   patientDisplayName,
   patientInitials,
+  physicianInitials,
   type StaffPatientRow,
 } from "@/lib/staff-patients-api";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 type ResultsFilter = "all" | "with" | "without";
 type PhysicianFilter = "all" | "with" | "without";
@@ -56,6 +60,9 @@ function formatRegistered(iso: string) {
   return d.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
 }
 
+const PHYSICIAN_AVATAR_LIMIT = 3;
+
+/** One physician: show the name. Several: overlapping initials, full list on hover. */
 function AssignedPhysiciansCell({
   physicians,
   compact = false,
@@ -66,22 +73,63 @@ function AssignedPhysiciansCell({
   if (!physicians?.length) {
     return <span className="st-muted">—</span>;
   }
-  const title = assignedPhysiciansEmptyLabel(physicians);
-  if (compact) {
+  const names = assignedPhysiciansEmptyLabel(physicians);
+  if (physicians.length === 1) {
+    const only = physicians[0]!;
     return (
-      <p className="mt-1 truncate text-xs st-muted" title={title}>
-        {title}
+      <p
+        className={compact ? "mt-1 truncate text-xs st-muted" : "truncate text-[hsl(var(--st-text))]"}
+        title={only.name}
+      >
+        {only.name}
       </p>
     );
   }
+
+  const shown = physicians.slice(0, PHYSICIAN_AVATAR_LIMIT);
+  const overflow = physicians.length - shown.length;
+  const size = compact ? "h-6 w-6 text-[9px]" : "h-8 w-8 text-[11px]";
   return (
-    <div className="min-w-0 space-y-0.5" title={title}>
-      {physicians.map((physician) => (
-        <p key={physician.id} className="truncate text-[hsl(var(--st-text))]">
-          {physician.name}
-        </p>
-      ))}
-    </div>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <div
+          className={`inline-flex max-w-full items-center gap-2 ${compact ? "mt-1" : ""}`}
+          aria-label={`Assigned physicians: ${names}`}
+          tabIndex={0}
+        >
+          <div className="flex -space-x-2">
+            {shown.map((physician) => (
+              <span
+                key={physician.id}
+                className={`inline-flex flex-shrink-0 items-center justify-center rounded-full font-bold ring-2 ring-white ${size} ${avatarToneForName(physician.name)}`}
+                aria-hidden
+              >
+                {physicianInitials(physician.name)}
+              </span>
+            ))}
+            {overflow > 0 ? (
+              <span
+                className={`inline-flex flex-shrink-0 items-center justify-center rounded-full bg-[hsl(var(--st-cream))] font-bold text-[hsl(var(--st-muted))] ring-2 ring-white ${size}`}
+                aria-hidden
+              >
+                +{overflow}
+              </span>
+            ) : null}
+          </div>
+          {compact ? null : (
+            <span className="truncate text-xs st-muted">{physicians.length} physicians</span>
+          )}
+        </div>
+      </TooltipTrigger>
+      <TooltipContent side="top" align="start" className="max-w-xs">
+        <p className="mb-1 text-xs font-semibold">Assigned physicians</p>
+        <ul className="space-y-0.5 text-xs">
+          {physicians.map((physician) => (
+            <li key={physician.id}>{physician.name}</li>
+          ))}
+        </ul>
+      </TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -200,10 +248,12 @@ export default function PatientsPage() {
   const [pageSize, setPageSize] = useState(10);
   const [resultsFilter, setResultsFilter] = useState<ResultsFilter>("all");
   const [physicianFilter, setPhysicianFilter] = useState<PhysicianFilter>("all");
+  const monthFilter = useStaffMonthFilter();
+  const monthRange = staffMonthRange(monthFilter.month);
 
   useEffect(() => {
     setPage(1);
-  }, [debouncedSearch, resultsFilter, physicianFilter, pageSize]);
+  }, [debouncedSearch, resultsFilter, physicianFilter, pageSize, monthFilter.month]);
 
   useEffect(() => {
     const params = new URLSearchParams(searchStr);
@@ -235,7 +285,15 @@ export default function PatientsPage() {
     physicianFilter === "with" ? true : physicianFilter === "without" ? false : undefined;
 
   const listQuery = useQuery({
-    queryKey: ["staff-patients-list", debouncedSearch, page, pageSize, resultsFilter, physicianFilter],
+    queryKey: [
+      "staff-patients-list",
+      debouncedSearch,
+      page,
+      pageSize,
+      resultsFilter,
+      physicianFilter,
+      monthRange?.start.toISOString() ?? "all",
+    ],
     queryFn: () =>
       fetchStaffPatientList({
         search: debouncedSearch || undefined,
@@ -243,6 +301,8 @@ export default function PatientsPage() {
         limit: pageSize,
         hasResults,
         hasPhysician,
+        registeredFrom: monthRange?.start,
+        registeredTo: monthRange?.end,
       }),
   });
 
@@ -274,6 +334,7 @@ export default function PatientsPage() {
       contextLine="Manage patient records and access codes"
       fill
       showSearch={false}
+      monthFilter={monthFilter}
     >
       <div className="st-scroll flex h-full min-h-0 flex-col gap-5 overflow-y-auto pb-2">
         <SummaryCards
@@ -381,13 +442,25 @@ export default function PatientsPage() {
             </div>
           ) : patients.length === 0 ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-2 p-12 text-center">
-              <p className="text-lg font-semibold text-[hsl(var(--st-text))]">No patients found</p>
-              <p className="text-sm st-muted">
-                {debouncedSearch || activeFilterCount > 0
-                  ? "Try a different search or clear filters."
-                  : "Register a new patient to get started."}
+              <CalendarX2 className="h-10 w-10 text-[hsl(var(--st-muted))]" aria-hidden />
+              <p className="text-lg font-semibold text-[hsl(var(--st-text))]">
+                {monthRange ? `No patients registered in ${monthRange.label}` : "No patients found"}
               </p>
-              {canCreate && !debouncedSearch && activeFilterCount === 0 ? (
+              <p className="max-w-md text-sm st-muted">
+                {monthRange
+                  ? debouncedSearch || activeFilterCount > 0
+                    ? `No patients registered in ${monthRange.label} match this search or filter. Try a different month, or choose All months.`
+                    : `There are no patient registrations for ${monthRange.label}. Choose another month, or All months to see every patient.`
+                  : debouncedSearch || activeFilterCount > 0
+                    ? "Try a different search or clear filters."
+                    : "Register a new patient to get started."}
+              </p>
+              {monthRange ? (
+                <Button variant="outline" className="mt-2" onClick={() => monthFilter.onChange(null)}>
+                  Show all months
+                </Button>
+              ) : null}
+              {canCreate && !debouncedSearch && activeFilterCount === 0 && !monthRange ? (
                 <Button className="mt-2 bg-[hsl(var(--st-green))]" onClick={() => setLocation("/patients/new")}>
                   <Plus className="mr-2 h-4 w-4" />
                   New Patient

@@ -100,6 +100,12 @@ function parseOptionalBoolQuery(value: unknown): boolean | undefined {
   return undefined;
 }
 
+function parseOptionalDateQuery(value: unknown): Date | undefined {
+  if (typeof value !== "string" || !value.trim()) return undefined;
+  const parsed = new Date(value.trim());
+  return Number.isNaN(parsed.getTime()) ? undefined : parsed;
+}
+
 async function resolveStaffPatientScope(
   req: Request,
   res: Response,
@@ -138,6 +144,8 @@ router.get("/patients", requireAuth, async (req, res): Promise<void> => {
   const { search, page = 1, limit = 20 } = params.data;
   const hasResults = parseOptionalBoolQuery(req.query.hasResults);
   const hasPhysician = parseOptionalBoolQuery(req.query.hasPhysician);
+  const registeredFrom = parseOptionalDateQuery(req.query.registeredFrom);
+  const registeredTo = parseOptionalDateQuery(req.query.registeredTo);
   const scope = await resolveStaffPatientScope(req, res);
   if (!scope.ok) return;
   const ids = scope.ids;
@@ -153,6 +161,8 @@ router.get("/patients", requireAuth, async (req, res): Promise<void> => {
     limit,
     hasResults,
     hasPhysician,
+    registeredFrom,
+    registeredTo,
   });
   const patientIds = result.data.map((p) => p.id);
   const countStatus = req.user!.role === "physician" ? ("released" as const) : undefined;

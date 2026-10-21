@@ -12,6 +12,7 @@ import { buildAssignedPhysicianUnion } from "../../artifacts/api-server/src/lib/
 import {
   assignedPhysicianDisplayNames,
   assignedPhysiciansEmptyLabel,
+  physicianInitials,
 } from "../../artifacts/ace-results-portal/src/lib/staff-patients-api";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -120,20 +121,31 @@ test("6. empty assignments → directory empty-state dash", () => {
   assert.equal(assignedPhysicianDisplayNames([]).length, 0);
 });
 
-test("7. multiple physician names render as distinct stacked/comma labels", () => {
+test("7. one physician shows the name; several show avatars with every name on hover", () => {
   const assigned = [
     { id: 1, name: "Cruz, Ben" },
     { id: 2, name: "Reyes, Ana" },
   ];
   assert.deepEqual(assignedPhysicianDisplayNames(assigned), ["Cruz, Ben", "Reyes, Ana"]);
   assert.equal(assignedPhysiciansEmptyLabel(assigned), "Cruz, Ben, Reyes, Ana");
+  assert.equal(physicianInitials("Cruz, Ben"), "CB");
+  assert.equal(physicianInitials("Dr. Jr., Salonga"), "JS");
+  assert.equal(physicianInitials("Dr. test, test"), "TT");
+  assert.equal(physicianInitials("Dr."), "DR");
 
   const page = read("artifacts/ace-results-portal/src/pages/patients/index.tsx");
-  assert.match(page, /AssignedPhysiciansCell/);
-  assert.match(page, /space-y-0\.5/);
-  assert.match(page, /physician\.id/);
-  assert.match(page, /assignedPhysiciansEmptyLabel/);
-  assert.doesNotMatch(page, /\+\$\{physicians\.length - 1\}/);
+  const cell = page.slice(
+    page.indexOf("function AssignedPhysiciansCell"),
+    page.indexOf("function formatCount"),
+  );
+  assert.match(cell, /physicians\.length === 1/);
+  assert.match(cell, /\{only\.name\}/);
+  assert.match(cell, /physicianInitials\(physician\.name\)/);
+  assert.match(cell, /key=\{physician\.id\}/);
+  // Every assigned physician stays reachable, not only the avatars shown.
+  assert.match(cell, /aria-label=\{`Assigned physicians: \$\{names\}`\}/);
+  assert.match(cell, /physicians\.map\(\(physician\) => \(\s*<li key=\{physician\.id\}>\{physician\.name\}<\/li>/);
+  assert.match(cell, /\+\{overflow\}/);
 });
 
 test("8. GET /patients uses batched directory helper (no per-patient N+1)", () => {

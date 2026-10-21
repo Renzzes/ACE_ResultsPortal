@@ -7,7 +7,7 @@ import { StaffNotificationsMenu } from "@/components/staff/notifications-menu";
 import { STAFF_MONTHS } from "@/lib/staff-mock-data";
 import { staffInitials } from "@/lib/staff-identity";
 import { useStaffPhoto } from "@/lib/staff-photo";
-import { StaffMonthProvider, useStaffMonth } from "@/lib/staff-month";
+import { staffMonthRange, type StaffMonth, type StaffMonthFilter } from "@/lib/staff-month";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import {
@@ -164,23 +164,26 @@ function LiveClock() {
   );
 }
 
-function MonthFilter({ month, onChange }: { month: number; onChange: (month: number) => void }) {
+function MonthFilter({ month, onChange }: { month: StaffMonth; onChange: (month: StaffMonth) => void }) {
+  const selected = staffMonthRange(month);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button
           type="button"
+          aria-label="Filter by month"
           className="hidden items-center gap-2 rounded-2xl border border-[hsl(var(--st-border))] bg-white px-3 py-2 text-sm font-medium text-[hsl(var(--st-text))] shadow-sm sm:inline-flex"
         >
           <CalendarDays className="h-4 w-4" />
-          {STAFF_MONTHS[month] ?? "Month"}
+          {selected?.label ?? "All months"}
           <ChevronDown className="h-4 w-4 st-muted" />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="staff-shell max-h-72 overflow-y-auto">
+        <DropdownMenuItem onClick={() => onChange(null)}>All months</DropdownMenuItem>
         {STAFF_MONTHS.map((label, index) => (
           <DropdownMenuItem key={label} onClick={() => onChange(index)}>
-            {label}
+            {staffMonthRange(index)?.label ?? label}
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>
@@ -257,24 +260,7 @@ function PatientSearch() {
   );
 }
 
-export function StaffLayout(props: {
-  children: ReactNode;
-  title?: string;
-  subtitle?: string;
-  contextLine?: string;
-  actions?: ReactNode;
-  fill?: boolean;
-  clock?: boolean;
-  showSearch?: boolean;
-}) {
-  return (
-    <StaffMonthProvider>
-      <StaffShell {...props} />
-    </StaffMonthProvider>
-  );
-}
-
-function StaffShell({
+export function StaffLayout({
   children,
   title,
   subtitle,
@@ -283,6 +269,7 @@ function StaffShell({
   fill,
   clock,
   showSearch = true,
+  monthFilter,
 }: {
   children: ReactNode;
   title?: string;
@@ -292,6 +279,8 @@ function StaffShell({
   fill?: boolean;
   clock?: boolean;
   showSearch?: boolean;
+  /** Shown only on pages whose data actually honors the selected month. */
+  monthFilter?: StaffMonthFilter;
 }) {
   const [location, setLocation] = useLocation();
   const { auth, logout } = useAuth();
@@ -299,7 +288,6 @@ function StaffShell({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const { photo } = useStaffPhoto(auth.user?.id);
-  const { month, setMonth } = useStaffMonth();
 
   const handleLogout = () => {
     void revokeCurrentTabSession().finally(() => {
@@ -396,7 +384,11 @@ function StaffShell({
             <div className="ml-auto flex w-full max-w-full flex-wrap items-center justify-end gap-2 sm:w-auto sm:gap-3 lg:flex-1">
               {showSearch ? <PatientSearch /> : null}
               <StaffNotificationsMenu />
-              {clock ? <LiveClock /> : <MonthFilter month={month} onChange={setMonth} />}
+              {clock ? (
+                <LiveClock />
+              ) : monthFilter ? (
+                <MonthFilter month={monthFilter.month} onChange={monthFilter.onChange} />
+              ) : null}
               <AccountMenu
                 photo={photo}
                 initials={staffInitials(auth.user)}

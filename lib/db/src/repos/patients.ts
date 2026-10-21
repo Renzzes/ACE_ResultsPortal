@@ -96,12 +96,21 @@ export async function listPatients(filters: {
   hasResults?: boolean;
   /** When true/false, filter patients who have (or lack) an assigned physician. */
   hasPhysician?: boolean;
+  /** Registration (created_at) window: inclusive start, exclusive end. */
+  registeredFrom?: Date;
+  registeredTo?: Date;
 }): Promise<{ data: Patient[]; total: number }> {
   await getPool();
   const where: string[] = ["1 = 1"];
   const bind = (req: ReturnType<typeof request>) => {
     if (filters.search) {
       req.input("search", sql.NVarChar(200), likeContains(filters.search));
+    }
+    if (filters.registeredFrom) {
+      req.input("registeredFrom", sql.DateTimeOffset, filters.registeredFrom);
+    }
+    if (filters.registeredTo) {
+      req.input("registeredTo", sql.DateTimeOffset, filters.registeredTo);
     }
     if (filters.ids && filters.ids.length > 0) {
       bindInInts(req, "pid", filters.ids);
@@ -150,6 +159,12 @@ export async function listPatients(filters: {
     where.push(hasPhysicianSql);
   } else if (filters.hasPhysician === false) {
     where.push(`NOT ${hasPhysicianSql}`);
+  }
+  if (filters.registeredFrom) {
+    where.push("created_at >= @registeredFrom");
+  }
+  if (filters.registeredTo) {
+    where.push("created_at < @registeredTo");
   }
 
   const whereSql = where.join(" AND ");
