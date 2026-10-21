@@ -22,7 +22,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Download, FileText, MessageSquare, Printer } from "lucide-react";
-import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 
 export type PreviewableResult = {
   id: number;
@@ -749,6 +749,7 @@ export function ResultPreviewSheet({
         className="doctor-shell h-[92vh] max-h-[92vh] p-0 border-[hsl(var(--doc-border))] bg-[hsl(var(--doc-bg))] rounded-t-2xl flex flex-col gap-0"
       >
         <SheetTitle className="sr-only">{result?.originalFileName ?? "Result preview"}</SheetTitle>
+        <SheetDescription className="sr-only">Preview of the diagnostic result document.</SheetDescription>
         <div className="flex-1 min-h-0 p-3 pt-8">
           <DocumentPreviewPane
             result={result}

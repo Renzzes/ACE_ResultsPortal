@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import {
+  ApiError,
   getListPatientPrescriptionsPhysicianQueryKey,
   useCreatePatientPrescriptionPhysician,
   useListPatientPrescriptionsPhysician,
@@ -378,23 +379,36 @@ function PrescriptionHistoryRow({
   );
 }
 
+/**
+ * "checking": care-team list still loading. "not_care_team": the server only lets the
+ * patient's care-team physicians list or write prescriptions, so the request is skipped.
+ */
+export type PrescriptionAccess = "checking" | "allowed" | "not_care_team";
+
 export function PhysicianPatientPrescriptions({
   patientId,
   patientName,
+  access = "allowed",
 }: {
   patientId: number;
   patientName: string;
+  access?: PrescriptionAccess;
 }) {
   const [open, setOpen] = useState(false);
   const [detail, setDetail] = useState<Prescription | null>(null);
   const query = useListPatientPrescriptionsPhysician(patientId, {
     query: {
       queryKey: getListPatientPrescriptionsPhysicianQueryKey(patientId),
-      enabled: Number.isFinite(patientId) && patientId > 0,
+      enabled: Number.isFinite(patientId) && patientId > 0 && access === "allowed",
+      // A 403/404 will not change on retry or window focus.
+      retry: false,
+      refetchOnWindowFocus: false,
     },
   });
 
   const rows = useMemo(() => query.data ?? [], [query.data]);
+  const status = query.error instanceof ApiError ? query.error.status : null;
+  const canCreate = access === "allowed" && status !== 403;
 
   return (
     <section className="doc-card rounded-2xl p-4 space-y-4 flex-shrink-0">
@@ -403,22 +417,41 @@ export function PhysicianPatientPrescriptions({
           <h2 className="text-sm font-semibold text-[hsl(var(--doc-text))]">Prescription History</h2>
           <p className="text-xs doc-muted">Recorded prescriptions for this patient (newest first).</p>
         </div>
-        <Button type="button" size="sm" onClick={() => setOpen(true)}>
-          <Plus className="h-4 w-4 mr-1" />
-          New Prescription
-        </Button>
+        {canCreate ? (
+          <Button type="button" size="sm" onClick={() => setOpen(true)}>
+            <Plus className="h-4 w-4 mr-1" />
+            New Prescription
+          </Button>
+        ) : null}
       </div>
 
-      {query.isLoading ? (
+      {access === "checking" || (access === "allowed" && query.isLoading) ? (
         <div className="space-y-2">
           <Skeleton className="h-16" />
           <Skeleton className="h-16" />
         </div>
+      ) : access === "not_care_team" || status === 403 ? (
+        <EmptyState
+          icon={Pill}
+          title="Prescriptions are available to this patient's care team"
+          description="You can view this patient through an assigned result, but you are not on their care team. Ask Medical Records to add you to the care team to view or write prescriptions."
+        />
+      ) : status === 503 ? (
+        <EmptyState
+          icon={Pill}
+          title="Prescriptions are not set up yet"
+          description="The prescriptions feature has not been enabled on this system. Contact your administrator."
+        />
       ) : query.isError ? (
         <EmptyState
           icon={Pill}
           title="Unable to load prescriptions"
-          description="Please try again."
+          description="Check your connection and try again."
+          action={
+            <Button type="button" size="sm" variant="outline" onClick={() => void query.refetch()}>
+              Retry
+            </Button>
+          }
         />
       ) : rows.length === 0 ? (
         <EmptyState

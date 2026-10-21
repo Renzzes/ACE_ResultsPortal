@@ -39,6 +39,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { fetchMessageUnreadCount } from "@/lib/comms-api";
+import { useAuth } from "@/lib/auth";
 import { formatPatientDate, formatResultDateTime, patientDisplayName } from "@/lib/doctor-patients";
 import { isCompactViewport } from "@/lib/doctor-photo";
 import {
@@ -123,6 +124,7 @@ export default function PhysicianPatientDetail() {
   const [, params] = useRoute("/physician/patients/:id");
   const [, setLocation] = useLocation();
   const patientId = Number(params?.id);
+  const { auth } = useAuth();
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [tab, setTab] = useState<ProfileTab>("results");
@@ -193,7 +195,9 @@ export default function PhysicianPatientDetail() {
   const age = patient ? ageFromDob(patient.dateOfBirth) : null;
   const displayName = patient ? patientDisplayName(patient) : undefined;
   const tel = patient?.mobileNumber?.replace(/\s+/g, "") ?? "";
-  const myAssignment = (physiciansQuery.data ?? []).find((row) => row.assignedAt);
+  const myAssignment = (physiciansQuery.data ?? []).find((row) => row.id === auth.user?.id);
+  // Prescribing is limited to the patient's care team (server enforces this too).
+  const onCareTeam = myAssignment != null;
   const assignedAt = myAssignment?.assignedAt
     ? new Date(myAssignment.assignedAt).toLocaleDateString("en-PH", {
         year: "numeric",
@@ -468,12 +472,13 @@ export default function PhysicianPatientDetail() {
                   <p className="text-sm font-semibold text-[hsl(var(--doc-text))]">Notes</p>
                   <p className="mt-1 text-xs doc-muted">
                     Freeform patient notes are not available. Prescriptions you create for this
-                    patient are shown below through the existing authorized API.
+                    patient are shown below.
                   </p>
                 </div>
                 <PhysicianPatientPrescriptions
                   patientId={patient.id}
                   patientName={`${patient.lastName}, ${patient.firstName}`}
+                  access={physiciansQuery.isSuccess ? (onCareTeam ? "allowed" : "not_care_team") : "checking"}
                 />
               </section>
             ) : null}

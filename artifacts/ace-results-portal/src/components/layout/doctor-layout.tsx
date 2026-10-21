@@ -8,7 +8,7 @@ import { NotificationsMenu } from "@/components/doctor/notifications-menu";
 import { doctorInitials, useDoctorPhoto } from "@/lib/doctor-photo";
 import { fetchMessageUnreadCount } from "@/lib/comms-api";
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent } from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import {
   LayoutDashboard, CalendarDays, Users, FileText, MessageSquare,
   CreditCard, Settings, LogOut, Menu, Mail, X,
@@ -235,6 +235,8 @@ function DoctorLayoutInner({
           side="left"
           className="doctor-shell h-full w-[min(20rem,90vw)] border-r-0 bg-[hsl(var(--doc-sidebar))] p-0 [&>button]:hidden"
         >
+          <SheetTitle className="sr-only">Navigation menu</SheetTitle>
+          <SheetDescription className="sr-only">Doctor portal pages and account options.</SheetDescription>
           <button
             onClick={() => setMobileOpen(false)}
             className="absolute right-4 top-4 z-10 p-1 doc-muted hover:text-[hsl(var(--doc-text))]"

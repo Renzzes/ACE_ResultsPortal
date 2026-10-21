@@ -172,6 +172,34 @@ test("patient detail Assigned Physician uses the same list as the Patients table
   assert.deepEqual(archivedOnlyPhysicians, [{ id: 3, name: "Dr. Old", resultCount: 2 }]);
 });
 
+test("doctor prescriptions: no request off the care team, clear 403/empty states", () => {
+  const panel = read("artifacts/ace-results-portal/src/components/doctor/patient-prescriptions.tsx");
+  assert.match(panel, /enabled: Number\.isFinite\(patientId\) && patientId > 0 && access === "allowed"/);
+  assert.match(panel, /retry: false/);
+  assert.match(panel, /refetchOnWindowFocus: false/);
+  assert.match(panel, /access === "not_care_team" \|\| status === 403/);
+  assert.match(panel, /Prescriptions are available to this patient's care team/);
+  assert.match(panel, /No prescriptions have been recorded for this patient\./);
+  // New Prescription is hidden when the server would refuse it.
+  assert.match(panel, /\{canCreate \? \(/);
+
+  const page = read("artifacts/ace-results-portal/src/pages/physician/patient-detail.tsx");
+  assert.match(page, /\.find\(\(row\) => row\.id === auth\.user\?\.id\)/);
+  assert.match(page, /access=\{physiciansQuery\.isSuccess \? \(onCareTeam \? "allowed" : "not_care_team"\) : "checking"\}/);
+
+  // Server rule unchanged: prescribing requires the care team.
+  const access = read("artifacts/api-server/src/lib/prescription-access.ts");
+  assert.match(access, /const assignment = await deps\.findAssignment\(patientId, user\.userId\);/);
+});
+
+test("doctor portal sheets have accessible titles and descriptions", () => {
+  const layout = read("artifacts/ace-results-portal/src/components/layout/doctor-layout.tsx");
+  assert.match(layout, /<SheetTitle className="sr-only">Navigation menu<\/SheetTitle>/);
+  assert.match(layout, /<SheetDescription className="sr-only">/);
+  const preview = read("artifacts/ace-results-portal/src/components/doctor/document-preview.tsx");
+  assert.match(preview, /<SheetDescription className="sr-only">/);
+});
+
 test("doctor account recovery asks for the doctor username", () => {
   const page = read("artifacts/ace-results-portal/src/pages/recover.tsx");
   assert.match(page, />Doctor Username</);

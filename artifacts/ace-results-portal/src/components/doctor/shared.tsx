@@ -82,11 +82,13 @@ export function EmptyState({
   title,
   description,
   compact,
+  action,
 }: {
   icon?: React.ElementType;
   title: string;
   description?: string;
   compact?: boolean;
+  action?: React.ReactNode;
 }) {
   return (
     <div className={`flex flex-col items-center justify-center text-center px-5 ${compact ? "py-8" : "py-12"}`}>
@@ -95,6 +97,7 @@ export function EmptyState({
       </div>
       <p className="font-medium text-[hsl(var(--doc-text))]">{title}</p>
       {description && <p className="text-sm doc-muted mt-1 max-w-xs">{description}</p>}
+      {action ? <div className="mt-3">{action}</div> : null}
     </div>
   );
 }
