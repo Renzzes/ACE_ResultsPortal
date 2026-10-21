@@ -35,6 +35,8 @@ import { PORTAL_USER_ROLE } from "@workspace/db";
 import { denyAccess, logAudit } from "../lib/audit";
 import { formatPatient, formatResult, physicianName, resolvePatientPortalEmail } from "../lib/formatters";
 import { listDirectoryAssignedPhysiciansForPatients } from "../lib/portal-assigned-doctors";
+import { canAccessResult } from "../lib/result-access";
+import { resolvePhysicianPatientAccess, type PhysicianPatientAccess } from "../lib/physician-patient-access";
 import { loadReviewExtras } from "../lib/result-review";
 import {
   canAssignPhysicians,
@@ -492,8 +494,8 @@ router.get("/patients/:id", requireAuth, async (req, res): Promise<void> => {
   }
 
   if (req.user!.role === "physician") {
-    const assignment = await patientPhysiciansRepo.findAssignment(params.data.id, req.user!.userId);
-    if (!assignment) {
+    const access = await resolvePhysicianPatientAccess(params.data.id, req.user!.userId);
+    if (access === "none") {
       await denyAccess(req, res, {
         error: "Not authorized to view this patient",
         details: "Unauthorized attempt to access patient",
@@ -508,11 +510,9 @@ router.get("/patients/:id", requireAuth, async (req, res): Promise<void> => {
   const resultCount = await resultsRepo.countResultsForPatient(patient.id, {
     status: req.user!.role === "physician" ? "released" : undefined,
   });
-  const physicianRows = await patientsRepo.listAssignedPhysicians(patient.id);
-  const assignedPhysicians = physicianRows.map((r) => ({
-    id: r.id,
-    name: physicianName(r.lastName, r.firstName),
-  }));
+  // Same care-team ∪ non-archived result assignment rule as the Patients table.
+  const assignedPhysicians =
+    (await listDirectoryAssignedPhysiciansForPatients([patient.id])).get(patient.id) ?? [];
 
   let portalActive = false;
   if (patient.portalUserId != null) {
@@ -1143,9 +1143,10 @@ router.get("/patients/:id/results", requireAuth, async (req, res): Promise<void>
   }
 
   const role = req.user!.role;
+  let physicianAccess: PhysicianPatientAccess | null = null;
   if (role === "physician") {
-    const assignment = await patientPhysiciansRepo.findAssignment(params.data.id, req.user!.userId);
-    if (!assignment) {
+    physicianAccess = await resolvePhysicianPatientAccess(params.data.id, req.user!.userId);
+    if (physicianAccess === "none") {
       await denyAccess(req, res, {
         error: "Not authorized to view this patient's results",
         details: "Unauthorized attempt to access patient results",
@@ -1175,10 +1176,17 @@ router.get("/patients/:id/results", requireAuth, async (req, res): Promise<void>
     res.json([]);
     return;
   }
-  const results = await resultsRepo.listResultsForPatient(params.data.id, {
+  const listed = await resultsRepo.listResultsForPatient(params.data.id, {
     status: role === "physician" ? "released" : undefined,
     categories: scope.categories === "all" ? undefined : scope.categories,
   });
+  // Not on the care team: only the results this physician may open.
+  const results =
+    physicianAccess === "result_assignment"
+      ? (
+          await Promise.all(listed.map(async (r) => ((await canAccessResult(req.user!, r)) ? r : null)))
+        ).filter((r): r is (typeof listed)[number] => r != null)
+      : listed;
 
   res.json(
     await Promise.all(
@@ -1213,8 +1221,7 @@ router.get("/patients/:id/physicians", requireAuth, async (req, res): Promise<vo
     return;
   }
   if (req.user!.role === "physician") {
-    const assignment = await patientPhysiciansRepo.findAssignment(id, req.user!.userId);
-    if (!assignment) {
+    if ((await resolvePhysicianPatientAccess(id, req.user!.userId)) === "none") {
       await denyAccess(req, res, {
         error: "Forbidden",
         details: "Unauthorized attempt to access patient",

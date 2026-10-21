@@ -413,13 +413,13 @@ function ResetCard({
 function DoctorRecovery({ onClose }: { onClose: () => void }) {
   const { toast } = useToast();
   const [email, setEmail] = useState("");
-  const [doctorName, setDoctorName] = useState("");
+  const [doctorUsername, setDoctorUsername] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!email.trim() || !doctorName.trim()) {
+    if (!email.trim() || !doctorUsername.trim()) {
       setError("Please complete all required fields.");
       return;
     }
@@ -433,7 +433,7 @@ function DoctorRecovery({ onClose }: { onClose: () => void }) {
       const response = await fetch("/api/auth/account-recovery", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ role: "doctor", email: email.trim(), doctorName: doctorName.trim() }),
+        body: JSON.stringify({ role: "doctor", email: email.trim(), username: doctorUsername.trim() }),
       });
       const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
       if (!response.ok) {
@@ -457,7 +457,7 @@ function DoctorRecovery({ onClose }: { onClose: () => void }) {
   return (
     <ResetCard
       onClose={onClose}
-      description="Enter your registered email and doctor name to receive a password reset link."
+      description="Enter your registered email and doctor username to request a password reset."
     >
       <form onSubmit={onSubmit} className="mt-6 space-y-5">
         <div className="space-y-1.5">
@@ -472,13 +472,16 @@ function DoctorRecovery({ onClose }: { onClose: () => void }) {
           />
         </div>
         <div className="space-y-1.5">
-          <RequiredLabel htmlFor="doctorName">Doctor Name</RequiredLabel>
+          <RequiredLabel htmlFor="doctorUsername">Doctor Username</RequiredLabel>
           <Input
-            id="doctorName"
-            placeholder="Enter your doctor name"
+            id="doctorUsername"
+            placeholder="Enter your doctor username"
+            autoComplete="username"
+            autoCapitalize="none"
+            spellCheck={false}
             className={fieldClass}
-            value={doctorName}
-            onChange={(e) => setDoctorName(e.target.value)}
+            value={doctorUsername}
+            onChange={(e) => setDoctorUsername(e.target.value)}
           />
         </div>
         {error && <p className="text-sm text-red-600">{error}</p>}

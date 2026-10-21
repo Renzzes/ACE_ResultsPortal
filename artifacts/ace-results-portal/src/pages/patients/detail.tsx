@@ -44,6 +44,7 @@ import {
   useDebouncedValue,
 } from "@/lib/staff-permissions";
 import { UploadResultDialog } from "@/components/staff/upload-result-dialog";
+import { summarizeAssignedPhysicians } from "@/lib/staff-patients-api";
 import {
   StaffResultPreviewDialog,
   staffPrintReadyErrorMessage,
@@ -402,23 +403,14 @@ export default function PatientDetailPage() {
     [results],
   );
 
-  /** Distinct physicians assigned to this patient's result files (result_physicians). */
-  const resultPhysicians = useMemo(() => {
-    const map = new Map<number, { id: number; name: string; resultCount: number }>();
-    for (const row of resultList) {
-      const assigned = row.assignedPhysicians ?? [];
-      for (const physician of assigned) {
-        if (typeof physician.id !== "number" || !physician.name) continue;
-        const existing = map.get(physician.id);
-        if (existing) {
-          existing.resultCount += 1;
-        } else {
-          map.set(physician.id, { id: physician.id, name: physician.name, resultCount: 1 });
-        }
-      }
-    }
-    return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
-  }, [resultList]);
+  /**
+   * Same list as the Patients table (care team ∪ non-archived result assignments, from the API),
+   * with how many active results each is on. Physicians only on archived results are listed apart.
+   */
+  const { resultPhysicians, archivedOnlyPhysicians } = useMemo(
+    () => summarizeAssignedPhysicians(patient?.assignedPhysicians ?? [], resultList),
+    [patient?.assignedPhysicians, resultList],
+  );
 
   const filteredResults = useMemo(() => {
     const q = debouncedResultSearch.trim().toLowerCase();
@@ -825,14 +817,14 @@ export default function PatientDetailPage() {
                     </span>
                     <div>
                       <h2 className="text-base font-bold text-[hsl(var(--st-text))]">Assigned Physician</h2>
-                      <p className="text-[11px] st-muted">From uploaded result assignments</p>
+                      <p className="text-[11px] st-muted">Care team and active result assignments</p>
                     </div>
                   </div>
 
                   <div className="flex min-h-0 flex-1 flex-col">
                     {!results ? (
                       <div className="h-24 animate-pulse rounded-xl bg-[hsl(var(--st-cream))]" />
-                    ) : resultPhysicians.length > 0 ? (
+                    ) : resultPhysicians.length > 0 || archivedOnlyPhysicians.length > 0 ? (
                       <div className="space-y-2 overflow-y-auto">
                         {resultPhysicians.map((p) => (
                           <div
@@ -841,10 +833,29 @@ export default function PatientDetailPage() {
                           >
                             <p className="text-sm font-semibold text-[hsl(var(--st-text))]">{p.name}</p>
                             <p className="mt-1 text-[11px] st-muted">
-                              Assigned to {p.resultCount} result{p.resultCount === 1 ? "" : "s"}
+                              {p.resultCount > 0
+                                ? `Assigned to ${p.resultCount} active result${p.resultCount === 1 ? "" : "s"}`
+                                : "Care team"}
                             </p>
                           </div>
                         ))}
+                        {resultPhysicians.length === 0 ? (
+                          <p className="text-xs st-muted">No physician is assigned to an active result.</p>
+                        ) : null}
+                        {archivedOnlyPhysicians.length > 0 ? (
+                          <div className="rounded-xl border border-dashed border-[hsl(var(--st-border))] px-3 py-2.5">
+                            <p className="text-[11px] font-semibold uppercase tracking-wide st-muted">
+                              On archived results only
+                            </p>
+                            <ul className="mt-1 space-y-0.5">
+                              {archivedOnlyPhysicians.map((p) => (
+                                <li key={p.id} className="text-xs st-muted">
+                                  {p.name} · {p.resultCount} archived result{p.resultCount === 1 ? "" : "s"}
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        ) : null}
                       </div>
                     ) : (
                       <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-[hsl(var(--st-border))] bg-[hsl(var(--st-cream))]/40 px-4 py-8 text-center">

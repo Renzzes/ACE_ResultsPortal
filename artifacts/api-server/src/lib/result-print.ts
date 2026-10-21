@@ -1,27 +1,98 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
+import {
+  PDFDocument,
+  StandardFonts,
+  degrees,
+  rgb,
+  type PDFFont,
+  type PDFImage,
+  type PDFPage,
+} from "pdf-lib";
 
-/** Compact branded header (~reference Staff Desk layout). */
-export const PRINT_HEADER_HEIGHT = 58;
-const HEADER_HEIGHT = PRINT_HEADER_HEIGHT;
+/** US Letter ("short" bond paper), in PDF points. */
+export const PAPER_PORTRAIT = { width: 612, height: 792 } as const;
+
+const MARGIN_X = 28;
+const MARGIN_TOP = 20;
+const MARGIN_BOTTOM = 26;
+const HEADER_BAND = 52;
+const RULE_GAP = 4;
+const RULE_HEIGHT = 2.5;
+const CONTENT_GAP = 10;
+const FOOTER_HEIGHT = 12;
+
+/** Space reserved at the top of every page (margin + header + rule + gap). */
+export const PRINT_HEADER_HEIGHT = MARGIN_TOP + HEADER_BAND + RULE_GAP + RULE_HEIGHT + CONTENT_GAP;
 
 /**
- * Uniform scale so original page content fits entirely below the header band
- * with no overlap. Never use a floor that exceeds the available content height.
+ * Uniform scale so content of the given height fits below the header band.
+ * Kept for layout checks; page layout itself uses computeContentPlacement.
  */
-export function computeContentScaleBelowHeader(pageHeight: number, headerHeight = HEADER_HEIGHT): number {
+export function computeContentScaleBelowHeader(pageHeight: number, headerHeight = PRINT_HEADER_HEIGHT): number {
   if (!(pageHeight > 0) || !(headerHeight >= 0)) return 1;
   if (headerHeight >= pageHeight) return 0.5;
   return Math.min(1, (pageHeight - headerHeight) / pageHeight);
 }
+
+export type ContentBox = { x: number; y: number; width: number; height: number };
+
+/** Area for the original document on a printed page: inside margins, below header, above footer. */
+export function contentBoxForPage(pageWidth: number, pageHeight: number): ContentBox {
+  const bottom = MARGIN_BOTTOM + FOOTER_HEIGHT;
+  return {
+    x: MARGIN_X,
+    y: bottom,
+    width: pageWidth - MARGIN_X * 2,
+    height: pageHeight - PRINT_HEADER_HEIGHT - bottom,
+  };
+}
+
+/**
+ * Fit a source of (width × height) entirely inside the box: uniform scale, never cropped,
+ * never enlarged beyond its original size (allowUpscale for raster images).
+ * Centered horizontally, aligned to the top of the box (documents read top-down).
+ */
+export function computeContentPlacement(
+  sourceWidth: number,
+  sourceHeight: number,
+  box: ContentBox,
+  options: { allowUpscale?: boolean } = {},
+): { x: number; y: number; width: number; height: number; scale: number } {
+  const fit = Math.min(box.width / sourceWidth, box.height / sourceHeight);
+  const scale = options.allowUpscale ? fit : Math.min(1, fit);
+  const width = sourceWidth * scale;
+  const height = sourceHeight * scale;
+  return {
+    x: box.x + (box.width - width) / 2,
+    y: box.y + box.height - height,
+    width,
+    height,
+    scale,
+  };
+}
+
+/** Letter page in the same orientation as the source. */
+export function paperSizeFor(sourceWidth: number, sourceHeight: number): [number, number] {
+  return sourceWidth > sourceHeight
+    ? [PAPER_PORTRAIT.height, PAPER_PORTRAIT.width]
+    : [PAPER_PORTRAIT.width, PAPER_PORTRAIT.height];
+}
+
 const BRAND_GREEN = rgb(0.03, 0.4, 0.27);
 const BRAND_MAROON = rgb(0.55, 0.08, 0.2);
+const TEXT_DARK = rgb(0.09, 0.13, 0.11);
 const MUTED = rgb(0.42, 0.48, 0.46);
 const PANEL_BG = rgb(0.992, 0.94, 0.945);
 const PANEL_BORDER = rgb(0.78, 0.45, 0.5);
 const CODE_BG = rgb(0.55, 0.08, 0.2);
+
+export type PrintTimestamp = {
+  /** e.g. "Printed", "Downloaded", "Generated". */
+  label: string;
+  at: Date;
+};
 
 export type BuildPrintReadyPdfInput = {
   originalBytes: Buffer;
@@ -32,7 +103,21 @@ export type BuildPrintReadyPdfInput = {
   staffLabel?: string;
   /** Optional PNG bytes for ACE logo; resolved from assets when omitted. */
   logoPngBytes?: Buffer | null;
+  /** When set, shown in the header (Philippine time). */
+  timestamp?: PrintTimestamp;
 };
+
+/** "Oct 21, 2026, 6:22 PM" in Philippine time, regardless of server timezone. */
+export function formatPrintTimestamp(at: Date): string {
+  return at.toLocaleString("en-US", {
+    timeZone: "Asia/Manila",
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
 
 /**
  * Build a print-ready PDF with ACE branding + Document Access Code on every page.
@@ -40,18 +125,18 @@ export type BuildPrintReadyPdfInput = {
  */
 export async function buildPrintReadyPdf(input: BuildPrintReadyPdfInput): Promise<Uint8Array> {
   const logoBytes = input.logoPngBytes === undefined ? loadAceLogoPng() : input.logoPngBytes;
-  const staffLabel = normalizeStaffLabel(input.staffLabel);
+  const header: HeaderContent = {
+    accessCode: input.accessCode.trim().slice(0, 48),
+    staffLabel: normalizeStaffLabel(input.staffLabel),
+    timestampLine: input.timestamp
+      ? `${input.timestamp.label}: ${formatPrintTimestamp(input.timestamp.at)}`
+      : null,
+    documentLabel: input.documentLabel,
+  };
   if (input.fileType === "pdf") {
-    return stampPdfPages(input.originalBytes, input.accessCode, staffLabel, logoBytes);
+    return stampPdfPages(input.originalBytes, header, logoBytes);
   }
-  return wrapImageAsPrintPdf(
-    input.originalBytes,
-    input.fileType,
-    input.accessCode,
-    input.documentLabel,
-    staffLabel,
-    logoBytes,
-  );
+  return wrapImageAsPrintPdf(input.originalBytes, input.fileType, header, logoBytes);
 }
 
 /** Resolve ACE logo PNG from known package / repo paths (no network). */
@@ -63,10 +148,8 @@ export function loadAceLogoPng(): Buffer | null {
     path.resolve(here, "../../assets/ace-logo.png"),
     path.resolve(process.cwd(), "assets/ace-logo.png"),
     path.resolve(process.cwd(), "artifacts/api-server/assets/ace-logo.png"),
-    path.resolve(process.cwd(), "artifacts/ace-results-portal/public/ACE-NOBG.png"),
-    path.resolve(process.cwd(), "artifacts/ace-results-portal/public/logo_ace.png"),
-    path.resolve(process.cwd(), "public/ACE-NOBG.png"),
-    path.resolve(process.cwd(), "public/logo_ace.png"),
+    path.resolve(process.cwd(), "artifacts/ace-results-portal/public/ace-icon-512.png"),
+    path.resolve(process.cwd(), "public/ace-icon-512.png"),
   ];
   for (const candidate of candidates) {
     try {
@@ -87,93 +170,109 @@ function normalizeStaffLabel(label: string | undefined): string {
   return trimmed;
 }
 
+type HeaderContent = {
+  accessCode: string;
+  staffLabel: string;
+  timestampLine: string | null;
+  documentLabel: string;
+};
+
+type Fonts = { bold: PDFFont; regular: PDFFont };
+
 async function stampPdfPages(
   originalBytes: Buffer,
-  accessCode: string,
-  staffLabel: string,
+  header: HeaderContent,
   logoBytes: Buffer | null,
 ): Promise<Uint8Array> {
   const src = await PDFDocument.load(originalBytes, { ignoreEncryption: true });
   const stamped = await PDFDocument.create();
-  const bold = await stamped.embedFont(StandardFonts.HelveticaBold);
-  const regular = await stamped.embedFont(StandardFonts.Helvetica);
+  const fonts = {
+    bold: await stamped.embedFont(StandardFonts.HelveticaBold),
+    regular: await stamped.embedFont(StandardFonts.Helvetica),
+  };
   const logo = logoBytes ? await embedLogo(stamped, logoBytes) : null;
   const pageCount = src.getPageCount();
 
   for (let i = 0; i < pageCount; i++) {
     const srcPage = src.getPage(i);
-    const { width, height } = srcPage.getSize();
-    const scale = computeContentScaleBelowHeader(height);
-    const page = stamped.addPage([width, height]);
+    // The visible area is the CropBox; embedding it avoids printing hidden margins.
+    const crop = srcPage.getCropBox();
+    const rotation = (((srcPage.getRotation().angle % 360) + 360) % 360) as 0 | 90 | 180 | 270;
+    const quarterTurn = rotation === 90 || rotation === 270;
+    // Size as displayed (a /Rotate 90 page shows its width as height).
+    const shownW = quarterTurn ? crop.height : crop.width;
+    const shownH = quarterTurn ? crop.width : crop.height;
 
-    // Draw original content first (below header), then header on top so the
-    // brand band always owns the reserved strip without content bleed-through.
-    const embeddedPage = await stamped.embedPage(srcPage);
-    page.drawPage(embeddedPage, {
-      x: (width - width * scale) / 2,
-      y: 0,
-      xScale: scale,
-      yScale: scale,
+    const [pageW, pageH] = paperSizeFor(shownW, shownH);
+    const page = stamped.addPage([pageW, pageH]);
+    const place = computeContentPlacement(shownW, shownH, contentBoxForPage(pageW, pageH));
+
+    const embedded = await stamped.embedPage(srcPage, {
+      left: crop.x,
+      bottom: crop.y,
+      right: crop.x + crop.width,
+      top: crop.y + crop.height,
+    });
+    page.drawPage(embedded, {
+      ...rotatedOrigin(rotation, place, crop.width * place.scale, crop.height * place.scale),
+      xScale: place.scale,
+      yScale: place.scale,
+      rotate: degrees(-rotation),
     });
 
-    drawBrandedHeader(page, {
-      width,
-      height,
-      accessCode,
-      staffLabel,
-      bold,
-      regular,
-      logo,
-    });
+    drawBrandedHeader(page, header, fonts, logo);
+    drawFooter(page, header.documentLabel, fonts, i + 1, pageCount);
   }
 
   return stamped.save();
 }
 
+/**
+ * pdf-lib rotates drawn pages about their bottom-left corner (counter-clockwise for positive
+ * degrees). /Rotate is clockwise, so we rotate by -angle and shift the origin so the rotated
+ * content lands exactly in the placement box.
+ */
+function rotatedOrigin(
+  rotation: 0 | 90 | 180 | 270,
+  box: { x: number; y: number },
+  drawnW: number,
+  drawnH: number,
+): { x: number; y: number } {
+  switch (rotation) {
+    case 90:
+      return { x: box.x, y: box.y + drawnW };
+    case 180:
+      return { x: box.x + drawnW, y: box.y + drawnH };
+    case 270:
+      return { x: box.x + drawnH, y: box.y };
+    default:
+      return { x: box.x, y: box.y };
+  }
+}
+
 async function wrapImageAsPrintPdf(
   bytes: Buffer,
   fileType: "jpeg" | "png",
-  accessCode: string,
-  documentLabel: string,
-  staffLabel: string,
+  header: HeaderContent,
   logoBytes: Buffer | null,
 ): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
-  const page = doc.addPage([612, 792]);
-  const { width, height } = page.getSize();
-  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-  const regular = await doc.embedFont(StandardFonts.Helvetica);
+  const fonts = {
+    bold: await doc.embedFont(StandardFonts.HelveticaBold),
+    regular: await doc.embedFont(StandardFonts.Helvetica),
+  };
   const logo = logoBytes ? await embedLogo(doc, logoBytes) : null;
-
-  drawBrandedHeader(page, {
-    width,
-    height,
-    accessCode,
-    staffLabel,
-    bold,
-    regular,
-    logo,
-  });
-
   const image = fileType === "png" ? await doc.embedPng(bytes) : await doc.embedJpg(bytes);
-  const maxW = width - 48;
-  const maxH = height - HEADER_HEIGHT - 48;
-  const scale = Math.min(maxW / image.width, maxH / image.height);
-  const drawW = image.width * scale;
-  const drawH = image.height * scale;
-  page.drawImage(image, {
-    x: (width - drawW) / 2,
-    y: Math.max(28, (height - HEADER_HEIGHT - drawH) / 2),
-    width: drawW,
-    height: drawH,
+
+  const [pageW, pageH] = paperSizeFor(image.width, image.height);
+  const page = doc.addPage([pageW, pageH]);
+  const place = computeContentPlacement(image.width, image.height, contentBoxForPage(pageW, pageH), {
+    allowUpscale: true,
   });
-  page.drawText(documentLabel.slice(0, 80), {
-    x: 14,
-    y: 14,
-    size: 8,
-    font: regular,
-    color: MUTED,
-  });
+  page.drawImage(image, { x: place.x, y: place.y, width: place.width, height: place.height });
+
+  drawBrandedHeader(page, header, fonts, logo);
+  drawFooter(page, header.documentLabel, fonts, 1, 1);
   return doc.save();
 }
 
@@ -185,69 +284,47 @@ async function embedLogo(doc: PDFDocument, pngBytes: Buffer): Promise<PDFImage |
   }
 }
 
-function drawBrandedHeader(
-  page: PDFPage,
-  input: {
-    width: number;
-    height: number;
-    accessCode: string;
-    staffLabel: string;
-    bold: PDFFont;
-    regular: PDFFont;
-    logo: PDFImage | null;
-  },
-): void {
-  const { width, height, accessCode, staffLabel, bold, regular, logo } = input;
-  const top = height;
-  const headerBottom = height - HEADER_HEIGHT;
+function fitText(text: string, font: PDFFont, size: number, maxWidth: number): string {
+  if (font.widthOfTextAtSize(text, size) <= maxWidth) return text;
+  let cut = text;
+  while (cut.length > 1 && font.widthOfTextAtSize(`${cut}…`, size) > maxWidth) {
+    cut = cut.slice(0, -1);
+  }
+  return `${cut.trimEnd()}…`;
+}
 
-  page.drawRectangle({
-    x: 0,
-    y: headerBottom,
-    width,
-    height: HEADER_HEIGHT,
-    color: rgb(1, 1, 1),
-  });
+function drawBrandedHeader(page: PDFPage, header: HeaderContent, fonts: Fonts, logo: PDFImage | null): void {
+  const { width, height } = page.getSize();
+  const { bold, regular } = fonts;
+  const bandTop = height - MARGIN_TOP;
+  const bandBottom = bandTop - HEADER_BAND;
+  const bandMid = (bandTop + bandBottom) / 2;
+  const left = MARGIN_X;
+  const right = width - MARGIN_X;
 
-  let textLeft = 14;
+  // Opaque band so nothing from the source shows through behind the header.
+  const bandFloor = bandBottom - RULE_GAP - RULE_HEIGHT;
+  page.drawRectangle({ x: 0, y: bandFloor, width, height: height - bandFloor, color: rgb(1, 1, 1) });
+
+  // Logo: fixed height, vertically centered in the band.
+  let textLeft = left;
   if (logo) {
-    const logoH = 28;
-    const logoW = (logo.width / logo.height) * logoH;
-    page.drawImage(logo, {
-      x: 12,
-      y: headerBottom + (HEADER_HEIGHT - logoH) / 2 + 2,
-      width: Math.min(logoW, 42),
-      height: logoH,
-    });
-    textLeft = 12 + Math.min(logoW, 42) + 8;
+    // Fit inside 56 × 40 pt, keeping the logo's proportions.
+    const scale = Math.min(56 / logo.width, 40 / logo.height);
+    const logoW = logo.width * scale;
+    const logoH = logo.height * scale;
+    page.drawImage(logo, { x: left, y: bandMid - logoH / 2, width: logoW, height: logoH });
+    textLeft = left + logoW + 10;
   }
 
-  page.drawText("ACE Medical Center Cebu", {
-    x: textLeft,
-    y: top - 18,
-    size: 11,
-    font: bold,
-    color: BRAND_GREEN,
-  });
-  page.drawText(staffLabel.slice(0, 64), {
-    x: textLeft,
-    y: top - 32,
-    size: 8,
-    font: regular,
-    color: MUTED,
-  });
-
-  const code = accessCode.trim().slice(0, 48);
-  const codeSize = 9;
-  const codeWidth = bold.widthOfTextAtSize(code, codeSize);
-  const panelPadX = 10;
-  const codePadX = 8;
-  const panelInnerW = Math.max(codeWidth + codePadX * 2, 108);
-  const panelW = panelInnerW + panelPadX * 2 + 18;
+  // Access-code panel, right-aligned and vertically centered.
+  const codeSize = 10;
+  const codeWidth = bold.widthOfTextAtSize(header.accessCode, codeSize);
+  const codeBoxW = Math.max(codeWidth + 20, 112);
+  const panelW = codeBoxW + 36;
   const panelH = 40;
-  const panelX = Math.max(textLeft + 8, width - panelW - 12);
-  const panelY = headerBottom + (HEADER_HEIGHT - panelH) / 2 + 1;
-
+  const panelX = right - panelW;
+  const panelY = bandMid - panelH / 2;
   page.drawRectangle({
     x: panelX,
     y: panelY,
@@ -257,66 +334,79 @@ function drawBrandedHeader(
     borderColor: PANEL_BORDER,
     borderWidth: 0.8,
   });
-
-  // Simple lock glyph (body + shackle) — no emoji font dependency.
-  const lockX = panelX + 8;
-  const lockY = panelY + 14;
+  // Lock glyph (body + shackle) — no emoji font dependency.
+  const lockX = panelX + 9;
+  const lockY = panelY + 13;
+  page.drawRectangle({ x: lockX, y: lockY, width: 9, height: 7.5, color: BRAND_MAROON });
   page.drawRectangle({
-    x: lockX,
-    y: lockY,
-    width: 8,
-    height: 7,
-    color: BRAND_MAROON,
-  });
-  page.drawRectangle({
-    x: lockX + 1.5,
-    y: lockY + 6,
-    width: 5,
-    height: 5,
+    x: lockX + 1.75,
+    y: lockY + 6.5,
+    width: 5.5,
+    height: 5.5,
     borderColor: BRAND_MAROON,
     borderWidth: 1.2,
   });
-
+  const innerX = panelX + 26;
   page.drawText("Document Access Code", {
-    x: panelX + 22,
-    y: panelY + panelH - 13,
-    size: 7,
+    x: innerX,
+    y: panelY + panelH - 12,
+    size: 7.5,
     font: bold,
     color: BRAND_MAROON,
   });
-
-  const codeBoxX = panelX + 22;
-  const codeBoxY = panelY + 6;
-  const codeBoxW = panelInnerW;
-  const codeBoxH = 16;
-  page.drawRectangle({
-    x: codeBoxX,
-    y: codeBoxY,
-    width: codeBoxW,
-    height: codeBoxH,
-    color: CODE_BG,
-  });
-  page.drawText(code, {
-    x: codeBoxX + (codeBoxW - codeWidth) / 2,
-    y: codeBoxY + 4.5,
+  const codeBoxY = panelY + 5;
+  const codeBoxH = 17;
+  page.drawRectangle({ x: innerX, y: codeBoxY, width: codeBoxW, height: codeBoxH, color: CODE_BG });
+  page.drawText(header.accessCode, {
+    x: innerX + (codeBoxW - codeWidth) / 2,
+    y: codeBoxY + (codeBoxH - codeSize * 0.7) / 2,
     size: codeSize,
     font: bold,
     color: rgb(1, 1, 1),
   });
 
-  // Dual brand rule (green over maroon), matching reference separator.
-  page.drawRectangle({
-    x: 0,
-    y: headerBottom + 2,
-    width,
-    height: 2,
-    color: BRAND_GREEN,
-  });
-  page.drawRectangle({
-    x: 0,
-    y: headerBottom,
-    width,
-    height: 2,
-    color: BRAND_MAROON,
+  // Text block (title / department / timestamp), centered as a block on the band midline.
+  const textMax = panelX - 12 - textLeft;
+  const lines: Array<{ text: string; size: number; font: PDFFont; color: ReturnType<typeof rgb>; gap: number }> = [
+    { text: "ACE Medical Center Cebu", size: 13, font: bold, color: BRAND_GREEN, gap: 0 },
+    { text: header.staffLabel.slice(0, 64), size: 9, font: regular, color: TEXT_DARK, gap: 5.5 },
+  ];
+  if (header.timestampLine) {
+    lines.push({ text: header.timestampLine, size: 7.5, font: regular, color: MUTED, gap: 4.5 });
+  }
+  const blockH = lines.reduce((sum, l) => sum + l.size * 0.72 + l.gap, 0);
+  let baseline = bandMid + blockH / 2;
+  for (const line of lines) {
+    baseline -= line.gap + line.size * 0.72;
+    page.drawText(fitText(line.text, line.font, line.size, textMax), {
+      x: textLeft,
+      y: baseline,
+      size: line.size,
+      font: line.font,
+      color: line.color,
+    });
+  }
+
+  // Brand rule aligned to the content margins: green with a maroon accent at the right.
+  const ruleY = bandBottom - RULE_GAP - RULE_HEIGHT;
+  const ruleW = right - left;
+  const greenW = ruleW * 0.78;
+  page.drawRectangle({ x: left, y: ruleY, width: greenW, height: RULE_HEIGHT, color: BRAND_GREEN });
+  page.drawRectangle({ x: left + greenW, y: ruleY, width: ruleW - greenW, height: RULE_HEIGHT, color: BRAND_MAROON });
+}
+
+function drawFooter(page: PDFPage, documentLabel: string, fonts: Fonts, pageNumber: number, pageCount: number): void {
+  const { width } = page.getSize();
+  const y = MARGIN_BOTTOM - 10;
+  const size = 7;
+  const pageText = `Page ${pageNumber} of ${pageCount}`;
+  const pageTextW = fonts.regular.widthOfTextAtSize(pageText, size);
+  page.drawText(pageText, { x: width - MARGIN_X - pageTextW, y, size, font: fonts.regular, color: MUTED });
+  page.drawText(fitText(documentLabel, fonts.regular, size, width - MARGIN_X * 2 - pageTextW - 16), {
+    x: MARGIN_X,
+    y,
+    size,
+    font: fonts.regular,
+    color: MUTED,
   });
 }

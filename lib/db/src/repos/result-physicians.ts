@@ -103,6 +103,24 @@ export async function listPatientIdsForPhysician(physicianId: number): Promise<n
   return (result.recordset as Array<{ patient_id: number }>).map((row) => Number(row.patient_id));
 }
 
+/** True when the physician is assigned to at least one non-archived result of this patient. */
+export async function hasActiveAssignmentForPatient(patientId: number, physicianId: number): Promise<boolean> {
+  if (!(await schemaReady())) return false;
+  await getPool();
+  const result = await request()
+    .input("patientId", sql.Int, patientId)
+    .input("physicianId", sql.Int, physicianId)
+    .query(`
+      SELECT TOP (1) 1 AS hit
+      FROM dbo.result_physicians rp
+      INNER JOIN dbo.results r ON r.id = rp.result_id
+      WHERE r.patient_id = @patientId
+        AND rp.physician_id = @physicianId
+        AND r.status <> N'archived'
+    `);
+  return result.recordset.length > 0;
+}
+
 /** Distinct physicians assigned to any non-archived result for this patient. */
 export async function listPhysicianIdsForPatient(patientId: number): Promise<number[]> {
   const map = await listPhysicianIdsForPatients([patientId]);

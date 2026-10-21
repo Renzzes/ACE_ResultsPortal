@@ -1277,15 +1277,20 @@ router.get("/results/:id/print-ready", requireAuth, async (req, res): Promise<vo
     const { buildPrintReadyPdf } = await import("../lib/result-print");
     const original = fs.readFileSync(filePath);
     const staffLabel = await resolveStaffDocumentHeaderLabel(req.user!.role);
+    const asPreview = String(req.query.purpose ?? "") === "preview";
+    const asDownloadRequest = String(req.query.download ?? "") === "1";
     const stamped = await buildPrintReadyPdf({
       originalBytes: original,
       fileType: result.fileType,
       accessCode,
       documentLabel: result.originalFileName,
       staffLabel,
+      timestamp: {
+        label: asDownloadRequest ? "Downloaded" : asPreview ? "Generated" : "Printed",
+        at: new Date(),
+      },
     });
     const patient = await patientsRepo.findPatientById(result.patientId);
-    const asPreview = String(req.query.purpose ?? "") === "preview";
     await logAudit({
       action: asPreview ? "view" : "download",
       req,

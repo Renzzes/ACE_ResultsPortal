@@ -75,6 +75,42 @@ export function assignedPhysiciansEmptyLabel(
   return physicians?.length ? physicians.map((p) => p.name).join(", ") : "—";
 }
 
+export type PhysicianSummary = { id: number; name: string; resultCount: number };
+
+/**
+ * Patient detail "Assigned Physician": the API's assignedPhysicians (same care-team ∪
+ * non-archived result rule as the Patients table), annotated with how many non-archived
+ * results each is on. Physicians only on archived results are returned separately.
+ */
+export function summarizeAssignedPhysicians(
+  assigned: ReadonlyArray<{ id?: number; name?: string }>,
+  results: ReadonlyArray<{ status?: string; assignedPhysicians?: ReadonlyArray<{ id?: number; name?: string }> }>,
+): { resultPhysicians: PhysicianSummary[]; archivedOnlyPhysicians: PhysicianSummary[] } {
+  const activeCounts = new Map<number, number>();
+  const archived = new Map<number, PhysicianSummary>();
+  for (const row of results) {
+    for (const physician of row.assignedPhysicians ?? []) {
+      if (typeof physician.id !== "number" || !physician.name) continue;
+      if (row.status === "archived") {
+        const entry = archived.get(physician.id) ?? { id: physician.id, name: physician.name, resultCount: 0 };
+        entry.resultCount += 1;
+        archived.set(physician.id, entry);
+      } else {
+        activeCounts.set(physician.id, (activeCounts.get(physician.id) ?? 0) + 1);
+      }
+    }
+  }
+  const resultPhysicians = assigned
+    .filter((p): p is { id: number; name: string } => typeof p.id === "number" && typeof p.name === "string")
+    .map((p) => ({ id: p.id, name: p.name, resultCount: activeCounts.get(p.id) ?? 0 }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const activeIds = new Set(resultPhysicians.map((p) => p.id));
+  const archivedOnlyPhysicians = [...archived.values()]
+    .filter((p) => !activeIds.has(p.id))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return { resultPhysicians, archivedOnlyPhysicians };
+}
+
 /** Initials for a physician avatar; ignores a leading "Dr." and punctuation. */
 export function physicianInitials(name: string): string {
   const parts = name
