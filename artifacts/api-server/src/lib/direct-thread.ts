@@ -3,8 +3,23 @@
  * Caller must already have authorized the recipient.
  * Pair creation is serialized with sp_getapplock inside the transaction.
  */
-import { messagesRepo, notificationsRepo, withTransaction, type DbTransaction } from "@workspace/db";
+import {
+  messagesRepo,
+  notificationsRepo,
+  withTransaction,
+  type DbTransaction,
+  type MessageThreadRow,
+} from "@workspace/db";
 import { messageReceivedNotificationInput } from "./portal-messaging";
+
+export class DirectThreadReuseRejectedError extends Error {
+  readonly reason: string;
+  constructor(reason: string) {
+    super(`DIRECT_THREAD_REUSE_REJECTED:${reason}`);
+    this.name = "DirectThreadReuseRejectedError";
+    this.reason = reason;
+  }
+}
 
 export async function openOrCreateDirectThread(input: {
   actorUserId: number;
@@ -12,6 +27,16 @@ export async function openOrCreateDirectThread(input: {
   subject: string;
   body: string | null;
   patientId: number | null;
+  /**
+   * Optional gate before inserting into a reused thread.
+   * Throw DirectThreadReuseRejectedError (or return { ok:false }) to abort safely.
+   */
+  validateReuse?: (
+    existing: MessageThreadRow,
+  ) =>
+    | { ok: true }
+    | { ok: false; reason: string }
+    | Promise<{ ok: true } | { ok: false; reason: string }>;
   audit: (tx: DbTransaction, threadId: number, reused: boolean) => Promise<void>;
 }): Promise<{
   id: number;
@@ -27,6 +52,12 @@ export async function openOrCreateDirectThread(input: {
       tx,
     );
     if (existing) {
+      if (input.validateReuse) {
+        const decision = await input.validateReuse(existing);
+        if (!decision.ok) {
+          throw new DirectThreadReuseRejectedError(decision.reason);
+        }
+      }
       let message: { id: number; senderUserId: number; body: string; createdAt: Date } | null = null;
       if (input.body) {
         const row = await messagesRepo.insertMessage(

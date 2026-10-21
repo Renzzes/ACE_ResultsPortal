@@ -555,6 +555,12 @@ export interface PortalResult {
   uploadedAt: string;
   /** @nullable */
   dateReleased: string | null;
+  /** True when the patient must unlock this result (document access code / unlock token) before opening document bytes. Catalog list endpoints may return locked=true for every row while still exposing titles.
+   */
+  locked: boolean;
+  /** True when a per-document access code has been issued for this result. False for legacy/unissued documents that remain locked until staff issues a code.
+   */
+  hasAccessCode: boolean;
 }
 
 export interface PortalOverviewPatient {
@@ -1148,13 +1154,27 @@ page?: number;
 limit?: number;
 };
 
+export type VerifyPortalRecoveryOtpBody = {
+  recoveryToken: string;
+  /** @pattern ^\d{6}$ */
+  otp: string;
+};
+
+export type VerifyPortalRecoveryOtp200 = {
+  verified: true;
+};
+
 export type VerifyPatientAccessBody = {
   /** @maxLength 32 */
   accessCode: string;
+  /** @minimum 1 */
+  resultId: number;
 };
 
 export type VerifyPatientAccess200 = {
   unlocked: true;
+  resultId: number;
+  unlockToken: string;
 };
 
 export type ListPortalNotificationsParams = {
@@ -1186,6 +1206,10 @@ export type GetPortalNotificationUnreadCount200 = {
 
 export type MarkAllPortalNotificationsRead200 = {
   updated: number;
+};
+
+export type ListPortalMessageRecipientsParams = {
+search?: string;
 };
 
 export type ListPortalMessageRecipients200DataItemCategory = typeof ListPortalMessageRecipients200DataItemCategory[keyof typeof ListPortalMessageRecipients200DataItemCategory];

@@ -34,4 +34,10 @@ export interface PortalResult {
   uploadedAt: string;
   /** @nullable */
   dateReleased: string | null;
+  /** True when the patient must unlock this result (document access code / unlock token) before opening document bytes. Catalog list endpoints may return locked=true for every row while still exposing titles.
+   */
+  locked: boolean;
+  /** True when a per-document access code has been issued for this result. False for legacy/unissued documents that remain locked until staff issues a code.
+   */
+  hasAccessCode: boolean;
 }

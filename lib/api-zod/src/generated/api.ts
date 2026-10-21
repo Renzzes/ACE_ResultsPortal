@@ -1044,7 +1044,26 @@ export const RequestPortalAccessCodeRecoveryResponse = zod.object({
 
 
 /**
- * Public. Rate limited (10 / 15 minutes → 429). Validates recovery token + OTP, sets a new portal login password,
+ * Public. Rate limited (10 / 15 minutes → 429). Checks the 6-digit code for an active recovery token
+and marks that recovery transaction as OTP-verified. Does not change the password and does not return the code.
+
+ * @summary Verify the password-recovery email code
+ */
+export const verifyPortalRecoveryOtpBodyOtpRegExp = new RegExp('^\\d{6}$');
+
+
+export const VerifyPortalRecoveryOtpBody = zod.object({
+  "recoveryToken": zod.string(),
+  "otp": zod.string().regex(verifyPortalRecoveryOtpBodyOtpRegExp)
+})
+
+export const VerifyPortalRecoveryOtpResponse = zod.object({
+  "verified": zod.literal(true)
+})
+
+
+/**
+ * Public. Rate limited (10 / 15 minutes → 429). Requires a recovery token whose OTP was already verified, then sets a new portal login password,
 then emails confirmation only after the password is updated. Recovery credentials are single-use.
 
  * @summary Confirm password recovery OTP and set new password
@@ -1068,21 +1087,26 @@ export const ConfirmPortalAccessCodeRecoveryResponse = zod.object({
 
 /**
  * Requires portal JWT. Rate limited (20 / 15 minutes → 429).
-Validates the patient access code for viewing/downloading diagnostic results.
+Validates the per-document (result) access code and returns a short-lived
+unlock token scoped to that resultId for subsequent download/file requests.
 Portal sign-in uses `POST /portal/login` with Hospital Patient ID and password instead.
 
- * @summary Unlock patient results with access code
+ * @summary Unlock one diagnostic result with its document access code
  */
 export const verifyPatientAccessBodyAccessCodeMax = 32;
 
 
 
+
 export const VerifyPatientAccessBody = zod.object({
-  "accessCode": zod.string().max(verifyPatientAccessBodyAccessCodeMax)
+  "accessCode": zod.string().max(verifyPatientAccessBodyAccessCodeMax),
+  "resultId": zod.number().min(1)
 })
 
 export const VerifyPatientAccessResponse = zod.object({
-  "unlocked": zod.literal(true)
+  "unlocked": zod.literal(true),
+  "resultId": zod.number(),
+  "unlockToken": zod.string()
 })
 
 
@@ -1167,9 +1191,15 @@ export const MarkAllPortalNotificationsReadResponse = zod.object({
 /**
  * Requires portal JWT. Returns only assigned physicians and authorized
 Medical Records / Admin support users. Recipient IDs are server-authorized.
+`search` must be at least 2 characters; shorter queries return an empty list.
+The search filters the authorized set and does not expose other accounts.
 
  * @summary List recipients the authenticated patient may message
  */
+export const ListPortalMessageRecipientsQueryParams = zod.object({
+  "search": zod.coerce.string().optional()
+})
+
 export const ListPortalMessageRecipientsResponse = zod.object({
   "data": zod.array(zod.object({
   "id": zod.number(),
@@ -1207,8 +1237,10 @@ export const ListPortalMessageThreadsQueryParams = zod.object({
 /**
  * patient_id and sender_user_id are derived server-side from the portal JWT.
 Client-supplied patientId / senderUserId / participants are ignored.
+Subject and body are optional. Selecting a recipient opens the existing open
+1-to-1 thread for that pair, or creates one. A message is stored only when body is sent.
 
- * @summary Create a patient message thread with an authorized recipient
+ * @summary Open or create a patient 1-to-1 thread with an authorized recipient
  */
 export const createPortalMessageThreadBodySubjectMax = 255;
 
@@ -1227,6 +1259,14 @@ export const CreatePortalMessageThreadBody = zod.object({
  * @summary Get a patient-owned message thread
  */
 export const GetPortalMessageThreadParams = zod.object({
+  "threadId": zod.coerce.number()
+})
+
+
+/**
+ * @summary Permanently delete a patient-owned message thread
+ */
+export const DeletePortalMessageThreadParams = zod.object({
   "threadId": zod.coerce.number()
 })
 
@@ -1439,7 +1479,9 @@ export const GetPortalResultsResponseItem = zod.object({
   "status": zod.string(),
   "remarks": zod.string().nullish(),
   "uploadedAt": zod.string(),
-  "dateReleased": zod.string().nullable()
+  "dateReleased": zod.string().nullable(),
+  "locked": zod.boolean().describe('True when the patient must unlock this result (document access code \/ unlock token) before opening document bytes. Catalog list endpoints may return locked=true for every row while still exposing titles.\n'),
+  "hasAccessCode": zod.boolean().describe('True when a per-document access code has been issued for this result. False for legacy\/unissued documents that remain locked until staff issues a code.\n')
 })
 export const GetPortalResultsResponse = zod.array(GetPortalResultsResponseItem)
 
@@ -2149,7 +2191,11 @@ export const PublishAnnouncementParams = zod.object({
 
 
 /**
- * @summary List users the caller is allowed to message
+ * Search matches name, username, role, or department name on active portal accounts.
+Results are authorization-filtered. The caller is excluded. Queries shorter than
+2 characters return an empty list. There is no employee-id field on portal accounts.
+
+ * @summary Search portal accounts the caller is allowed to message
  */
 export const ListMessageRecipientsQueryParams = zod.object({
   "search": zod.coerce.string().optional()
@@ -2181,16 +2227,20 @@ export const ListMessageThreadsQueryParams = zod.object({
 
 
 /**
- * @summary Create a thread with an authorized recipient
+ * Subject and body are optional. An existing open 1-to-1 thread for the same
+pair is reused. A new thread is created only when none is open.
+
+ * @summary Open or create a 1-to-1 thread with an authorized recipient
  */
 export const createMessageThreadBodySubjectMax = 255;
 
+export const createMessageThreadBodyBodyMax = 4000;
 
 
 
 export const CreateMessageThreadBody = zod.object({
   "subject": zod.string().max(createMessageThreadBodySubjectMax).optional(),
-  "body": zod.string().max(4000).optional(),
+  "body": zod.string().max(createMessageThreadBodyBodyMax).optional(),
   "recipientUserId": zod.number(),
   "patientId": zod.number().nullish()
 })
@@ -2200,6 +2250,14 @@ export const CreateMessageThreadBody = zod.object({
  * @summary Get a thread the caller participates in
  */
 export const GetMessageThreadParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+
+/**
+ * @summary Permanently delete a thread the caller participates in
+ */
+export const DeleteMessageThreadParams = zod.object({
   "id": zod.coerce.number()
 })
 

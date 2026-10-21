@@ -15,7 +15,7 @@ import {
   sessionRefreshPath,
 } from "@/lib/workflow-stability";
 import { setAuthTokenGetter, setPortalAccessCodeGetter, setUnauthorizedHandler } from "@workspace/api-client-react";
-import { getStoredPortalResultsAccessCode } from "@/lib/portal-results-access";
+import { getPortalResultAuthForRequest } from "@/lib/portal-results-access";
 
 const isPortalRoute = () => window.location.pathname.includes("/portal");
 
@@ -28,7 +28,7 @@ setAuthTokenGetter(() => {
   return sessionStorage.getItem(ACCESS_TOKEN_KEY);
 });
 
-setPortalAccessCodeGetter(() => getStoredPortalResultsAccessCode());
+setPortalAccessCodeGetter((url) => getPortalResultAuthForRequest(url));
 
 // On a 401 for staff routes, silently exchange the refresh token for a new
 // access token and retry the original request once. A single in-flight refresh

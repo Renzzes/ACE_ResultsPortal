@@ -226,3 +226,45 @@ test("download route still requires portal auth and never public-lists storage",
   assert.doesNotMatch(dl, /express\.static/);
   assert.doesNotMatch(dl, /RESULT_STORAGE_ROOT/);
 });
+
+test("11. OpenAPI PortalResult + verify contract matches runtime and generated client", () => {
+  const openapi = read("lib/api-spec/openapi.yaml");
+  const portal = read("artifacts/api-server/src/routes/portal.ts");
+  const schemas = read("lib/api-client-react/src/generated/api.schemas.ts");
+  const zodPortal = read("lib/api-zod/src/generated/types/portalResult.ts");
+
+  const portalResultSchema = openapi.slice(
+    openapi.indexOf("    PortalResult:"),
+    openapi.indexOf("    PortalOverviewPatient:"),
+  );
+  assert.match(portalResultSchema, /locked:\s*\n\s*type:\s*boolean/);
+  assert.match(portalResultSchema, /hasAccessCode:\s*\n\s*type:\s*boolean/);
+  assert.match(
+    portalResultSchema,
+    /required:\s*\[[^\]]*locked[^\]]*hasAccessCode[^\]]*\]|required:\s*\[[^\]]*hasAccessCode[^\]]*locked[^\]]*\]/,
+  );
+
+  const catalog = portal.slice(
+    portal.indexOf('router.get("/portal/results"'),
+    portal.indexOf('router.get("/portal/medications"'),
+  );
+  assert.match(catalog, /locked:\s*true/);
+  assert.match(catalog, /hasAccessCode:\s*Boolean\(r\.accessCodeHash\)/);
+
+  const verify = portal.slice(
+    portal.indexOf('router.post("/portal/verify"'),
+    portal.indexOf('router.post("/portal/results/unlock"'),
+  );
+  assert.match(verify, /resultId/);
+  assert.match(verify, /unlockToken/);
+  assert.match(verify, /signPortalResultUnlockToken/);
+
+  assert.match(openapi, /required:\s*\[accessCode,\s*resultId\]/);
+  assert.match(openapi, /unlockToken:\s*\{\s*type:\s*string\s*\}/);
+
+  assert.match(schemas, /export interface PortalResult \{[\s\S]*locked:\s*boolean;[\s\S]*hasAccessCode:\s*boolean;/);
+  assert.match(schemas, /export type VerifyPatientAccessBody = \{[\s\S]*resultId:\s*number;/);
+  assert.match(schemas, /export type VerifyPatientAccess200 = \{[\s\S]*unlockToken:\s*string;/);
+  assert.match(zodPortal, /locked:\s*boolean;/);
+  assert.match(zodPortal, /hasAccessCode:\s*boolean;/);
+});

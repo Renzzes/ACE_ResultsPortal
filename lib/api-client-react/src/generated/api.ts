@@ -72,6 +72,7 @@ import type {
   ListPatientsParams,
   ListPhysiciansParams,
   ListPortalMessageRecipients200,
+  ListPortalMessageRecipientsParams,
   ListPortalMessageThreadsParams,
   ListPortalNotificationsParams,
   ListResultsParams,
@@ -122,7 +123,9 @@ import type {
   UserListResponse,
   UserUpdate,
   VerifyPatientAccess200,
-  VerifyPatientAccessBody
+  VerifyPatientAccessBody,
+  VerifyPortalRecoveryOtp200,
+  VerifyPortalRecoveryOtpBody
 } from './api.schemas';
 
 import { customFetch } from '../custom-fetch';
@@ -2918,6 +2921,80 @@ export const useRequestPortalAccessCodeRecovery = <TError = ErrorType<Unauthoriz
       return useMutation(getRequestPortalAccessCodeRecoveryMutationOptions(options));
     }
 
+export const getVerifyPortalRecoveryOtpUrl = () => {
+
+
+
+
+  return `/api/portal/recover/verify`
+}
+
+/**
+ * Public. Rate limited (10 / 15 minutes → 429). Checks the 6-digit code for an active recovery token
+and marks that recovery transaction as OTP-verified. Does not change the password and does not return the code.
+
+ * @summary Verify the password-recovery email code
+ */
+export const verifyPortalRecoveryOtp = async (verifyPortalRecoveryOtpBody: VerifyPortalRecoveryOtpBody, options?: RequestInit): Promise<VerifyPortalRecoveryOtp200> => {
+
+  return customFetch<VerifyPortalRecoveryOtp200>(getVerifyPortalRecoveryOtpUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      verifyPortalRecoveryOtpBody,)
+  }
+);}
+
+
+
+
+export const getVerifyPortalRecoveryOtpMutationOptions = <TError = ErrorType<UnauthorizedResponse | TooManyRequestsResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof verifyPortalRecoveryOtp>>, TError,{data: BodyType<VerifyPortalRecoveryOtpBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof verifyPortalRecoveryOtp>>, TError,{data: BodyType<VerifyPortalRecoveryOtpBody>}, TContext> => {
+
+const mutationKey = ['verifyPortalRecoveryOtp'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof verifyPortalRecoveryOtp>>, {data: BodyType<VerifyPortalRecoveryOtpBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  verifyPortalRecoveryOtp(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type VerifyPortalRecoveryOtpMutationResult = NonNullable<Awaited<ReturnType<typeof verifyPortalRecoveryOtp>>>
+    export type VerifyPortalRecoveryOtpMutationBody = BodyType<VerifyPortalRecoveryOtpBody>
+    export type VerifyPortalRecoveryOtpMutationError = ErrorType<UnauthorizedResponse | TooManyRequestsResponse>
+
+    /**
+ * @summary Verify the password-recovery email code
+ */
+export const useVerifyPortalRecoveryOtp = <TError = ErrorType<UnauthorizedResponse | TooManyRequestsResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof verifyPortalRecoveryOtp>>, TError,{data: BodyType<VerifyPortalRecoveryOtpBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof verifyPortalRecoveryOtp>>,
+        TError,
+        {data: BodyType<VerifyPortalRecoveryOtpBody>},
+        TContext
+      > => {
+      return useMutation(getVerifyPortalRecoveryOtpMutationOptions(options));
+    }
+
 export const getConfirmPortalAccessCodeRecoveryUrl = () => {
 
 
@@ -2927,7 +3004,7 @@ export const getConfirmPortalAccessCodeRecoveryUrl = () => {
 }
 
 /**
- * Public. Rate limited (10 / 15 minutes → 429). Validates recovery token + OTP, sets a new portal login password,
+ * Public. Rate limited (10 / 15 minutes → 429). Requires a recovery token whose OTP was already verified, then sets a new portal login password,
 then emails confirmation only after the password is updated. Recovery credentials are single-use.
 
  * @summary Confirm password recovery OTP and set new password
@@ -3002,10 +3079,11 @@ export const getVerifyPatientAccessUrl = () => {
 
 /**
  * Requires portal JWT. Rate limited (20 / 15 minutes → 429).
-Validates the patient access code for viewing/downloading diagnostic results.
+Validates the per-document (result) access code and returns a short-lived
+unlock token scoped to that resultId for subsequent download/file requests.
 Portal sign-in uses `POST /portal/login` with Hospital Patient ID and password instead.
 
- * @summary Unlock patient results with access code
+ * @summary Unlock one diagnostic result with its document access code
  */
 export const verifyPatientAccess = async (verifyPatientAccessBody: VerifyPatientAccessBody, options?: RequestInit): Promise<VerifyPatientAccess200> => {
 
@@ -3022,7 +3100,7 @@ export const verifyPatientAccess = async (verifyPatientAccessBody: VerifyPatient
 
 
 
-export const getVerifyPatientAccessMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | TooManyRequestsResponse>,
+export const getVerifyPatientAccessMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ErrorResponse | TooManyRequestsResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof verifyPatientAccess>>, TError,{data: BodyType<VerifyPatientAccessBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof verifyPatientAccess>>, TError,{data: BodyType<VerifyPatientAccessBody>}, TContext> => {
 
@@ -3051,12 +3129,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type VerifyPatientAccessMutationResult = NonNullable<Awaited<ReturnType<typeof verifyPatientAccess>>>
     export type VerifyPatientAccessMutationBody = BodyType<VerifyPatientAccessBody>
-    export type VerifyPatientAccessMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | TooManyRequestsResponse>
+    export type VerifyPatientAccessMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ErrorResponse | TooManyRequestsResponse>
 
     /**
- * @summary Unlock patient results with access code
+ * @summary Unlock one diagnostic result with its document access code
  */
-export const useVerifyPatientAccess = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | TooManyRequestsResponse>,
+export const useVerifyPatientAccess = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | ErrorResponse | TooManyRequestsResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof verifyPatientAccess>>, TError,{data: BodyType<VerifyPatientAccessBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
         Awaited<ReturnType<typeof verifyPatientAccess>>,
@@ -3372,23 +3450,32 @@ export const useMarkAllPortalNotificationsRead = <TError = ErrorType<Unauthorize
       return useMutation(getMarkAllPortalNotificationsReadMutationOptions(options));
     }
 
-export const getListPortalMessageRecipientsUrl = () => {
+export const getListPortalMessageRecipientsUrl = (params?: ListPortalMessageRecipientsParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/api/portal/messages/recipients`
+  return stringifiedParams.length > 0 ? `/api/portal/messages/recipients?${stringifiedParams}` : `/api/portal/messages/recipients`
 }
 
 /**
  * Requires portal JWT. Returns only assigned physicians and authorized
 Medical Records / Admin support users. Recipient IDs are server-authorized.
+`search` must be at least 2 characters; shorter queries return an empty list.
+The search filters the authorized set and does not expose other accounts.
 
  * @summary List recipients the authenticated patient may message
  */
-export const listPortalMessageRecipients = async ( options?: RequestInit): Promise<ListPortalMessageRecipients200> => {
+export const listPortalMessageRecipients = async (params?: ListPortalMessageRecipientsParams, options?: RequestInit): Promise<ListPortalMessageRecipients200> => {
 
-  return customFetch<ListPortalMessageRecipients200>(getListPortalMessageRecipientsUrl(),
+  return customFetch<ListPortalMessageRecipients200>(getListPortalMessageRecipientsUrl(params),
   {
     ...options,
     method: 'GET'
@@ -3401,23 +3488,23 @@ export const listPortalMessageRecipients = async ( options?: RequestInit): Promi
 
 
 
-export const getListPortalMessageRecipientsQueryKey = () => {
+export const getListPortalMessageRecipientsQueryKey = (params?: ListPortalMessageRecipientsParams,) => {
     return [
-    `/api/portal/messages/recipients`
+    `/api/portal/messages/recipients`, ...(params ? [params] : [])
     ] as const;
     }
 
 
-export const getListPortalMessageRecipientsQueryOptions = <TData = Awaited<ReturnType<typeof listPortalMessageRecipients>>, TError = ErrorType<UnauthorizedResponse>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listPortalMessageRecipients>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getListPortalMessageRecipientsQueryOptions = <TData = Awaited<ReturnType<typeof listPortalMessageRecipients>>, TError = ErrorType<UnauthorizedResponse>>(params?: ListPortalMessageRecipientsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listPortalMessageRecipients>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getListPortalMessageRecipientsQueryKey();
+  const queryKey =  queryOptions?.queryKey ?? getListPortalMessageRecipientsQueryKey(params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPortalMessageRecipients>>> = ({ signal }) => listPortalMessageRecipients({ signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPortalMessageRecipients>>> = ({ signal }) => listPortalMessageRecipients(params, { signal, ...requestOptions });
 
 
 
@@ -3435,11 +3522,11 @@ export type ListPortalMessageRecipientsQueryError = ErrorType<UnauthorizedRespon
  */
 
 export function useListPortalMessageRecipients<TData = Awaited<ReturnType<typeof listPortalMessageRecipients>>, TError = ErrorType<UnauthorizedResponse>>(
-  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listPortalMessageRecipients>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+ params?: ListPortalMessageRecipientsParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listPortalMessageRecipients>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
-  const queryOptions = getListPortalMessageRecipientsQueryOptions(options)
+  const queryOptions = getListPortalMessageRecipientsQueryOptions(params,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 
@@ -3624,8 +3711,10 @@ export const getCreatePortalMessageThreadUrl = () => {
 /**
  * patient_id and sender_user_id are derived server-side from the portal JWT.
 Client-supplied patientId / senderUserId / participants are ignored.
+Subject and body are optional. Selecting a recipient opens the existing open
+1-to-1 thread for that pair, or creates one. A message is stored only when body is sent.
 
- * @summary Create a patient message thread with an authorized recipient
+ * @summary Open or create a patient 1-to-1 thread with an authorized recipient
  */
 export const createPortalMessageThread = async (createPortalMessageThreadBody: CreatePortalMessageThreadBody, options?: RequestInit): Promise<void> => {
 
@@ -3674,7 +3763,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreatePortalMessageThreadMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse>
 
     /**
- * @summary Create a patient message thread with an authorized recipient
+ * @summary Open or create a patient 1-to-1 thread with an authorized recipient
  */
 export const useCreatePortalMessageThread = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPortalMessageThread>>, TError,{data: BodyType<CreatePortalMessageThreadBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
@@ -3763,6 +3852,76 @@ export function useGetPortalMessageThread<TData = Awaited<ReturnType<typeof getP
 
 
 
+
+export const getDeletePortalMessageThreadUrl = (threadId: number,) => {
+
+
+
+
+  return `/api/portal/messages/${threadId}`
+}
+
+/**
+ * @summary Permanently delete a patient-owned message thread
+ */
+export const deletePortalMessageThread = async (threadId: number, options?: RequestInit): Promise<void> => {
+
+  return customFetch<void>(getDeletePortalMessageThreadUrl(threadId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+export const getDeletePortalMessageThreadMutationOptions = <TError = ErrorType<UnauthorizedResponse | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deletePortalMessageThread>>, TError,{threadId: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deletePortalMessageThread>>, TError,{threadId: number}, TContext> => {
+
+const mutationKey = ['deletePortalMessageThread'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deletePortalMessageThread>>, {threadId: number}> = (props) => {
+          const {threadId} = props ?? {};
+
+          return  deletePortalMessageThread(threadId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeletePortalMessageThreadMutationResult = NonNullable<Awaited<ReturnType<typeof deletePortalMessageThread>>>
+
+    export type DeletePortalMessageThreadMutationError = ErrorType<UnauthorizedResponse | NotFoundResponse>
+
+    /**
+ * @summary Permanently delete a patient-owned message thread
+ */
+export const useDeletePortalMessageThread = <TError = ErrorType<UnauthorizedResponse | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deletePortalMessageThread>>, TError,{threadId: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof deletePortalMessageThread>>,
+        TError,
+        {threadId: number},
+        TContext
+      > => {
+      return useMutation(getDeletePortalMessageThreadMutationOptions(options));
+    }
 
 export const getSendPortalMessageUrl = (threadId: number,) => {
 
@@ -6604,7 +6763,11 @@ export const getListMessageRecipientsUrl = (params?: ListMessageRecipientsParams
 }
 
 /**
- * @summary List users the caller is allowed to message
+ * Search matches name, username, role, or department name on active portal accounts.
+Results are authorization-filtered. The caller is excluded. Queries shorter than
+2 characters return an empty list. There is no employee-id field on portal accounts.
+
+ * @summary Search portal accounts the caller is allowed to message
  */
 export const listMessageRecipients = async (params?: ListMessageRecipientsParams, options?: RequestInit): Promise<void> => {
 
@@ -6651,7 +6814,7 @@ export type ListMessageRecipientsQueryError = ErrorType<UnauthorizedResponse>
 
 
 /**
- * @summary List users the caller is allowed to message
+ * @summary Search portal accounts the caller is allowed to message
  */
 
 export function useListMessageRecipients<TData = Awaited<ReturnType<typeof listMessageRecipients>>, TError = ErrorType<UnauthorizedResponse>>(
@@ -6842,7 +7005,10 @@ export const getCreateMessageThreadUrl = () => {
 }
 
 /**
- * @summary Create a thread with an authorized recipient
+ * Subject and body are optional. An existing open 1-to-1 thread for the same
+pair is reused. A new thread is created only when none is open.
+
+ * @summary Open or create a 1-to-1 thread with an authorized recipient
  */
 export const createMessageThread = async (createMessageThreadRequest: CreateMessageThreadRequest, options?: RequestInit): Promise<void> => {
 
@@ -6891,7 +7057,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CreateMessageThreadMutationError = ErrorType<ForbiddenResponse>
 
     /**
- * @summary Create a thread with an authorized recipient
+ * @summary Open or create a 1-to-1 thread with an authorized recipient
  */
 export const useCreateMessageThread = <TError = ErrorType<ForbiddenResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createMessageThread>>, TError,{data: BodyType<CreateMessageThreadRequest>}, TContext>, request?: SecondParameter<typeof customFetch>}
@@ -6980,6 +7146,76 @@ export function useGetMessageThread<TData = Awaited<ReturnType<typeof getMessage
 
 
 
+
+export const getDeleteMessageThreadUrl = (id: number,) => {
+
+
+
+
+  return `/api/messages/threads/${id}`
+}
+
+/**
+ * @summary Permanently delete a thread the caller participates in
+ */
+export const deleteMessageThread = async (id: number, options?: RequestInit): Promise<void> => {
+
+  return customFetch<void>(getDeleteMessageThreadUrl(id),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+export const getDeleteMessageThreadMutationOptions = <TError = ErrorType<ForbiddenResponse | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteMessageThread>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteMessageThread>>, TError,{id: number}, TContext> => {
+
+const mutationKey = ['deleteMessageThread'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteMessageThread>>, {id: number}> = (props) => {
+          const {id} = props ?? {};
+
+          return  deleteMessageThread(id,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteMessageThreadMutationResult = NonNullable<Awaited<ReturnType<typeof deleteMessageThread>>>
+
+    export type DeleteMessageThreadMutationError = ErrorType<ForbiddenResponse | NotFoundResponse>
+
+    /**
+ * @summary Permanently delete a thread the caller participates in
+ */
+export const useDeleteMessageThread = <TError = ErrorType<ForbiddenResponse | NotFoundResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteMessageThread>>, TError,{id: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof deleteMessageThread>>,
+        TError,
+        {id: number},
+        TContext
+      > => {
+      return useMutation(getDeleteMessageThreadMutationOptions(options));
+    }
 
 export const getSendThreadMessageUrl = (id: number,) => {
 

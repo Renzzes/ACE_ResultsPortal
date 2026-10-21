@@ -137,7 +137,7 @@ export default function ResultDetailPage() {
   const { auth } = useAuth();
   const resultId = parseInt(params?.id ?? "0", 10);
   const role = auth.user?.role;
-  const canArchive = canArchiveResultsUi(role);
+  const canArchive = canArchiveResultsUi(role, auth.user?.permissions);
   const canRelease = canReleaseResultsUi(role);
   const canDelete = canDeleteResultsUi(role);
   const canUpload = canUploadResultsUi(role);

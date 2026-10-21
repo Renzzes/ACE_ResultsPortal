@@ -1304,10 +1304,11 @@ paths:
     post:
       operationId: verifyPatientAccess
       tags: [patient-portal]
-      summary: Unlock patient results with access code
+      summary: Unlock one diagnostic result with its document access code
       description: |
         Requires portal JWT. Rate limited (20 / 15 minutes → 429).
-        Validates the patient access code for viewing/downloading diagnostic results.
+        Validates the per-document (result) access code and returns a short-lived
+        unlock token scoped to that resultId for subsequent download/file requests.
         Portal sign-in uses `POST /portal/login` with Hospital Patient ID and password instead.
       security:
         - portalBearer: []
@@ -1317,25 +1318,36 @@ paths:
           application/json:
             schema:
               type: object
-              required: [accessCode]
+              required: [accessCode, resultId]
               properties:
                 accessCode: { type: string, maxLength: 32 }
+                resultId: { type: integer, minimum: 1 }
       responses:
         "200":
-          description: Results access granted for this session
+          description: Document unlock granted for the specified result
           content:
             application/json:
               schema:
                 type: object
-                required: [unlocked]
+                required: [unlocked, resultId, unlockToken]
                 properties:
                   unlocked: { type: boolean, enum: [true] }
+                  resultId: { type: integer }
+                  unlockToken: { type: string }
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Result has no issued document access code yet
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "429":
           $ref: "#/components/responses/TooManyRequests"
 
@@ -3458,7 +3470,7 @@ components:
 
     PortalResult:
       type: object
-      required: [id, category, originalFileName, fileType, status, uploadedAt, dateReleased]
+      required: [id, category, originalFileName, fileType, status, uploadedAt, dateReleased, locked, hasAccessCode]
       properties:
         id:
           type: integer
@@ -3478,6 +3490,17 @@ components:
           type: string
         dateReleased:
           type: ["string", "null"]
+        locked:
+          type: boolean
+          description: >
+            True when the patient must unlock this result (document access code /
+            unlock token) before opening document bytes. Catalog list endpoints
+            may return locked=true for every row while still exposing titles.
+        hasAccessCode:
+          type: boolean
+          description: >
+            True when a per-document access code has been issued for this result.
+            False for legacy/unissued documents that remain locked until staff issues a code.
 
     PortalOverviewPatient:
       type: object

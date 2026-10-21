@@ -50,6 +50,11 @@ function fakeResult(overrides: Partial<ResultRow> = {}): ResultRow {
     uploadedAt: new Date(),
     createdAt: new Date(),
     updatedAt: new Date(),
+    accessCodeHash: null,
+    accessCodeEncrypted: null,
+    accessCodeIssuedAt: null,
+    accessCodeEmailedAt: null,
+    accessCodeEmailStatus: null,
     ...overrides,
   };
 }
@@ -75,6 +80,8 @@ function fakeUser(overrides: Partial<User> = {}): User {
     failedLoginAttempts: 0,
     lockedUntil: null,
     lastLoginAt: null,
+    mustChangePassword: false,
+    passwordExpiresAt: null,
     createdAt: new Date(),
     updatedAt: new Date(),
     ...overrides,

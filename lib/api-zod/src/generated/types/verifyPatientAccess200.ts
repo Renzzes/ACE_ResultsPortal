@@ -24,4 +24,6 @@ JSON errors use `{ "error": string }`. Oversized uploads return **400**, not 413
 
 export type VerifyPatientAccess200 = {
   unlocked: true;
+  resultId: number;
+  unlockToken: string;
 };

@@ -41,6 +41,36 @@ export async function insertAssignment(
     );
 }
 
+/**
+ * Idempotent care-team link. Result-file assignment promotes the physician onto
+ * the patient care team so portal Assigned Doctors and doctor My Patients stay in sync.
+ * Does not remove existing patient_physicians rows.
+ */
+export async function ensureAssignment(
+  input: { patientId: number; physicianId: number; assignedById: number },
+  tx?: Transaction,
+): Promise<{ created: boolean }> {
+  if (!tx) await getPool();
+  const result = await request(tx)
+    .input("patientId", sql.Int, input.patientId)
+    .input("physicianId", sql.Int, input.physicianId)
+    .input("assignedById", sql.Int, input.assignedById)
+    .query(`
+      IF NOT EXISTS (
+        SELECT 1 FROM dbo.patient_physicians
+        WHERE patient_id = @patientId AND physician_id = @physicianId
+      )
+      BEGIN
+        INSERT INTO dbo.patient_physicians (patient_id, physician_id, assigned_by_id)
+        VALUES (@patientId, @physicianId, @assignedById);
+        SELECT CAST(1 AS BIT) AS created;
+      END
+      ELSE
+        SELECT CAST(0 AS BIT) AS created;
+    `);
+  return { created: Boolean((result.recordset[0] as { created?: boolean } | undefined)?.created) };
+}
+
 export async function deleteAssignment(
   patientId: number,
   physicianId: number,

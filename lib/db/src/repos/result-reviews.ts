@@ -16,6 +16,8 @@ export type ResultReview = {
   physicianId: number;
   comment: string | null;
   reviewedAt: Date;
+  /** False when column missing or unset — internal notes stay private. */
+  patientVisible: boolean;
 };
 
 function mapRow(row: Record<string, unknown>): ResultReview {
@@ -25,6 +27,7 @@ function mapRow(row: Record<string, unknown>): ResultReview {
     physicianId: Number(row.physician_id),
     comment: row.comment == null ? null : String(row.comment),
     reviewedAt: row.reviewed_at instanceof Date ? row.reviewed_at : new Date(String(row.reviewed_at)),
+    patientVisible: Boolean(row.patient_visible),
   };
 }
 
@@ -36,6 +39,22 @@ export async function schemaReady(): Promise<boolean> {
   return Number((result.recordset[0] as { present: number }).present) === 1;
 }
 
+/** True when 018_result_reviews_patient_visible.sql has been applied. */
+export async function patientVisibleColumnReady(): Promise<boolean> {
+  if (!(await schemaReady())) return false;
+  await getPool();
+  const result = await request().query(`
+    SELECT CASE WHEN COL_LENGTH(N'dbo.result_reviews', N'patient_visible') IS NULL THEN 0 ELSE 1 END AS present
+  `);
+  return Number((result.recordset[0] as { present: number }).present) === 1;
+}
+
+function reviewSelectSql(includePatientVisible: boolean): string {
+  return includePatientVisible
+    ? `id, result_id, physician_id, comment, reviewed_at, patient_visible`
+    : `id, result_id, physician_id, comment, reviewed_at, CAST(0 AS BIT) AS patient_visible`;
+}
+
 export async function getReviewForPhysician(
   resultId: number,
   physicianId: number,
@@ -43,11 +62,12 @@ export async function getReviewForPhysician(
 ): Promise<ResultReview | undefined> {
   if (!(await schemaReady())) throw new ResultReviewSchemaError();
   if (!tx) await getPool();
+  const includePatientVisible = await patientVisibleColumnReady();
   const result = await request(tx)
     .input("resultId", sql.Int, resultId)
     .input("physicianId", sql.Int, physicianId)
     .query(`
-      SELECT id, result_id, physician_id, comment, reviewed_at
+      SELECT ${reviewSelectSql(includePatientVisible)}
       FROM dbo.result_reviews
       WHERE result_id = @resultId AND physician_id = @physicianId
     `);
@@ -61,10 +81,11 @@ export async function getReviewsForResult(
 ): Promise<ResultReview[]> {
   if (!(await schemaReady())) throw new ResultReviewSchemaError();
   if (!tx) await getPool();
+  const includePatientVisible = await patientVisibleColumnReady();
   const result = await request(tx)
     .input("resultId", sql.Int, resultId)
     .query(`
-      SELECT id, result_id, physician_id, comment, reviewed_at
+      SELECT ${reviewSelectSql(includePatientVisible)}
       FROM dbo.result_reviews
       WHERE result_id = @resultId
       ORDER BY physician_id ASC, id ASC
@@ -81,11 +102,55 @@ export async function upsertReview(
     resultId: number;
     physicianId: number;
     comment: string | null;
+    /** When true, mark the comment patient-visible (requires 018 migration). */
+    patientVisible?: boolean;
   },
   tx?: Transaction,
 ): Promise<ResultReview> {
   if (!(await schemaReady())) throw new ResultReviewSchemaError();
   if (!tx) await getPool();
+  const includePatientVisible = await patientVisibleColumnReady();
+  const patientVisible = Boolean(input.patientVisible);
+
+  if (includePatientVisible) {
+    const result = await request(tx)
+      .input("resultId", sql.Int, input.resultId)
+      .input("physicianId", sql.Int, input.physicianId)
+      .input("comment", sql.NVarChar(sql.MAX), input.comment)
+      .input("patientVisible", sql.Bit, patientVisible)
+      .query(`
+        DECLARE @saved TABLE (
+          id INT,
+          result_id INT,
+          physician_id INT,
+          comment NVARCHAR(MAX),
+          reviewed_at DATETIMEOFFSET(7),
+          patient_visible BIT
+        );
+
+        MERGE dbo.result_reviews WITH (HOLDLOCK) AS target
+        USING (SELECT @resultId AS result_id, @physicianId AS physician_id) AS source
+          ON target.result_id = source.result_id
+         AND target.physician_id = source.physician_id
+        WHEN MATCHED THEN
+          UPDATE SET
+            comment = @comment,
+            reviewed_at = SYSDATETIMEOFFSET(),
+            patient_visible = @patientVisible
+        WHEN NOT MATCHED THEN
+          INSERT (result_id, physician_id, comment, patient_visible)
+          VALUES (@resultId, @physicianId, @comment, @patientVisible)
+        OUTPUT INSERTED.id, INSERTED.result_id, INSERTED.physician_id, INSERTED.comment,
+               INSERTED.reviewed_at, INSERTED.patient_visible
+          INTO @saved (id, result_id, physician_id, comment, reviewed_at, patient_visible);
+
+        SELECT id, result_id, physician_id, comment, reviewed_at, patient_visible FROM @saved;
+      `);
+    const row = result.recordset[0] as Record<string, unknown> | undefined;
+    if (!row) throw new Error("RESULT_REVIEW_UPSERT_FAILED");
+    return mapRow(row);
+  }
+
   const result = await request(tx)
     .input("resultId", sql.Int, input.resultId)
     .input("physicianId", sql.Int, input.physicianId)
@@ -111,7 +176,7 @@ export async function upsertReview(
       OUTPUT INSERTED.id, INSERTED.result_id, INSERTED.physician_id, INSERTED.comment, INSERTED.reviewed_at
         INTO @saved (id, result_id, physician_id, comment, reviewed_at);
 
-      SELECT id, result_id, physician_id, comment, reviewed_at FROM @saved;
+      SELECT id, result_id, physician_id, comment, reviewed_at, CAST(0 AS BIT) AS patient_visible FROM @saved;
     `);
   const row = result.recordset[0] as Record<string, unknown> | undefined;
   if (!row) throw new Error("RESULT_REVIEW_UPSERT_FAILED");

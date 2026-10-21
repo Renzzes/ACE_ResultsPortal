@@ -72,6 +72,40 @@ export async function touchThread(threadId: number, tx?: Transaction): Promise<v
     .query(`UPDATE dbo.message_threads SET updated_at = SYSDATETIMEOFFSET() WHERE id = @threadId`);
 }
 
+/**
+ * Safe repair for result-comment publish on a reused thread.
+ * - Sets patient_id only when currently NULL (never overwrites a different patient).
+ * - Updates subject only when explicitly requested (caller decides).
+ */
+export async function updateThreadMeta(
+  input: {
+    threadId: number;
+    /** When set, applied only if the thread's patient_id is currently null. */
+    patientIdIfNull?: number | null;
+    subject?: string | null;
+    setSubject?: boolean;
+  },
+  tx?: Transaction,
+): Promise<void> {
+  if (!tx) await getPool();
+  const setSubject = Boolean(input.setSubject && input.subject != null);
+  await request(tx)
+    .input("threadId", sql.Int, input.threadId)
+    .input("patientIdIfNull", sql.Int, input.patientIdIfNull ?? null)
+    .input("subject", sql.NVarChar(255), input.subject ?? null)
+    .input("setSubject", sql.Bit, setSubject)
+    .query(`
+      UPDATE dbo.message_threads
+      SET patient_id = CASE
+            WHEN patient_id IS NULL AND @patientIdIfNull IS NOT NULL THEN @patientIdIfNull
+            ELSE patient_id
+          END,
+          subject = CASE WHEN @setSubject = 1 THEN @subject ELSE subject END,
+          updated_at = SYSDATETIMEOFFSET()
+      WHERE id = @threadId
+    `);
+}
+
 export async function createThread(
   input: {
     subject: string;

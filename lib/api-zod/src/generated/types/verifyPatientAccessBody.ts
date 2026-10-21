@@ -25,4 +25,6 @@ JSON errors use `{ "error": string }`. Oversized uploads return **400**, not 413
 export type VerifyPatientAccessBody = {
   /** @maxLength 32 */
   accessCode: string;
+  /** @minimum 1 */
+  resultId: number;
 };

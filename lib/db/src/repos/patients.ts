@@ -136,10 +136,20 @@ export async function listPatients(filters: {
       `NOT EXISTS (SELECT 1 FROM dbo.results r WHERE r.patient_id = dbo.patients.id AND r.status <> N'archived')`,
     );
   }
+  // Care-team OR result-file assignment both count as "has physician".
+  const hasPhysicianSql = `(
+      EXISTS (SELECT 1 FROM dbo.patient_physicians pp WHERE pp.patient_id = dbo.patients.id)
+      OR EXISTS (
+        SELECT 1
+        FROM dbo.result_physicians rp
+        INNER JOIN dbo.results r ON r.id = rp.result_id
+        WHERE r.patient_id = dbo.patients.id AND r.status <> N'archived'
+      )
+    )`;
   if (filters.hasPhysician === true) {
-    where.push(`EXISTS (SELECT 1 FROM dbo.patient_physicians pp WHERE pp.patient_id = dbo.patients.id)`);
+    where.push(hasPhysicianSql);
   } else if (filters.hasPhysician === false) {
-    where.push(`NOT EXISTS (SELECT 1 FROM dbo.patient_physicians pp WHERE pp.patient_id = dbo.patients.id)`);
+    where.push(`NOT ${hasPhysicianSql}`);
   }
 
   const whereSql = where.join(" AND ");
@@ -150,7 +160,9 @@ export async function listPatients(filters: {
   const listReq = request();
   bind(listReq);
   const rows = await listReq.query(
-    `SELECT ${PATIENT_COLUMNS} FROM dbo.patients WHERE ${whereSql} ORDER BY created_at DESC OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY`,
+    `SELECT ${PATIENT_COLUMNS} FROM dbo.patients WHERE ${whereSql}
+     ORDER BY updated_at DESC, created_at DESC
+     OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY`,
   );
 
   return {
@@ -317,7 +329,7 @@ export async function insertPatient(
     dateOfBirth: string;
     mobileNumber: string | null;
     email: string | null;
-    accessCodeHash: string;
+    accessCodeHash: string | null;
     createdById: number | null;
     portalUserId?: number | null;
   },
@@ -381,6 +393,14 @@ export async function updatePatient(
     );
   const row = result.recordset[0] as Record<string, unknown> | undefined;
   return row ? mapPatient(row) : undefined;
+}
+
+/** Bump updated_at so department-linked existing patients rise in the Staff Patients list. */
+export async function touchUpdatedAt(id: number, tx?: Transaction): Promise<void> {
+  if (!tx) await getPool();
+  await request(tx)
+    .input("id", sql.Int, id)
+    .query(`UPDATE dbo.patients SET updated_at = SYSDATETIMEOFFSET() WHERE id = @id`);
 }
 
 export async function updateAccessCodeHash(id: number, accessCodeHash: string): Promise<Patient | undefined> {
@@ -447,17 +467,33 @@ export async function clearAccessCodeRequestedAt(id: number): Promise<Patient | 
   return setAccessCodeRequestedAt(id, null);
 }
 
-export async function updatePortalUserId(id: number, portalUserId: number, tx?: Transaction): Promise<Patient | undefined> {
+export async function updatePortalUserId(
+  id: number,
+  portalUserId: number,
+  tx?: Transaction,
+  options?: { email?: string | null },
+): Promise<Patient | undefined> {
   if (!tx) await getPool();
-  const result = await request(tx)
+  const req = request(tx)
     .input("id", sql.Int, id)
-    .input("portalUserId", sql.Int, portalUserId)
-    .query(
-      `UPDATE dbo.patients
-       SET portal_user_id = @portalUserId, updated_at = SYSDATETIMEOFFSET()
-       OUTPUT ${PATIENT_OUTPUT}
-       WHERE id = @id`,
-    );
+    .input("portalUserId", sql.Int, portalUserId);
+  const setEmail = options != null && Object.prototype.hasOwnProperty.call(options, "email");
+  if (setEmail) {
+    req.input("email", sql.NVarChar(255), options!.email ?? null);
+  }
+  const result = await req.query(
+    setEmail
+      ? `UPDATE dbo.patients
+         SET portal_user_id = @portalUserId,
+             email = @email,
+             updated_at = SYSDATETIMEOFFSET()
+         OUTPUT ${PATIENT_OUTPUT}
+         WHERE id = @id`
+      : `UPDATE dbo.patients
+         SET portal_user_id = @portalUserId, updated_at = SYSDATETIMEOFFSET()
+         OUTPUT ${PATIENT_OUTPUT}
+         WHERE id = @id`,
+  );
   const row = result.recordset[0] as Record<string, unknown> | undefined;
   return row ? mapPatient(row) : undefined;
 }
