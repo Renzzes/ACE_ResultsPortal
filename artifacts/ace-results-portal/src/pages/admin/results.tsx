@@ -1,50 +1,199 @@
-import { useState } from "react";
-import { getListResultsQueryKey, getResultDownloadUrl, useListResults } from "@workspace/api-client-react";
+import { useEffect, useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  customFetch,
+  getListResultsQueryKey,
+  getResultDownloadUrl,
+  useListResults,
+  type ListResultsParams,
+} from "@workspace/api-client-react";
 import { AdminLayout } from "@/components/layout/admin-layout";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
-import { ADMIN_PENDING_RESULTS } from "@/lib/admin-mock-data";
+import { useDebouncedValue } from "@/lib/staff-permissions";
 
 const STATUS = ["", "pending", "released", "archived"] as const;
+const PAGE_SIZE = 30;
+
+const EXPIRY_OPTIONS = [
+  { value: "", label: "Choose expiry…" },
+  { value: "7", label: "7 days after release" },
+  { value: "30", label: "30 days after release" },
+  { value: "60", label: "60 days after release" },
+  { value: "90", label: "90 days after release" },
+  { value: "180", label: "6 months after release" },
+  { value: "365", label: "1 year after release" },
+  { value: "730", label: "2 years after release" },
+  { value: "date", label: "On a specific date…" },
+  { value: "none", label: "No expiry (remove)" },
+] as const;
+
+type ExpiryItem = {
+  resultId: number;
+  durationDays: number | null;
+  expiresAt: string | null;
+  effectiveExpiresAt: string | null;
+  expired: boolean;
+};
+
+type ExpiryLookup = { ready: boolean; message?: string; items: ExpiryItem[] };
+
+function formatDate(iso: string) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return date.toLocaleDateString("en-PH", { year: "numeric", month: "short", day: "numeric" });
+}
+
+function expiryLabel(item: ExpiryItem | undefined, status: string) {
+  if (!item) return { text: "No expiry", tone: "text-[#66756C]" };
+  if (item.expired) return { text: `Expired ${item.effectiveExpiresAt ? formatDate(item.effectiveExpiresAt) : ""}`.trim(), tone: "text-[#8B3A46] font-semibold" };
+  if (item.effectiveExpiresAt) return { text: `Until ${formatDate(item.effectiveExpiresAt)}`, tone: "text-[#1F6B45]" };
+  if (item.durationDays != null) {
+    return {
+      text: status === "released" ? `${item.durationDays} days after release` : `${item.durationDays} days after release (not released yet)`,
+      tone: "text-[#66756C]",
+    };
+  }
+  return { text: "No expiry", tone: "text-[#66756C]" };
+}
+
+function errorText(err: unknown, fallback: string) {
+  return err instanceof Error && err.message ? err.message : fallback;
+}
 
 export default function AdminResultsPage() {
   const { toast } = useToast();
+  const queryClient = useQueryClient();
   const [status, setStatus] = useState("");
   const [search, setSearch] = useState("");
+  const debouncedSearch = useDebouncedValue(search.trim(), 300);
+  const [page, setPage] = useState(1);
   const [openingId, setOpeningId] = useState<number | null>(null);
-  const params = { page: 1, limit: 30, status: status || undefined };
-  const { data, isLoading } = useListResults(params as never, {
-    query: { queryKey: getListResultsQueryKey(params as never) },
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [expiryChoice, setExpiryChoice] = useState("");
+  const [expiryDate, setExpiryDate] = useState("");
+  const [applyTarget, setApplyTarget] = useState<"selected" | "all">("selected");
+  const [confirmOpen, setConfirmOpen] = useState(false);
+
+  useEffect(() => {
+    setPage(1);
+    setSelected(new Set());
+  }, [status, debouncedSearch]);
+
+  const params: ListResultsParams = {
+    page,
+    limit: PAGE_SIZE,
+    status: (status || undefined) as ListResultsParams["status"],
+    search: debouncedSearch || undefined,
+  };
+  const { data, isLoading, isError, refetch } = useListResults(params, {
+    query: { queryKey: getListResultsQueryKey(params) },
   });
-  const live = data?.data ?? [];
-  const rows =
-    live.length > 0
-      ? live.filter((row) => {
-          const q = search.trim().toLowerCase();
-          if (!q) return true;
-          return `${row.originalFileName} ${row.patientName ?? ""} ${row.patientHisId ?? ""}`.toLowerCase().includes(q);
-        })
-      : ADMIN_PENDING_RESULTS.map((row, index) => ({
-          id: index + 1,
-          originalFileName: row.name,
-          patientName: row.patient,
-          patientHisId: "—",
-          category: row.department.toLowerCase(),
-          status: "pending",
-          uploadedAt: new Date().toISOString(),
-          uploadedByName: "lab.station2",
-        }));
+  const rows = data?.data ?? [];
+  const total = data?.total ?? 0;
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const rowIds = useMemo(() => rows.map((row) => row.id), [rows]);
+
+  const expiryQuery = useQuery({
+    queryKey: ["/api/admin/results/portal-expiry", rowIds.join(",")],
+    queryFn: () =>
+      customFetch<ExpiryLookup>(`/api/admin/results/portal-expiry?resultIds=${encodeURIComponent(rowIds.join(","))}`),
+    enabled: rowIds.length > 0,
+    refetchOnWindowFocus: false,
+  });
+  const expiryById = useMemo(
+    () => new Map((expiryQuery.data?.items ?? []).map((item) => [item.resultId, item])),
+    [expiryQuery.data],
+  );
+  const expiryReady = expiryQuery.data?.ready !== false;
+
+  const allOnPageSelected = rows.length > 0 && rows.every((row) => selected.has(row.id));
+  const someOnPageSelected = rows.some((row) => selected.has(row.id));
+
+  const toggleRow = (id: number) =>
+    setSelected((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const togglePage = () =>
+    setSelected((current) => {
+      const next = new Set(current);
+      if (allOnPageSelected) rowIds.forEach((id) => next.delete(id));
+      else rowIds.forEach((id) => next.add(id));
+      return next;
+    });
+
+  const buildRule = (): { durationDays?: number; expiresAt?: string } | null => {
+    if (expiryChoice === "none") return {};
+    if (expiryChoice === "date") {
+      if (!expiryDate) return null;
+      const end = new Date(`${expiryDate}T23:59:59+08:00`);
+      return Number.isNaN(end.getTime()) ? null : { expiresAt: end.toISOString() };
+    }
+    const days = Number(expiryChoice);
+    return Number.isInteger(days) && days > 0 ? { durationDays: days } : null;
+  };
+
+  const applyExpiry = useMutation({
+    mutationFn: () => {
+      const rule = buildRule() ?? {};
+      const body =
+        applyTarget === "all"
+          ? { allResults: true, ...rule }
+          : { resultIds: [...selected], ...rule };
+      return customFetch<{ updated: number; cleared: boolean }>("/api/admin/results/portal-expiry", {
+        method: "PUT",
+        body: JSON.stringify(body),
+      });
+    },
+    onSuccess: (outcome) => {
+      toast({
+        title: outcome.cleared ? "Expiry removed" : "Expiry saved",
+        description:
+          applyTarget === "all"
+            ? "Applied to all results."
+            : `Applied to ${selected.size} selected result${selected.size === 1 ? "" : "s"}.`,
+      });
+      setSelected(new Set());
+      void queryClient.invalidateQueries({ queryKey: ["/api/admin/results/portal-expiry"] });
+    },
+    onError: (err) => toast({ title: errorText(err, "Could not save the expiry"), variant: "destructive" }),
+  });
+
+  const ruleReady = expiryChoice !== "" && buildRule() != null;
+  const targetReady = applyTarget === "all" || selected.size > 0;
+  const choiceLabel = EXPIRY_OPTIONS.find((option) => option.value === expiryChoice)?.label ?? "";
+  const confirmSummary =
+    expiryChoice === "date" && expiryDate
+      ? `Patient Portal access ends on ${formatDate(`${expiryDate}T12:00:00+08:00`)}`
+      : expiryChoice === "none"
+        ? "Patient Portal expiry is removed"
+        : `Patient Portal access ends ${choiceLabel.toLowerCase()}`;
 
   async function openUploadedFile(id: number) {
     setOpeningId(id);
     try {
-      const data = await getResultDownloadUrl(id);
-      if (!data?.url) {
+      const file = await getResultDownloadUrl(id);
+      if (!file?.url) {
         toast({ title: "File unavailable", description: "This result does not have a file to open.", variant: "destructive" });
         return;
       }
-      const separator = data.url.includes("?") ? "&" : "?";
-      const opened = window.open(`${data.url}${separator}inline=1`, "_blank", "noopener,noreferrer");
+      const separator = file.url.includes("?") ? "&" : "?";
+      const opened = window.open(`${file.url}${separator}inline=1`, "_blank", "noopener,noreferrer");
       if (!opened) {
         toast({ title: "Pop-up blocked", description: "Allow pop-ups to open the diagnostic file.", variant: "destructive" });
       }
@@ -63,6 +212,7 @@ export default function AdminResultsPage() {
             value={status}
             onChange={(event) => setStatus(event.target.value)}
             className="h-10 rounded-md border border-[#E3E8E4] bg-white px-3 text-sm"
+            aria-label="Filter by status"
           >
             {STATUS.map((item) => (
               <option key={item || "all"} value={item}>
@@ -70,20 +220,103 @@ export default function AdminResultsPage() {
               </option>
             ))}
           </select>
-          <Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Filter by patient or file" className="w-full max-w-xs border-[#E3E8E4]" />
+          <Input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search patient name or HIS ID"
+            className="w-full max-w-xs border-[#E3E8E4]"
+          />
         </div>
+
+        <div className="ad-card flex flex-wrap items-center gap-2 rounded-xl px-3 py-2.5">
+          <p className="text-sm font-semibold text-[#17251E]">Patient Portal expiry</p>
+          <select
+            value={expiryChoice}
+            onChange={(event) => setExpiryChoice(event.target.value)}
+            className="h-9 rounded-md border border-[#E3E8E4] bg-white px-2 text-sm"
+            aria-label="Expiry duration"
+            disabled={!expiryReady}
+          >
+            {EXPIRY_OPTIONS.map((option) => (
+              <option key={option.value || "choose"} value={option.value} disabled={option.value === ""}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+          {expiryChoice === "date" ? (
+            <Input
+              type="date"
+              value={expiryDate}
+              min={new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10)}
+              onChange={(event) => setExpiryDate(event.target.value)}
+              className="h-9 w-auto border-[#E3E8E4]"
+              aria-label="Expiry date"
+            />
+          ) : null}
+          <select
+            value={applyTarget}
+            onChange={(event) => setApplyTarget(event.target.value as "selected" | "all")}
+            className="h-9 rounded-md border border-[#E3E8E4] bg-white px-2 text-sm"
+            aria-label="Apply to"
+            disabled={!expiryReady}
+          >
+            <option value="selected">Selected results ({selected.size})</option>
+            <option value="all">ALL results</option>
+          </select>
+          <Button
+            type="button"
+            size="sm"
+            className="h-9 bg-[#1F6B45] text-white hover:bg-[#1F6B45]/90"
+            disabled={!expiryReady || !ruleReady || !targetReady || applyExpiry.isPending}
+            onClick={() => setConfirmOpen(true)}
+          >
+            {applyExpiry.isPending ? "Saving…" : "Apply"}
+          </Button>
+          {selected.size > 0 ? (
+            <Button type="button" size="sm" variant="ghost" className="h-9 text-xs" onClick={() => setSelected(new Set())}>
+              Clear selection
+            </Button>
+          ) : null}
+          <p className="basis-full text-[11px] text-[#66756C]">
+            {expiryReady
+              ? "When a result expires, the patient can no longer open it in the Patient Portal. Staff and doctors keep access."
+              : expiryQuery.data?.message ?? "Result expiry is not set up yet."}
+          </p>
+        </div>
+
         <section className="ad-card ace-scroll min-h-0 flex-1 overflow-auto rounded-xl">
-          {isLoading && live.length === 0 ? (
+          {isLoading ? (
             <div className="space-y-2 p-4">
               {Array.from({ length: 6 }).map((_, index) => (
                 <div key={index} className="h-10 animate-pulse rounded-lg bg-[#EAF5EE]" />
               ))}
             </div>
+          ) : isError ? (
+            <div className="flex flex-col items-center gap-2 p-10 text-center text-sm text-[#66756C]">
+              <p>Could not load results.</p>
+              <Button type="button" size="sm" variant="outline" onClick={() => void refetch()}>
+                Retry
+              </Button>
+            </div>
+          ) : rows.length === 0 ? (
+            <p className="p-10 text-center text-sm text-[#66756C]">No results match these filters.</p>
           ) : (
-            <table className="w-full min-w-[720px] text-sm">
-              <thead className="sticky top-0 bg-[#EAF5EE]">
+            <table className="w-full min-w-[860px] text-sm">
+              <thead className="sticky top-0 z-10 bg-[#EAF5EE]">
                 <tr>
-                  {["Result", "Patient", "Department", "Status", "Uploaded by", ""].map((header) => (
+                  <th className="w-10 px-4 py-3 text-left">
+                    <input
+                      type="checkbox"
+                      aria-label="Select all results on this page"
+                      className="h-4 w-4 accent-[#1F6B45]"
+                      checked={allOnPageSelected}
+                      ref={(el) => {
+                        if (el) el.indeterminate = !allOnPageSelected && someOnPageSelected;
+                      }}
+                      onChange={togglePage}
+                    />
+                  </th>
+                  {["Result", "Patient", "Department", "Status", "Portal expiry", "Uploaded by", ""].map((header) => (
                     <th key={header} className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wide text-[#66756C]">
                       {header}
                     </th>
@@ -91,19 +324,30 @@ export default function AdminResultsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E3E8E4]">
-                {rows.map((row) => (
-                  <tr key={row.id}>
-                    <td className="px-4 py-3 font-medium text-[#17251E]">{row.originalFileName}</td>
-                    <td className="px-4 py-3 text-[#66756C]">{row.patientName || "—"}</td>
-                    <td className="px-4 py-3 capitalize text-[#66756C]">{String(row.category).replaceAll("_", " ")}</td>
-                    <td className="px-4 py-3">
-                      <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${row.status === "pending" ? "bg-[#F8ECEF] text-[#8B3A46]" : row.status === "released" ? "bg-[#EAF5EE] text-[#1F6B45]" : "bg-[#F7F8F5] text-[#66756C]"}`}>
-                        {row.status}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-[#66756C]">{row.uploadedByName || "Staff"}</td>
-                    <td className="px-4 py-3 text-right">
-                      {live.length > 0 ? (
+                {rows.map((row) => {
+                  const expiry = expiryLabel(expiryById.get(row.id), String(row.status));
+                  return (
+                    <tr key={row.id} className={selected.has(row.id) ? "bg-[#F4FAF6]" : undefined}>
+                      <td className="px-4 py-3">
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${row.originalFileName}`}
+                          className="h-4 w-4 accent-[#1F6B45]"
+                          checked={selected.has(row.id)}
+                          onChange={() => toggleRow(row.id)}
+                        />
+                      </td>
+                      <td className="px-4 py-3 font-medium text-[#17251E]">{row.originalFileName}</td>
+                      <td className="px-4 py-3 text-[#66756C]">{row.patientName || "—"}</td>
+                      <td className="px-4 py-3 capitalize text-[#66756C]">{String(row.category).replaceAll("_", " ")}</td>
+                      <td className="px-4 py-3">
+                        <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${row.status === "pending" ? "bg-[#F8ECEF] text-[#8B3A46]" : row.status === "released" ? "bg-[#EAF5EE] text-[#1F6B45]" : "bg-[#F7F8F5] text-[#66756C]"}`}>
+                          {row.status}
+                        </span>
+                      </td>
+                      <td className={`px-4 py-3 text-xs ${expiry.tone}`}>{expiryQuery.isLoading ? "…" : expiry.text}</td>
+                      <td className="px-4 py-3 text-[#66756C]">{row.uploadedByName || "Staff"}</td>
+                      <td className="px-4 py-3 text-right">
                         <button
                           type="button"
                           className="text-[12px] font-semibold text-[#1F6B45] disabled:opacity-60"
@@ -112,15 +356,52 @@ export default function AdminResultsPage() {
                         >
                           {openingId === row.id ? "Opening…" : "Open"}
                         </button>
-                      ) : null}
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           )}
         </section>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#66756C]">
+          <p>
+            {total} result{total === 1 ? "" : "s"}
+            {selected.size > 0 ? ` · ${selected.size} selected` : ""}
+          </p>
+          <div className="flex items-center gap-2">
+            <Button type="button" size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
+              Previous
+            </Button>
+            <span>
+              Page {page} of {pageCount}
+            </span>
+            <Button type="button" size="sm" variant="outline" disabled={page >= pageCount} onClick={() => setPage((p) => p + 1)}>
+              Next
+            </Button>
+          </div>
+        </div>
       </div>
+
+      <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Apply Patient Portal expiry?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirmSummary} for{" "}
+              {applyTarget === "all"
+                ? "ALL results in the system"
+                : `${selected.size} selected result${selected.size === 1 ? "" : "s"}`}
+              . Staff and doctors keep access.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => applyExpiry.mutate()}>Apply</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </AdminLayout>
   );
 }

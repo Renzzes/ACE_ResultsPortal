@@ -29,7 +29,7 @@ import {
   useSelectedResult,
   type ResultReviewState,
 } from "@/components/doctor/document-preview";
-import { PhysicianPatientPrescriptions } from "@/components/doctor/patient-prescriptions";
+import { PhysicianPatientNotes } from "@/components/doctor/patient-notes";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -196,8 +196,6 @@ export default function PhysicianPatientDetail() {
   const displayName = patient ? patientDisplayName(patient) : undefined;
   const tel = patient?.mobileNumber?.replace(/\s+/g, "") ?? "";
   const myAssignment = (physiciansQuery.data ?? []).find((row) => row.id === auth.user?.id);
-  // Prescribing is limited to the patient's care team (server enforces this too).
-  const onCareTeam = myAssignment != null;
   const assignedAt = myAssignment?.assignedAt
     ? new Date(myAssignment.assignedAt).toLocaleDateString("en-PH", {
         year: "numeric",
@@ -468,18 +466,7 @@ export default function PhysicianPatientDetail() {
 
             {tab === "notes" ? (
               <section className="doc-scroll min-h-0 flex-1 overflow-auto">
-                <div className="doc-card mb-3 rounded-2xl px-4 py-3">
-                  <p className="text-sm font-semibold text-[hsl(var(--doc-text))]">Notes</p>
-                  <p className="mt-1 text-xs doc-muted">
-                    Freeform patient notes are not available. Prescriptions you create for this
-                    patient are shown below.
-                  </p>
-                </div>
-                <PhysicianPatientPrescriptions
-                  patientId={patient.id}
-                  patientName={`${patient.lastName}, ${patient.firstName}`}
-                  access={physiciansQuery.isSuccess ? (onCareTeam ? "allowed" : "not_care_team") : "checking"}
-                />
+                <PhysicianPatientNotes patientId={patient.id} />
               </section>
             ) : null}
 

@@ -27,6 +27,10 @@ export * as resultReviewsRepo from "./repos/result-reviews";
 export { ResultReviewSchemaError } from "./repos/result-reviews";
 export type { ResultReview } from "./repos/result-reviews";
 export * as prescriptionsRepo from "./repos/prescriptions";
+export * as physicianNotesRepo from "./repos/physician-notes";
+export * as resultPortalExpiryRepo from "./repos/result-portal-expiry";
+export type { ResultPortalExpiry } from "./repos/result-portal-expiry";
+export type { PhysicianNoteRow } from "./repos/physician-notes";
 export type {
   CreatePrescriptionInput,
   CreatePrescriptionItemInput,

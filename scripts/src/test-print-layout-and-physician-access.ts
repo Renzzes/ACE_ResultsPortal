@@ -183,9 +183,10 @@ test("doctor prescriptions: no request off the care team, clear 403/empty states
   // New Prescription is hidden when the server would refuse it.
   assert.match(panel, /\{canCreate \? \(/);
 
+  // The Notes tab now shows private doctor notes; the prescription panel is no longer mounted there.
   const page = read("artifacts/ace-results-portal/src/pages/physician/patient-detail.tsx");
   assert.match(page, /\.find\(\(row\) => row\.id === auth\.user\?\.id\)/);
-  assert.match(page, /access=\{physiciansQuery\.isSuccess \? \(onCareTeam \? "allowed" : "not_care_team"\) : "checking"\}/);
+  assert.doesNotMatch(page, /PhysicianPatientPrescriptions/);
 
   // Server rule unchanged: prescribing requires the care team.
   const access = read("artifacts/api-server/src/lib/prescription-access.ts");

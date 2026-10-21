@@ -13,6 +13,7 @@ import {
   CATEGORY_LABELS,
 } from "@/components/doctor/shared";
 import { Button } from "@/components/ui/button";
+import { useToast } from "@/hooks/use-toast";
 import {
   Dialog,
   DialogContent,
@@ -88,6 +89,17 @@ export function toPreviewableResult(result: {
 
 export type ResultReviewState = NonNullable<PreviewableResult["myReview"]>;
 
+function patientShareFailureText(reason?: string | null): string {
+  switch (reason) {
+    case "patient_portal_user_missing":
+      return "This patient has no Patient Portal account yet. The comment stays on Staff Desk.";
+    case "messaging_schema_missing":
+      return "Patient messaging is not set up on the server yet.";
+    default:
+      return "The patient message could not be created. Try saving again later.";
+  }
+}
+
 function formatReviewedAt(value: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
@@ -126,15 +138,20 @@ export function ResultCommentDialog({
   fileLabel?: string;
 }) {
   const queryClient = useQueryClient();
+  const { toast } = useToast();
   const [comment, setComment] = useState("");
+  const [shareWithPatient, setShareWithPatient] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setComment(myReview?.comment ?? "");
+    setShareWithPatient(true);
     setError(null);
   }, [open, resultId, myReview?.comment]);
+
+  const sharing = shareWithPatient && comment.trim().length > 0;
 
   const submit = async () => {
     setSaving(true);
@@ -144,15 +161,28 @@ export function ResultCommentDialog({
         reviewed: boolean;
         reviewedAt: string | null;
         comment: string | null;
+        patientShareStatus?: "not_requested" | "sent" | "already_sent" | "failed";
+        patientShareReason?: string | null;
       }>(`/api/results/${resultId}/review`, {
         method: "PUT",
-        body: JSON.stringify({ comment }),
+        body: JSON.stringify({ comment, shareWithPatient: sharing }),
       });
       const review: ResultReviewState = {
         reviewed: true,
         reviewedAt: body.reviewedAt,
         comment: body.comment,
       };
+      if (body.patientShareStatus === "sent") {
+        toast({ title: "Comment saved and sent to the patient's Messages" });
+      } else if (body.patientShareStatus === "failed") {
+        toast({
+          title: "Comment saved, but not sent to the patient",
+          description: patientShareFailureText(body.patientShareReason),
+          variant: "destructive",
+        });
+      } else {
+        toast({ title: "Comment saved" });
+      }
       onSaved?.(review);
       void queryClient.invalidateQueries({ queryKey: ["/api/physician"] });
       void queryClient.invalidateQueries({ queryKey: ["/api/results"] });
@@ -174,6 +204,7 @@ export function ResultCommentDialog({
             {fileLabel
               ? `Your comment is saved to this result and appears on Staff Desk for ${fileLabel}.`
               : "Your comment is saved to this result and appears on the Staff Desk activity feed."}
+            {" "}When shared, the patient also receives it in Messages and Notifications.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-2">
@@ -189,8 +220,22 @@ export function ResultCommentDialog({
             onChange={(event) => setComment(event.target.value)}
             rows={4}
             className="w-full rounded-xl border border-[hsl(var(--doc-border))] bg-white px-3 py-2 text-sm text-[hsl(var(--doc-text))] outline-none focus:border-[hsl(var(--doc-green))]"
-            placeholder="Add your clinical comment for Staff Desk…"
+            placeholder="Add your clinical comment…"
           />
+          <label className="flex items-start gap-2 text-xs text-[hsl(var(--doc-text))]">
+            <input
+              type="checkbox"
+              className="mt-0.5 h-4 w-4 accent-[hsl(var(--doc-green))]"
+              checked={shareWithPatient}
+              onChange={(event) => setShareWithPatient(event.target.checked)}
+            />
+            <span>
+              Share with patient
+              <span className="block text-[11px] doc-muted">
+                Sends this comment to the patient's portal Messages and Notifications. Uncheck to keep it internal.
+              </span>
+            </span>
+          </label>
           {myReview?.reviewed ? (
             <p className="text-[11px] doc-muted">
               Previously reviewed

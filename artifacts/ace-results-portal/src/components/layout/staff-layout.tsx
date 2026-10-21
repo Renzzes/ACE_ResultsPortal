@@ -9,7 +9,7 @@ import { staffInitials } from "@/lib/staff-identity";
 import { useStaffPhoto } from "@/lib/staff-photo";
 import { staffMonthRange, type StaffMonth, type StaffMonthFilter } from "@/lib/staff-month";
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent } from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -332,6 +332,8 @@ export function StaffLayout({
 
       <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
         <SheetContent side="left" className="staff-shell h-full w-[min(20rem,90vw)] border-0 p-0 [&>button]:hidden">
+          <SheetTitle className="sr-only">Navigation menu</SheetTitle>
+          <SheetDescription className="sr-only">Staff desk pages and account options.</SheetDescription>
           <button
             type="button"
             onClick={() => setMobileOpen(false)}

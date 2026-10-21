@@ -19,7 +19,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Sheet, SheetContent } from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { useToast } from "@/hooks/use-toast";
 import { portalFullName, portalPhotoKey } from "@/lib/patient-identity";
 import {
@@ -428,6 +428,8 @@ export function PatientLayout({
 
       <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
         <SheetContent side="left" className="w-[min(20rem,90vw)] border-0 bg-[#063D2B] p-0 text-white">
+          <SheetTitle className="sr-only">Navigation menu</SheetTitle>
+          <SheetDescription className="sr-only">Patient portal pages and account options.</SheetDescription>
           <SidebarBrand
             location={location}
             onNavigate={() => setMobileOpen(false)}

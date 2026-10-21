@@ -1835,6 +1835,79 @@ export const CreatePatientPrescriptionPhysicianBody = zod.object({
 
 
 /**
+ * Requires staff access JWT with role physician and access to the patient (care team or an
+assigned non-archived result). Notes are private: only the authoring physician's notes are returned.
+
+ * @summary List the caller's own notes for a patient
+ */
+export const ListPhysicianPatientNotesParams = zod.object({
+  "patientId": zod.coerce.number()
+})
+
+export const ListPhysicianPatientNotesResponseItem = zod.object({
+  "id": zod.number(),
+  "patientId": zod.number(),
+  "bodyHtml": zod.string().describe('Sanitized rich-text HTML'),
+  "bodyText": zod.string().describe('Plain-text copy of the note'),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+export const ListPhysicianPatientNotesResponse = zod.array(ListPhysicianPatientNotesResponseItem)
+
+
+/**
+ * `bodyHtml` is sanitized on the server against a strict tag/attribute/style allowlist before it is stored.
+Empty or oversized notes are rejected with 400.
+
+ * @summary Create a private note for a patient
+ */
+export const CreatePhysicianPatientNoteParams = zod.object({
+  "patientId": zod.coerce.number()
+})
+
+export const createPhysicianPatientNoteBodyBodyHtmlMax = 900000;
+
+
+
+export const CreatePhysicianPatientNoteBody = zod.object({
+  "bodyHtml": zod.string().max(createPhysicianPatientNoteBodyBodyHtmlMax)
+})
+
+
+/**
+ * @summary Update one of the caller's notes
+ */
+export const UpdatePhysicianNoteParams = zod.object({
+  "noteId": zod.coerce.number()
+})
+
+export const updatePhysicianNoteBodyBodyHtmlMax = 900000;
+
+
+
+export const UpdatePhysicianNoteBody = zod.object({
+  "bodyHtml": zod.string().max(updatePhysicianNoteBodyBodyHtmlMax)
+})
+
+export const UpdatePhysicianNoteResponse = zod.object({
+  "id": zod.number(),
+  "patientId": zod.number(),
+  "bodyHtml": zod.string().describe('Sanitized rich-text HTML'),
+  "bodyText": zod.string().describe('Plain-text copy of the note'),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date()
+})
+
+
+/**
+ * @summary Delete one of the caller's notes (soft delete)
+ */
+export const DeletePhysicianNoteParams = zod.object({
+  "noteId": zod.coerce.number()
+})
+
+
+/**
  * Requires staff access JWT. Roles `physician` or `super_admin`.
 Physicians require assignment and `released`. Returns `/api/physician/file/{token}`.
 
@@ -1975,6 +2048,53 @@ export const GetTopActiveUsersResponseItem = zod.object({
   "uploadCount": zod.number()
 })
 export const GetTopActiveUsersResponse = zod.array(GetTopActiveUsersResponseItem)
+
+
+/**
+ * Requires super_admin. `resultIds` is a comma-separated list (max 200). Results without an
+expiry are omitted. `ready` is false until migration 022 is applied.
+
+ * @summary Patient Portal expiry for the listed results
+ */
+export const GetAdminResultsPortalExpiryQueryParams = zod.object({
+  "resultIds": zod.coerce.string().optional()
+})
+
+export const GetAdminResultsPortalExpiryResponse = zod.object({
+  "ready": zod.boolean(),
+  "message": zod.string().optional(),
+  "items": zod.array(zod.object({
+  "resultId": zod.number(),
+  "durationDays": zod.number().nullable(),
+  "expiresAt": zod.string().nullable(),
+  "effectiveExpiresAt": zod.string().nullable(),
+  "expired": zod.boolean()
+}))
+})
+
+
+/**
+ * Requires super_admin. Send `resultIds` or `allResults: true`, plus either `durationDays`
+(counted from the release date) or `expiresAt`. Omit both to remove the expiry.
+Expired results cannot be listed, unlocked or downloaded in the Patient Portal; staff access is unchanged.
+
+ * @summary Set or remove Patient Portal expiry for selected or all results
+ */
+export const setAdminResultsPortalExpiryBodyDurationDaysMax = 3650;
+
+
+
+export const SetAdminResultsPortalExpiryBody = zod.object({
+  "resultIds": zod.array(zod.number()).optional(),
+  "allResults": zod.boolean().optional(),
+  "durationDays": zod.number().min(1).max(setAdminResultsPortalExpiryBodyDurationDaysMax).nullish(),
+  "expiresAt": zod.string().nullish()
+})
+
+export const SetAdminResultsPortalExpiryResponse = zod.object({
+  "updated": zod.number(),
+  "cleared": zod.boolean()
+})
 
 
 /**

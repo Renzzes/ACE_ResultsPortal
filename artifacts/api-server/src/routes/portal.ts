@@ -34,6 +34,11 @@ import { issueAuthSession } from "../lib/issue-auth-session";
 import { getFilePath, storedFileExists } from "../lib/storage";
 import { denyAccess, logAudit, logAuditBestEffort } from "../lib/audit";
 import { canPortalAccessResult } from "../lib/result-access";
+import {
+  RESULT_PORTAL_EXPIRED_ERROR,
+  filterPortalUnexpired,
+  isResultPortalExpired,
+} from "../lib/result-portal-expiry";
 import { formatPrescription } from "../lib/format-prescription";
 import { resolvePortalPatientForLogin } from "../lib/portal-registration";
 import { resolveActivePortalAccount } from "../lib/portal-activation";
@@ -420,6 +425,10 @@ router.post("/portal/verify", requirePortalAuth, portalLimiter, async (req, res)
   const result = await resultsRepo.findResultById(resultId);
   if (!result || !canPortalAccessResult(result, req.portalUser!.patientId)) {
     res.status(404).json({ error: "Result not found or not yet released" });
+    return;
+  }
+  if (await isResultPortalExpired(result)) {
+    res.status(403).json({ error: RESULT_PORTAL_EXPIRED_ERROR, code: "RESULT_PORTAL_EXPIRED" });
     return;
   }
   if (!result.accessCodeHash) {
@@ -831,7 +840,9 @@ router.get("/portal/care-history", requirePortalAuth, async (req, res): Promise<
       patient.patientHisId,
       hospitalTodayIso(),
     ),
-    resultsRepo.listResultsForPatient(jwtPatientId, { status: "released" }),
+    resultsRepo
+      .listResultsForPatient(jwtPatientId, { status: "released" })
+      .then((rows) => filterPortalUnexpired(rows)),
     (async () => {
       if (!(await prescriptionsRepo.schemaReady())) {
         return { kind: "unconfigured" as const, rows: [] };
@@ -956,9 +967,11 @@ router.get("/portal/results", requirePortalAuth, async (req, res): Promise<void>
     return;
   }
 
-  const results = await resultsRepo.listResultsForPatient(req.portalUser!.patientId, {
-    status: "released",
-  });
+  const results = await filterPortalUnexpired(
+    await resultsRepo.listResultsForPatient(req.portalUser!.patientId, {
+      status: "released",
+    }),
+  );
   res.json(
     results.map((r) => ({
       id: r.id,
@@ -1061,6 +1074,10 @@ router.get("/portal/results/:id/download", requirePortalAuth, async (req, res): 
     res.status(404).json({ error: "Result not found or not yet released", code: "RESULT_UNAVAILABLE" });
     return;
   }
+  if (await isResultPortalExpired(result)) {
+    res.status(403).json({ error: RESULT_PORTAL_EXPIRED_ERROR, code: "RESULT_PORTAL_EXPIRED" });
+    return;
+  }
 
   const accessOk = await verifyPortalResultAccessCode(req, result, req.portalUser!.patientId);
   if (!accessOk) {
@@ -1113,6 +1130,10 @@ router.get("/portal/file/:token", async (req, res): Promise<void> => {
       userId: subjectId ?? null,
       resultId: result.id,
     });
+    return;
+  }
+  if (await isResultPortalExpired(result)) {
+    res.status(403).json({ error: RESULT_PORTAL_EXPIRED_ERROR, code: "RESULT_PORTAL_EXPIRED" });
     return;
   }
 
@@ -1228,6 +1249,10 @@ router.post("/portal/request-access-code", requirePortalAuth, portalLimiter, asy
     requestedResult = await resultsRepo.findResultById(resultId);
     if (!requestedResult || !canPortalAccessResult(requestedResult, req.portalUser!.patientId)) {
       res.status(404).json({ error: "Result not found or not yet released" });
+      return;
+    }
+    if (await isResultPortalExpired(requestedResult)) {
+      res.status(403).json({ error: RESULT_PORTAL_EXPIRED_ERROR, code: "RESULT_PORTAL_EXPIRED" });
       return;
     }
   }

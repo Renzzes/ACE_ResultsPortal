@@ -17,7 +17,7 @@ import { staffEmployeeName, staffInitials } from "@/lib/staff-identity";
 import { useStaffPhoto } from "@/lib/staff-photo";
 import { fetchNotificationUnreadCount } from "@/lib/comms-api";
 import { AdminNotificationsBell } from "@/components/comms/notifications-bell";
-import { Sheet, SheetContent } from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { Input } from "@/components/ui/input";
 import {
   DropdownMenu,
@@ -445,6 +445,8 @@ export function AdminLayout({
       </div>
       <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
         <SheetContent side="left" className="w-[280px] border-0 bg-[#0F3D2E] p-0 text-white">
+          <SheetTitle className="sr-only">Navigation menu</SheetTitle>
+          <SheetDescription className="sr-only">Admin portal pages and account options.</SheetDescription>
           <Sidebar location={location} onNavigate={() => setMobileOpen(false)} onSignOut={signOut} notificationCount={notificationCount} />
         </SheetContent>
       </Sheet>

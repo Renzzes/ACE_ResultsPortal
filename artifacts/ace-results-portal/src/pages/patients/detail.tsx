@@ -582,6 +582,8 @@ export default function PatientDetailPage() {
       dateReleased: r.dateReleased,
       scheduledReleaseDate: r.scheduledReleaseDate,
       remarks: r.remarks,
+      assignedPhysician: r.assignedPhysicians?.[0] ?? null,
+      assignedPhysicians: r.assignedPhysicians ?? [],
       reviews: r.reviews,
     });
   };
@@ -1144,6 +1146,14 @@ export default function PatientDetailPage() {
           if (!open) setPreview(null);
         }}
         result={preview}
+        canAssign={canUpload}
+        onAssignmentUpdated={(next) => {
+          setPreview((current) =>
+            current ? { ...current, assignedPhysician: next[0] ?? null, assignedPhysicians: next } : current,
+          );
+          void refetchResults();
+          void refetchPatient();
+        }}
       />
 
       <Dialog open={editOpen} onOpenChange={setEditOpen}>

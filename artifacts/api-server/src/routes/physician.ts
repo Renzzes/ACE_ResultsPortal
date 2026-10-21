@@ -3,6 +3,7 @@ import fs from "fs";
 import {
   patientsRepo,
   patientPhysiciansRepo,
+  physicianNotesRepo,
   prescriptionsRepo,
   resultPhysiciansRepo,
   resultsRepo,
@@ -28,8 +29,53 @@ import {
 } from "../lib/prescription-access";
 import { formatPrescription } from "../lib/format-prescription";
 import { notifyPatientPrescriptionCreated } from "../lib/notify-prescription-created";
+import { parseNoteBody } from "../lib/note-html";
+import { resolvePhysicianPatientAccess } from "../lib/physician-patient-access";
+import type { PhysicianNoteRow } from "@workspace/db";
+import type { Request, Response } from "express";
 
 const router = Router();
+
+const NOTES_SCHEMA_MSG =
+  "Doctor notes are not set up yet. Run docs/migration/sql/021_physician_patient_notes.sql against ACE_ResultsPortal.";
+
+function formatNote(note: PhysicianNoteRow) {
+  return {
+    id: note.id,
+    patientId: note.patientId,
+    bodyHtml: note.bodyHtml,
+    bodyText: note.bodyText ?? "",
+    createdAt: note.createdAt.toISOString(),
+    updatedAt: note.updatedAt.toISOString(),
+  };
+}
+
+function parsePositiveId(raw: unknown): number | null {
+  const id = parseInt(String(raw), 10);
+  return Number.isFinite(id) && id > 0 ? id : null;
+}
+
+/** Same patient access as the doctor's patient page; notes are additionally scoped to the author. */
+async function ensureNotesAccess(req: Request, res: Response, patientId: number): Promise<boolean> {
+  const patient = await patientsRepo.findPatientById(patientId);
+  if (!patient) {
+    res.status(404).json({ error: "Patient not found" });
+    return false;
+  }
+  if ((await resolvePhysicianPatientAccess(patientId, req.user!.userId)) === "none") {
+    await denyAccess(req, res, {
+      error: "Not authorized to write notes for this patient",
+      details: "Unauthorized attempt to access doctor notes",
+      patientHisId: patient.patientHisId,
+    });
+    return false;
+  }
+  if (!(await physicianNotesRepo.schemaReady())) {
+    res.status(503).json({ error: NOTES_SCHEMA_MSG });
+    return false;
+  }
+  return true;
+}
 
 const physicianRoles = ["physician", "super_admin"] as const;
 const PRESCRIPTION_SCHEMA_MSG =
@@ -381,6 +427,132 @@ router.post(
     }).catch(() => undefined);
 
     res.status(201).json(formatPrescription(created));
+  },
+);
+
+router.get(
+  "/physician/patients/:patientId/notes",
+  requireAuth,
+  requireRole("physician"),
+  async (req, res): Promise<void> => {
+    const patientId = parsePositiveId(req.params.patientId);
+    if (!patientId) {
+      res.status(400).json({ error: "Invalid patientId" });
+      return;
+    }
+    if (!(await ensureNotesAccess(req, res, patientId))) return;
+    const notes = await physicianNotesRepo.listNotesForPhysician(patientId, req.user!.userId);
+    res.json(notes.map(formatNote));
+  },
+);
+
+router.post(
+  "/physician/patients/:patientId/notes",
+  requireAuth,
+  requireRole("physician"),
+  async (req, res): Promise<void> => {
+    const patientId = parsePositiveId(req.params.patientId);
+    if (!patientId) {
+      res.status(400).json({ error: "Invalid patientId" });
+      return;
+    }
+    const body = parseNoteBody((req.body as { bodyHtml?: unknown } | undefined)?.bodyHtml);
+    if (!body.ok) {
+      res.status(body.status).json({ error: body.error });
+      return;
+    }
+    if (!(await ensureNotesAccess(req, res, patientId))) return;
+    const created = await physicianNotesRepo.createNote({
+      patientId,
+      physicianId: req.user!.userId,
+      bodyHtml: body.html,
+      bodyText: body.text,
+    });
+    await logAudit({
+      action: "edit",
+      req,
+      userId: req.user!.userId,
+      userName: req.user!.username,
+      details: `physician_note_created id=${created.id} patientId=${patientId}`,
+    });
+    res.status(201).json(formatNote(created));
+  },
+);
+
+router.put(
+  "/physician/notes/:noteId",
+  requireAuth,
+  requireRole("physician"),
+  async (req, res): Promise<void> => {
+    const noteId = parsePositiveId(req.params.noteId);
+    if (!noteId) {
+      res.status(400).json({ error: "Invalid noteId" });
+      return;
+    }
+    const body = parseNoteBody((req.body as { bodyHtml?: unknown } | undefined)?.bodyHtml);
+    if (!body.ok) {
+      res.status(body.status).json({ error: body.error });
+      return;
+    }
+    if (!(await physicianNotesRepo.schemaReady())) {
+      res.status(503).json({ error: NOTES_SCHEMA_MSG });
+      return;
+    }
+    const existing = await physicianNotesRepo.findNoteForPhysician(noteId, req.user!.userId);
+    if (!existing) {
+      res.status(404).json({ error: "Note not found" });
+      return;
+    }
+    if (!(await ensureNotesAccess(req, res, existing.patientId))) return;
+    const updated = await physicianNotesRepo.updateNote({
+      id: noteId,
+      physicianId: req.user!.userId,
+      bodyHtml: body.html,
+      bodyText: body.text,
+    });
+    if (!updated) {
+      res.status(404).json({ error: "Note not found" });
+      return;
+    }
+    await logAudit({
+      action: "edit",
+      req,
+      userId: req.user!.userId,
+      userName: req.user!.username,
+      details: `physician_note_updated id=${noteId} patientId=${existing.patientId}`,
+    });
+    res.json(formatNote(updated));
+  },
+);
+
+router.delete(
+  "/physician/notes/:noteId",
+  requireAuth,
+  requireRole("physician"),
+  async (req, res): Promise<void> => {
+    const noteId = parsePositiveId(req.params.noteId);
+    if (!noteId) {
+      res.status(400).json({ error: "Invalid noteId" });
+      return;
+    }
+    if (!(await physicianNotesRepo.schemaReady())) {
+      res.status(503).json({ error: NOTES_SCHEMA_MSG });
+      return;
+    }
+    const existing = await physicianNotesRepo.findNoteForPhysician(noteId, req.user!.userId);
+    if (!existing) {
+      res.status(404).json({ error: "Note not found" });
+      return;
+    }
+    await physicianNotesRepo.softDeleteNote(noteId, req.user!.userId);
+    await logAudit({
+      action: "delete",
+      req,
+      userId: req.user!.userId,
+      userName: req.user!.username,
+      details: `physician_note_deleted id=${noteId} patientId=${existing.patientId}`,
+    });
+    res.status(204).end();
   },
 );
 

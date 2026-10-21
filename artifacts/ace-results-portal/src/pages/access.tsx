@@ -375,7 +375,7 @@ export default function AccessPage({
                 render={({ field }) => (
                   <FormItem>
                     <FormLabel className="text-[15px] font-semibold text-gray-900">Department</FormLabel>
-                    <Select value={field.value || undefined} onValueChange={field.onChange}>
+                    <Select value={field.value || ""} onValueChange={field.onChange}>
                       <FormControl>
                         <SelectTrigger className={`${fieldClass} px-3`}>
                           <SelectValue placeholder="Select department" />

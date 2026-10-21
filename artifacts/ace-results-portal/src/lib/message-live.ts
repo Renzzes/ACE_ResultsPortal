@@ -194,7 +194,19 @@ export function useMessageLive(options: {
     return () => {
       stopped = true;
       if (timer != null) window.clearTimeout(timer);
-      socket?.close();
+      const ws = socket;
+      socket = null;
+      if (!ws) return;
+      ws.onmessage = null;
+      ws.onclose = null;
+      ws.onerror = null;
+      // Closing a CONNECTING socket logs "closed before the connection is established".
+      if (ws.readyState === WebSocket.CONNECTING) {
+        ws.onopen = () => ws.close();
+      } else {
+        ws.onopen = null;
+        ws.close();
+      }
     };
     // Token identity is read on each attempt. Reconnect when the session token changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps

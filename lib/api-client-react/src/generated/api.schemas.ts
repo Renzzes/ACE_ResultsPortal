@@ -999,6 +999,22 @@ export interface CreatePrescriptionItemInput {
   instructions?: string;
 }
 
+export interface PhysicianNote {
+  id: number;
+  patientId: number;
+  /** Sanitized rich-text HTML */
+  bodyHtml: string;
+  /** Plain-text copy of the note */
+  bodyText: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PhysicianNoteBody {
+  /** @maxLength 900000 */
+  bodyHtml: string;
+}
+
 export interface CreatePrescriptionRequest {
   diagnosisOrIndication?: string;
   generalInstructions?: string;
@@ -1329,6 +1345,45 @@ limit?: number;
 
 export type GetRecentActivityParams = {
 limit?: number;
+};
+
+export type GetAdminResultsPortalExpiryParams = {
+resultIds?: string;
+};
+
+export type GetAdminResultsPortalExpiry200ItemsItem = {
+  resultId: number;
+  /** @nullable */
+  durationDays: number | null;
+  /** @nullable */
+  expiresAt: string | null;
+  /** @nullable */
+  effectiveExpiresAt: string | null;
+  expired: boolean;
+};
+
+export type GetAdminResultsPortalExpiry200 = {
+  ready: boolean;
+  message?: string;
+  items: GetAdminResultsPortalExpiry200ItemsItem[];
+};
+
+export type SetAdminResultsPortalExpiryBody = {
+  resultIds?: number[];
+  allResults?: boolean;
+  /**
+     * @minimum 1
+     * @maximum 3650
+     * @nullable
+     */
+  durationDays?: number | null;
+  /** @nullable */
+  expiresAt?: string | null;
+};
+
+export type SetAdminResultsPortalExpiry200 = {
+  updated: number;
+  cleared: boolean;
 };
 
 export type ListArchivedResultsParams = {

@@ -57,6 +57,8 @@ import type {
   DownloadUrlResponse,
   ErrorResponse,
   ForbiddenResponse,
+  GetAdminResultsPortalExpiry200,
+  GetAdminResultsPortalExpiryParams,
   GetMessageUnreadCount200,
   GetNotificationUnreadCount200,
   GetPatientAccessCodeRequest200,
@@ -88,6 +90,8 @@ import type {
   PatientInput,
   PatientListResponse,
   PatientUpdate,
+  PhysicianNote,
+  PhysicianNoteBody,
   PhysicianPatientView,
   PhysicianSearchPatientParams,
   PhysicianSummary,
@@ -116,6 +120,8 @@ import type {
   SendPortalMessageBody,
   SendThreadMessageBody,
   SessionRefreshResponse,
+  SetAdminResultsPortalExpiry200,
+  SetAdminResultsPortalExpiryBody,
   TooManyRequestsResponse,
   UnauthorizedResponse,
   UpdatePatientContactBody,
@@ -5414,6 +5420,303 @@ export const useCreatePatientPrescriptionPhysician = <TError = ErrorType<BadRequ
       return useMutation(getCreatePatientPrescriptionPhysicianMutationOptions(options));
     }
 
+export const getListPhysicianPatientNotesUrl = (patientId: number,) => {
+
+
+
+
+  return `/api/physician/patients/${patientId}/notes`
+}
+
+/**
+ * Requires staff access JWT with role physician and access to the patient (care team or an
+assigned non-archived result). Notes are private: only the authoring physician's notes are returned.
+
+ * @summary List the caller's own notes for a patient
+ */
+export const listPhysicianPatientNotes = async (patientId: number, options?: RequestInit): Promise<PhysicianNote[]> => {
+
+  return customFetch<PhysicianNote[]>(getListPhysicianPatientNotesUrl(patientId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListPhysicianPatientNotesQueryKey = (patientId: number,) => {
+    return [
+    `/api/physician/patients/${patientId}/notes`
+    ] as const;
+    }
+
+
+export const getListPhysicianPatientNotesQueryOptions = <TData = Awaited<ReturnType<typeof listPhysicianPatientNotes>>, TError = ErrorType<UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | void>>(patientId: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listPhysicianPatientNotes>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListPhysicianPatientNotesQueryKey(patientId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPhysicianPatientNotes>>> = ({ signal }) => listPhysicianPatientNotes(patientId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: !!(patientId), ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPhysicianPatientNotes>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListPhysicianPatientNotesQueryResult = NonNullable<Awaited<ReturnType<typeof listPhysicianPatientNotes>>>
+export type ListPhysicianPatientNotesQueryError = ErrorType<UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | void>
+
+
+/**
+ * @summary List the caller's own notes for a patient
+ */
+
+export function useListPhysicianPatientNotes<TData = Awaited<ReturnType<typeof listPhysicianPatientNotes>>, TError = ErrorType<UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | void>>(
+ patientId: number, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listPhysicianPatientNotes>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListPhysicianPatientNotesQueryOptions(patientId,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
+
+export const getCreatePhysicianPatientNoteUrl = (patientId: number,) => {
+
+
+
+
+  return `/api/physician/patients/${patientId}/notes`
+}
+
+/**
+ * `bodyHtml` is sanitized on the server against a strict tag/attribute/style allowlist before it is stored.
+Empty or oversized notes are rejected with 400.
+
+ * @summary Create a private note for a patient
+ */
+export const createPhysicianPatientNote = async (patientId: number,
+    physicianNoteBody: PhysicianNoteBody, options?: RequestInit): Promise<PhysicianNote> => {
+
+  return customFetch<PhysicianNote>(getCreatePhysicianPatientNoteUrl(patientId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      physicianNoteBody,)
+  }
+);}
+
+
+
+
+export const getCreatePhysicianPatientNoteMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPhysicianPatientNote>>, TError,{patientId: number;data: BodyType<PhysicianNoteBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createPhysicianPatientNote>>, TError,{patientId: number;data: BodyType<PhysicianNoteBody>}, TContext> => {
+
+const mutationKey = ['createPhysicianPatientNote'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPhysicianPatientNote>>, {patientId: number;data: BodyType<PhysicianNoteBody>}> = (props) => {
+          const {patientId,data} = props ?? {};
+
+          return  createPhysicianPatientNote(patientId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreatePhysicianPatientNoteMutationResult = NonNullable<Awaited<ReturnType<typeof createPhysicianPatientNote>>>
+    export type CreatePhysicianPatientNoteMutationBody = BodyType<PhysicianNoteBody>
+    export type CreatePhysicianPatientNoteMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | void>
+
+    /**
+ * @summary Create a private note for a patient
+ */
+export const useCreatePhysicianPatientNote = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPhysicianPatientNote>>, TError,{patientId: number;data: BodyType<PhysicianNoteBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createPhysicianPatientNote>>,
+        TError,
+        {patientId: number;data: BodyType<PhysicianNoteBody>},
+        TContext
+      > => {
+      return useMutation(getCreatePhysicianPatientNoteMutationOptions(options));
+    }
+
+export const getUpdatePhysicianNoteUrl = (noteId: number,) => {
+
+
+
+
+  return `/api/physician/notes/${noteId}`
+}
+
+/**
+ * @summary Update one of the caller's notes
+ */
+export const updatePhysicianNote = async (noteId: number,
+    physicianNoteBody: PhysicianNoteBody, options?: RequestInit): Promise<PhysicianNote> => {
+
+  return customFetch<PhysicianNote>(getUpdatePhysicianNoteUrl(noteId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      physicianNoteBody,)
+  }
+);}
+
+
+
+
+export const getUpdatePhysicianNoteMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updatePhysicianNote>>, TError,{noteId: number;data: BodyType<PhysicianNoteBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof updatePhysicianNote>>, TError,{noteId: number;data: BodyType<PhysicianNoteBody>}, TContext> => {
+
+const mutationKey = ['updatePhysicianNote'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updatePhysicianNote>>, {noteId: number;data: BodyType<PhysicianNoteBody>}> = (props) => {
+          const {noteId,data} = props ?? {};
+
+          return  updatePhysicianNote(noteId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdatePhysicianNoteMutationResult = NonNullable<Awaited<ReturnType<typeof updatePhysicianNote>>>
+    export type UpdatePhysicianNoteMutationBody = BodyType<PhysicianNoteBody>
+    export type UpdatePhysicianNoteMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | void>
+
+    /**
+ * @summary Update one of the caller's notes
+ */
+export const useUpdatePhysicianNote = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updatePhysicianNote>>, TError,{noteId: number;data: BodyType<PhysicianNoteBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof updatePhysicianNote>>,
+        TError,
+        {noteId: number;data: BodyType<PhysicianNoteBody>},
+        TContext
+      > => {
+      return useMutation(getUpdatePhysicianNoteMutationOptions(options));
+    }
+
+export const getDeletePhysicianNoteUrl = (noteId: number,) => {
+
+
+
+
+  return `/api/physician/notes/${noteId}`
+}
+
+/**
+ * @summary Delete one of the caller's notes (soft delete)
+ */
+export const deletePhysicianNote = async (noteId: number, options?: RequestInit): Promise<void> => {
+
+  return customFetch<void>(getDeletePhysicianNoteUrl(noteId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+export const getDeletePhysicianNoteMutationOptions = <TError = ErrorType<UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deletePhysicianNote>>, TError,{noteId: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deletePhysicianNote>>, TError,{noteId: number}, TContext> => {
+
+const mutationKey = ['deletePhysicianNote'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deletePhysicianNote>>, {noteId: number}> = (props) => {
+          const {noteId} = props ?? {};
+
+          return  deletePhysicianNote(noteId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeletePhysicianNoteMutationResult = NonNullable<Awaited<ReturnType<typeof deletePhysicianNote>>>
+
+    export type DeletePhysicianNoteMutationError = ErrorType<UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | void>
+
+    /**
+ * @summary Delete one of the caller's notes (soft delete)
+ */
+export const useDeletePhysicianNote = <TError = ErrorType<UnauthorizedResponse | ForbiddenResponse | NotFoundResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deletePhysicianNote>>, TError,{noteId: number}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof deletePhysicianNote>>,
+        TError,
+        {noteId: number},
+        TContext
+      > => {
+      return useMutation(getDeletePhysicianNoteMutationOptions(options));
+    }
+
 export const getPhysicianGetResultDownloadUrlUrl = (id: number,) => {
 
 
@@ -6067,6 +6370,168 @@ export function useGetTopActiveUsers<TData = Awaited<ReturnType<typeof getTopAct
 
 
 
+
+export const getGetAdminResultsPortalExpiryUrl = (params?: GetAdminResultsPortalExpiryParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/admin/results/portal-expiry?${stringifiedParams}` : `/api/admin/results/portal-expiry`
+}
+
+/**
+ * Requires super_admin. `resultIds` is a comma-separated list (max 200). Results without an
+expiry are omitted. `ready` is false until migration 022 is applied.
+
+ * @summary Patient Portal expiry for the listed results
+ */
+export const getAdminResultsPortalExpiry = async (params?: GetAdminResultsPortalExpiryParams, options?: RequestInit): Promise<GetAdminResultsPortalExpiry200> => {
+
+  return customFetch<GetAdminResultsPortalExpiry200>(getGetAdminResultsPortalExpiryUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAdminResultsPortalExpiryQueryKey = (params?: GetAdminResultsPortalExpiryParams,) => {
+    return [
+    `/api/admin/results/portal-expiry`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetAdminResultsPortalExpiryQueryOptions = <TData = Awaited<ReturnType<typeof getAdminResultsPortalExpiry>>, TError = ErrorType<UnauthorizedResponse | ForbiddenResponse>>(params?: GetAdminResultsPortalExpiryParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAdminResultsPortalExpiry>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAdminResultsPortalExpiryQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAdminResultsPortalExpiry>>> = ({ signal }) => getAdminResultsPortalExpiry(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAdminResultsPortalExpiry>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetAdminResultsPortalExpiryQueryResult = NonNullable<Awaited<ReturnType<typeof getAdminResultsPortalExpiry>>>
+export type GetAdminResultsPortalExpiryQueryError = ErrorType<UnauthorizedResponse | ForbiddenResponse>
+
+
+/**
+ * @summary Patient Portal expiry for the listed results
+ */
+
+export function useGetAdminResultsPortalExpiry<TData = Awaited<ReturnType<typeof getAdminResultsPortalExpiry>>, TError = ErrorType<UnauthorizedResponse | ForbiddenResponse>>(
+ params?: GetAdminResultsPortalExpiryParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAdminResultsPortalExpiry>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetAdminResultsPortalExpiryQueryOptions(params,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return { ...query, queryKey: queryOptions.queryKey };
+}
+
+
+
+
+
+
+
+export const getSetAdminResultsPortalExpiryUrl = () => {
+
+
+
+
+  return `/api/admin/results/portal-expiry`
+}
+
+/**
+ * Requires super_admin. Send `resultIds` or `allResults: true`, plus either `durationDays`
+(counted from the release date) or `expiresAt`. Omit both to remove the expiry.
+Expired results cannot be listed, unlocked or downloaded in the Patient Portal; staff access is unchanged.
+
+ * @summary Set or remove Patient Portal expiry for selected or all results
+ */
+export const setAdminResultsPortalExpiry = async (setAdminResultsPortalExpiryBody: SetAdminResultsPortalExpiryBody, options?: RequestInit): Promise<SetAdminResultsPortalExpiry200> => {
+
+  return customFetch<SetAdminResultsPortalExpiry200>(getSetAdminResultsPortalExpiryUrl(),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(
+      setAdminResultsPortalExpiryBody,)
+  }
+);}
+
+
+
+
+export const getSetAdminResultsPortalExpiryMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setAdminResultsPortalExpiry>>, TError,{data: BodyType<SetAdminResultsPortalExpiryBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof setAdminResultsPortalExpiry>>, TError,{data: BodyType<SetAdminResultsPortalExpiryBody>}, TContext> => {
+
+const mutationKey = ['setAdminResultsPortalExpiry'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof setAdminResultsPortalExpiry>>, {data: BodyType<SetAdminResultsPortalExpiryBody>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  setAdminResultsPortalExpiry(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type SetAdminResultsPortalExpiryMutationResult = NonNullable<Awaited<ReturnType<typeof setAdminResultsPortalExpiry>>>
+    export type SetAdminResultsPortalExpiryMutationBody = BodyType<SetAdminResultsPortalExpiryBody>
+    export type SetAdminResultsPortalExpiryMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | void>
+
+    /**
+ * @summary Set or remove Patient Portal expiry for selected or all results
+ */
+export const useSetAdminResultsPortalExpiry = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setAdminResultsPortalExpiry>>, TError,{data: BodyType<SetAdminResultsPortalExpiryBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof setAdminResultsPortalExpiry>>,
+        TError,
+        {data: BodyType<SetAdminResultsPortalExpiryBody>},
+        TContext
+      > => {
+      return useMutation(getSetAdminResultsPortalExpiryMutationOptions(options));
+    }
 
 export const getGetAdminOverviewUrl = () => {
 

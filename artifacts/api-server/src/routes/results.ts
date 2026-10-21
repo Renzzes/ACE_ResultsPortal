@@ -996,7 +996,12 @@ router.put("/results/:id/review", requireAuth, async (req, res): Promise<void> =
     return;
   }
   let saved;
+  let previous: Awaited<ReturnType<typeof resultReviewsRepo.getReviewForPhysician>>;
   try {
+    previous = await resultReviewsRepo.getReviewForPhysician(
+      result.id,
+      sessionReviewerId(req.user!.userId),
+    );
     saved = await resultReviewsRepo.upsertReview({
       resultId: result.id,
       physicianId: sessionReviewerId(req.user!.userId),
@@ -1032,15 +1037,29 @@ router.put("/results/:id/review", requireAuth, async (req, res): Promise<void> =
     uploadedById: result.uploadedById ?? null,
   });
   let patientMessageThreadId: number | null = null;
+  let patientShareStatus: "not_requested" | "sent" | "already_sent" | "failed" = "not_requested";
+  let patientShareReason: string | null = null;
+  const alreadyShared =
+    previous?.patientVisible === true && (previous.comment ?? "").trim() === (saved.comment ?? "").trim();
   if (shareWithPatient && saved.comment?.trim()) {
-    const published = await publishPatientVisibleResultComment({
-      req,
-      result,
-      physicianUserId: req.user!.userId,
-      physicianName,
-      comment: saved.comment,
-    });
-    if (published.ok) patientMessageThreadId = published.threadId;
+    if (alreadyShared) {
+      patientShareStatus = "already_sent";
+    } else {
+      const published = await publishPatientVisibleResultComment({
+        req,
+        result,
+        physicianUserId: req.user!.userId,
+        physicianName,
+        comment: saved.comment,
+      });
+      if (published.ok) {
+        patientMessageThreadId = published.threadId;
+        patientShareStatus = "sent";
+      } else {
+        patientShareStatus = "failed";
+        patientShareReason = published.reason;
+      }
+    }
   }
   res.json({
     resultId: saved.resultId,
@@ -1051,6 +1070,8 @@ router.put("/results/:id/review", requireAuth, async (req, res): Promise<void> =
     comment: saved.comment,
     patientVisible: saved.patientVisible,
     patientMessageThreadId,
+    patientShareStatus,
+    patientShareReason,
   });
 });
 

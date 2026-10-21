@@ -19,13 +19,31 @@ import { getPortalResultAuthForRequest } from "@/lib/portal-results-access";
 
 const isPortalRoute = () => window.location.pathname.includes("/portal");
 
+const TOKEN_REFRESH_SKEW_MS = 30_000;
+
+function jwtExpiresAtMs(token: string): number | null {
+  const payload = token.split(".")[1];
+  if (!payload) return null;
+  try {
+    const json = JSON.parse(atob(payload.replace(/-/g, "+").replace(/_/g, "/"))) as { exp?: unknown };
+    return typeof json.exp === "number" ? json.exp * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
 // Wire the token getter once — picks the right token based on the current route:
 // portal pages use the patient session token, everything else uses the staff token.
-setAuthTokenGetter(() => {
-  if (isPortalRoute()) {
-    return sessionStorage.getItem(PORTAL_TOKEN_KEY);
+// A token that is about to expire is refreshed first, so open pages do not fire a burst of 401s.
+setAuthTokenGetter(async () => {
+  const key = isPortalRoute() ? PORTAL_TOKEN_KEY : ACCESS_TOKEN_KEY;
+  const token = sessionStorage.getItem(key);
+  if (!token) return null;
+  const expiresAt = jwtExpiresAtMs(token);
+  if (expiresAt != null && expiresAt - Date.now() < TOKEN_REFRESH_SKEW_MS && readSessionPublicId(sessionStorage)) {
+    if (await sharedSessionRefresh()) return sessionStorage.getItem(key);
   }
-  return sessionStorage.getItem(ACCESS_TOKEN_KEY);
+  return token;
 });
 
 setPortalAccessCodeGetter((url) => getPortalResultAuthForRequest(url));
@@ -85,14 +103,16 @@ async function refreshTabSession(): Promise<boolean> {
   }
 }
 
-setUnauthorizedHandler(() => {
+function sharedSessionRefresh(): Promise<boolean> {
   if (!refreshInFlight) {
     refreshInFlight = refreshTabSession().finally(() => {
       refreshInFlight = null;
     });
   }
   return refreshInFlight;
-});
+}
+
+setUnauthorizedHandler(sharedSessionRefresh);
 
 import HomePage from "@/pages/home";
 import Login from "@/pages/login";

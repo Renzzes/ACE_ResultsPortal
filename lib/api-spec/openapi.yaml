@@ -2175,6 +2175,138 @@ paths:
         "503":
           description: Prescriptions schema not installed
 
+  /physician/patients/{patientId}/notes:
+    get:
+      operationId: listPhysicianPatientNotes
+      tags: [physician-portal]
+      summary: List the caller's own notes for a patient
+      description: |
+        Requires staff access JWT with role physician and access to the patient (care team or an
+        assigned non-archived result). Notes are private: only the authoring physician's notes are returned.
+      security:
+        - staffBearer: []
+      parameters:
+        - name: patientId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: The caller's notes, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/PhysicianNote"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          description: Doctor notes schema not installed (migration 021)
+    post:
+      operationId: createPhysicianPatientNote
+      tags: [physician-portal]
+      summary: Create a private note for a patient
+      description: |
+        `bodyHtml` is sanitized on the server against a strict tag/attribute/style allowlist before it is stored.
+        Empty or oversized notes are rejected with 400.
+      security:
+        - staffBearer: []
+      parameters:
+        - name: patientId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PhysicianNoteBody"
+      responses:
+        "201":
+          description: Note created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PhysicianNote"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          description: Doctor notes schema not installed (migration 021)
+
+  /physician/notes/{noteId}:
+    put:
+      operationId: updatePhysicianNote
+      tags: [physician-portal]
+      summary: Update one of the caller's notes
+      security:
+        - staffBearer: []
+      parameters:
+        - name: noteId
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PhysicianNoteBody"
+      responses:
+        "200":
+          description: Note updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PhysicianNote"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          description: Doctor notes schema not installed (migration 021)
+    delete:
+      operationId: deletePhysicianNote
+      tags: [physician-portal]
+      summary: Delete one of the caller's notes (soft delete)
+      security:
+        - staffBearer: []
+      parameters:
+        - name: noteId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Note deleted
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          description: Doctor notes schema not installed (migration 021)
+
   /physician/results/{id}/download:
     get:
       operationId: physicianGetResultDownloadUrl
@@ -2402,6 +2534,106 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+
+  /admin/results/portal-expiry:
+    get:
+      operationId: getAdminResultsPortalExpiry
+      tags: [admin]
+      summary: Patient Portal expiry for the listed results
+      description: |
+        Requires super_admin. `resultIds` is a comma-separated list (max 200). Results without an
+        expiry are omitted. `ready` is false until migration 022 is applied.
+      security:
+        - staffBearer: []
+      parameters:
+        - name: resultIds
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Expiry rules
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ready, items]
+                properties:
+                  ready:
+                    type: boolean
+                  message:
+                    type: string
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [resultId, durationDays, expiresAt, effectiveExpiresAt, expired]
+                      properties:
+                        resultId:
+                          type: integer
+                        durationDays:
+                          type: ["integer", "null"]
+                        expiresAt:
+                          type: ["string", "null"]
+                        effectiveExpiresAt:
+                          type: ["string", "null"]
+                        expired:
+                          type: boolean
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    put:
+      operationId: setAdminResultsPortalExpiry
+      tags: [admin]
+      summary: Set or remove Patient Portal expiry for selected or all results
+      description: |
+        Requires super_admin. Send `resultIds` or `allResults: true`, plus either `durationDays`
+        (counted from the release date) or `expiresAt`. Omit both to remove the expiry.
+        Expired results cannot be listed, unlocked or downloaded in the Patient Portal; staff access is unchanged.
+      security:
+        - staffBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                resultIds:
+                  type: array
+                  items:
+                    type: integer
+                allResults:
+                  type: boolean
+                durationDays:
+                  type: ["integer", "null"]
+                  minimum: 1
+                  maximum: 3650
+                expiresAt:
+                  type: ["string", "null"]
+      responses:
+        "200":
+          description: Expiry saved
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [updated, cleared]
+                properties:
+                  updated:
+                    type: integer
+                  cleared:
+                    type: boolean
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          description: Result expiry schema not installed (migration 022)
 
   /admin/overview:
     get:
@@ -4211,6 +4443,35 @@ components:
           type: string
         instructions:
           type: string
+
+    PhysicianNote:
+      type: object
+      required: [id, patientId, bodyHtml, bodyText, createdAt, updatedAt]
+      properties:
+        id:
+          type: integer
+        patientId:
+          type: integer
+        bodyHtml:
+          type: string
+          description: Sanitized rich-text HTML
+        bodyText:
+          type: string
+          description: Plain-text copy of the note
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    PhysicianNoteBody:
+      type: object
+      required: [bodyHtml]
+      properties:
+        bodyHtml:
+          type: string
+          maxLength: 900000
 
     CreatePrescriptionRequest:
       type: object

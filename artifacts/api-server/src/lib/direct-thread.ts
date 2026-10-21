@@ -38,6 +38,8 @@ export async function openOrCreateDirectThread(input: {
     | { ok: false; reason: string }
     | Promise<{ ok: true } | { ok: false; reason: string }>;
   audit: (tx: DbTransaction, threadId: number, reused: boolean) => Promise<void>;
+  /** Replaces the generic "New Message" notification text for the recipient. */
+  notification?: { title: string; body: string };
 }): Promise<{
   id: number;
   subject: string;
@@ -74,6 +76,7 @@ export async function openOrCreateDirectThread(input: {
           {
             recipientUserId: input.recipientUserId,
             ...messageReceivedNotificationInput(existing.id),
+            ...input.notification,
           },
           tx,
         );
@@ -99,6 +102,7 @@ export async function openOrCreateDirectThread(input: {
         {
           recipientUserId: input.recipientUserId,
           ...messageReceivedNotificationInput(thread.id),
+          ...input.notification,
         },
         tx,
       );

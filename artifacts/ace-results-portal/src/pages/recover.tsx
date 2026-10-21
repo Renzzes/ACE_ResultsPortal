@@ -522,7 +522,7 @@ export default function RecoverPage() {
 
         <div className="mt-6 space-y-1.5">
           <Label className="text-[15px] font-semibold text-gray-900">Select a role</Label>
-          <Select value={role || undefined} onValueChange={(value) => setRole(value as "doctor" | "patient")}>
+          <Select value={role || ""} onValueChange={(value) => setRole(value as "doctor" | "patient")}>
             <SelectTrigger className={`${fieldClass} max-w-md bg-white px-3`}>
               <SelectValue placeholder="Doctor or Patient" />
             </SelectTrigger>

@@ -111,7 +111,7 @@ export function ContactSupportDialog({
         <form onSubmit={onSubmit} className="space-y-4">
           <div className="space-y-1.5">
             <Label className="font-semibold text-[#17221D]">Request category</Label>
-            <Select value={category || undefined} onValueChange={(value) => setCategory(value as SupportCategory)}>
+            <Select value={category || ""} onValueChange={(value) => setCategory(value as SupportCategory)}>
               <SelectTrigger className={`${fieldClass} px-3`}>
                 <SelectValue placeholder="Select a category" />
               </SelectTrigger>

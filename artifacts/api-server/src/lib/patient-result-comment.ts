@@ -13,6 +13,7 @@ import {
 import { resolveThreadPatientRepair } from "./thread-patient-ownership";
 import { logAudit } from "./audit";
 import { logger } from "./logger";
+import { publishPersistedMessage } from "./message-live";
 import type { Request } from "express";
 
 export const RESULT_COMMENT_SUBJECT_PREFIX = "Result comment:";
@@ -140,6 +141,17 @@ export function buildResultCommentMessageBody(input: {
   return lines.join("\n");
 }
 
+export function buildResultCommentNotification(input: {
+  physicianName: string;
+  originalFileName: string;
+}): { title: string; body: string } {
+  const file = input.originalFileName.trim() || "your diagnostic result";
+  return {
+    title: "Doctor's comment on your result",
+    body: `${input.physicianName} commented on ${file}. Open Messages to read it.`,
+  };
+}
+
 export function buildResultCommentSubject(originalFileName: string): string {
   const trimmed = originalFileName.trim() || "diagnostic result";
   const short = trimmed.length > 80 ? `${trimmed.slice(0, 77)}…` : trimmed;
@@ -195,6 +207,10 @@ export async function publishPatientVisibleResultComment(input: {
       subject,
       body,
       patientId: patient.id,
+      notification: buildResultCommentNotification({
+        physicianName: input.physicianName,
+        originalFileName: input.result.originalFileName,
+      }),
       validateReuse: (existing) => {
         const repair = resolveThreadPatientRepair(existing.patientId, patient.id);
         if (!repair.ok) return { ok: false, reason: repair.reason };
@@ -241,6 +257,20 @@ export async function publishPatientVisibleResultComment(input: {
       },
       "patient_visible_result_comment_published",
     );
+    if (created.message) {
+      try {
+        await publishPersistedMessage({
+          conversationId: created.id,
+          senderUserId: created.message.senderUserId,
+          messageId: created.message.id,
+          body: created.message.body,
+          createdAt: created.message.createdAt,
+          recipientUserIds: [input.physicianUserId, patient.portalUserId],
+        });
+      } catch (err) {
+        logger.error({ err, threadId: created.id }, "Message live publish failed");
+      }
+    }
     return { ok: true, threadId: created.id };
   } catch (err) {
     if (err instanceof DirectThreadReuseRejectedError) {
