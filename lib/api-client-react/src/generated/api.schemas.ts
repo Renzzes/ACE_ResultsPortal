@@ -581,6 +581,13 @@ export interface PortalResult {
   /** True when a per-document access code has been issued for this result. False for legacy/unissued documents that remain locked until staff issues a code.
    */
   hasAccessCode: boolean;
+  /**
+     * When this document's access code stops working; null when it never expires.
+     * @nullable
+     */
+  accessCodeExpiresAt?: string | null;
+  /** True when the code has expired; the patient must request a new code. */
+  accessCodeExpired?: boolean;
 }
 
 export interface PortalOverviewPatient {
@@ -1347,41 +1354,38 @@ export type GetRecentActivityParams = {
 limit?: number;
 };
 
-export type GetAdminResultsPortalExpiryParams = {
+export type GetAdminResultsAccessCodeExpiryParams = {
 resultIds?: string;
 };
 
-export type GetAdminResultsPortalExpiry200ItemsItem = {
+export type GetAdminResultsAccessCodeExpiry200ItemsItem = {
   resultId: number;
   /** @nullable */
   durationDays: number | null;
+  hasCode: boolean;
   /** @nullable */
   expiresAt: string | null;
-  /** @nullable */
-  effectiveExpiresAt: string | null;
   expired: boolean;
 };
 
-export type GetAdminResultsPortalExpiry200 = {
+export type GetAdminResultsAccessCodeExpiry200 = {
   ready: boolean;
   message?: string;
-  items: GetAdminResultsPortalExpiry200ItemsItem[];
+  items: GetAdminResultsAccessCodeExpiry200ItemsItem[];
 };
 
-export type SetAdminResultsPortalExpiryBody = {
+export type SetAdminResultsAccessCodeExpiryBody = {
   resultIds?: number[];
   allResults?: boolean;
   /**
      * @minimum 1
-     * @maximum 3650
+     * @maximum 365
      * @nullable
      */
   durationDays?: number | null;
-  /** @nullable */
-  expiresAt?: string | null;
 };
 
-export type SetAdminResultsPortalExpiry200 = {
+export type SetAdminResultsAccessCodeExpiry200 = {
   updated: number;
   cleared: boolean;
 };

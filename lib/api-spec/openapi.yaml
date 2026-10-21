@@ -83,7 +83,7 @@ paths:
       tags: [auth]
       summary: Staff/physician login
       description: |
-        Public. Rate limited (20 / 15 minutes → 429).
+        Public. Rate limited (20 / 15 minutes â†’ 429).
         Requires `portal` channel: `admin`, `staff`, `doctor`, or `patient`.
         The channel is session metadata and does not change the user's role.
         Creates one `auth_sessions` row with `public_id` and `portal`.
@@ -130,7 +130,7 @@ paths:
       tags: [auth]
       summary: Refresh one portal session
       description: |
-        Public. Rate limited (20 / 15 minutes → 429).
+        Public. Rate limited (20 / 15 minutes â†’ 429).
         Reads the refresh secret from HttpOnly cookie `ace_rt_<sessionPublicId>` only.
         Rejects a missing, revoked, expired, or portal-less session, and a secret that does not match the stored hash.
         Rotates the refresh secret, keeps the same `public_id`, and returns a new access token whose `sid` is that id.
@@ -904,7 +904,7 @@ paths:
         Requires staff access JWT. Roles `super_admin`, `medical_records`, `laboratory`, `radiology`.
         Laboratory may upload `laboratory` only. Radiology may upload imaging categories.
         Multipart field `file` is required. Stored path is application-generated; clients never send filesystem paths.
-        Supported types PDF/JPEG/PNG. Maximum size 50 MiB (`RESULT_MAX_FILE_BYTES`). Oversize → 400, not 413.
+        Supported types PDF/JPEG/PNG. Maximum size 50 MiB (`RESULT_MAX_FILE_BYTES`). Oversize â†’ 400, not 413.
       security:
         - staffBearer: []
       requestBody:
@@ -1212,7 +1212,7 @@ paths:
       tags: [patient-portal]
       summary: Verify hospital patient identity for portal registration
       description: |
-        Public. Rate limited (10 / 15 minutes → 429). Step 1 of registration: verifies Hospital Patient ID + last name + date of birth
+        Public. Rate limited (10 / 15 minutes â†’ 429). Step 1 of registration: verifies Hospital Patient ID + last name + date of birth
         against LiveDB_ACE (read-only). Returns a short-lived registration token when no portal account exists.
         Does not create an account or issue an access code. Failed verification returns 401. HIS outage returns 503.
       security: []
@@ -1248,7 +1248,7 @@ paths:
       tags: [patient-portal]
       summary: Create patient portal account after HIS verification
       description: |
-        Public. Rate limited (10 / 15 minutes → 429). Step 2 of registration: requires a valid registration token
+        Public. Rate limited (10 / 15 minutes â†’ 429). Step 2 of registration: requires a valid registration token
         from verify-identity plus patient-supplied email and password. Creates dbo.patients with HIS demographics and returns a
         one-time access code for viewing results. Email is stored for portal recovery only (not from LiveDB_ACE).
       security: []
@@ -1290,7 +1290,7 @@ paths:
       tags: [patient-portal]
       summary: Start forgot password recovery
       description: |
-        Public. Rate limited (10 / 15 minutes → 429). Verifies hospital identity, then sends a 6-digit OTP to the
+        Public. Rate limited (10 / 15 minutes â†’ 429). Verifies hospital identity, then sends a 6-digit OTP to the
         patient's registered portal email when SMTP is configured. Does not reveal whether a portal account exists.
         Accounts without a portal email receive an assisted-recovery response.
       security: []
@@ -1324,7 +1324,7 @@ paths:
       tags: [patient-portal]
       summary: Verify the password-recovery email code
       description: |
-        Public. Rate limited (10 / 15 minutes → 429). Checks the 6-digit code for an active recovery token
+        Public. Rate limited (10 / 15 minutes â†’ 429). Checks the 6-digit code for an active recovery token
         and marks that recovery transaction as OTP-verified. Does not change the password and does not return the code.
       security: []
       requestBody:
@@ -1358,7 +1358,7 @@ paths:
       tags: [patient-portal]
       summary: Confirm password recovery OTP and set new password
       description: |
-        Public. Rate limited (10 / 15 minutes → 429). Requires a recovery token whose OTP was already verified, then sets a new portal login password,
+        Public. Rate limited (10 / 15 minutes â†’ 429). Requires a recovery token whose OTP was already verified, then sets a new portal login password,
         then emails confirmation only after the password is updated. Recovery credentials are single-use.
       security: []
       requestBody:
@@ -1391,7 +1391,7 @@ paths:
       tags: [patient-portal]
       summary: Unlock one diagnostic result with its document access code
       description: |
-        Requires portal JWT. Rate limited (20 / 15 minutes → 429).
+        Requires portal JWT. Rate limited (20 / 15 minutes â†’ 429).
         Validates the per-document (result) access code and returns a short-lived
         unlock token scoped to that resultId for subsequent download/file requests.
         Portal sign-in uses `POST /portal/login` with Hospital Patient ID and password instead.
@@ -1443,7 +1443,7 @@ paths:
       summary: List notifications for the authenticated Patient Portal user
       description: |
         Requires portal JWT. Recipient is resolved server-side:
-        JWT.patientId → patients.id → patients.portal_user_id → users.id.
+        JWT.patientId â†’ patients.id â†’ patients.portal_user_id â†’ users.id.
         Never accepts recipient_user_id from the client.
       security:
         - portalBearer: []
@@ -1764,7 +1764,7 @@ paths:
       summary: Get authenticated patient profile
       description: |
         Requires portal JWT. Patient identity is derived from JWT.patientId only.
-        Requires an activated portal account (portal_user_id → users.role=patient, is_active=1).
+        Requires an activated portal account (portal_user_id â†’ users.role=patient, is_active=1).
         HIS demographics are included as read-only fields. Does not expose hashes or portal_user_id.
       security:
         - portalBearer: []
@@ -2535,14 +2535,14 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
-  /admin/results/portal-expiry:
+  /admin/results/access-code-expiry:
     get:
-      operationId: getAdminResultsPortalExpiry
+      operationId: getAdminResultsAccessCodeExpiry
       tags: [admin]
-      summary: Patient Portal expiry for the listed results
+      summary: Document access code expiry for the listed results
       description: |
-        Requires super_admin. `resultIds` is a comma-separated list (max 200). Results without an
-        expiry are omitted. `ready` is false until migration 022 is applied.
+        Requires super_admin. `resultIds` is a comma-separated list (max 200). `ready` is false until
+        migration 022 is applied. `expiresAt` is null when the code never expires or no code is issued.
       security:
         - staffBearer: []
       parameters:
@@ -2553,7 +2553,7 @@ paths:
             type: string
       responses:
         "200":
-          description: Expiry rules
+          description: Expiry per result
           content:
             application/json:
               schema:
@@ -2568,15 +2568,15 @@ paths:
                     type: array
                     items:
                       type: object
-                      required: [resultId, durationDays, expiresAt, effectiveExpiresAt, expired]
+                      required: [resultId, durationDays, hasCode, expiresAt, expired]
                       properties:
                         resultId:
                           type: integer
                         durationDays:
                           type: ["integer", "null"]
+                        hasCode:
+                          type: boolean
                         expiresAt:
-                          type: ["string", "null"]
-                        effectiveExpiresAt:
                           type: ["string", "null"]
                         expired:
                           type: boolean
@@ -2585,13 +2585,14 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
     put:
-      operationId: setAdminResultsPortalExpiry
+      operationId: setAdminResultsAccessCodeExpiry
       tags: [admin]
-      summary: Set or remove Patient Portal expiry for selected or all results
+      summary: Set or remove the access code lifetime for selected or all results
       description: |
-        Requires super_admin. Send `resultIds` or `allResults: true`, plus either `durationDays`
-        (counted from the release date) or `expiresAt`. Omit both to remove the expiry.
-        Expired results cannot be listed, unlocked or downloaded in the Patient Portal; staff access is unchanged.
+        Requires super_admin. Send `resultIds` or `allResults: true`, plus `durationDays` (1-365).
+        Omit `durationDays` (or send null) so codes never expire. Setting a lifetime gives existing
+        codes a fresh window starting now; regenerated codes always get a full window.
+        Expired codes cannot unlock or download in the Patient Portal; staff access is unchanged.
       security:
         - staffBearer: []
       requestBody:
@@ -2610,9 +2611,7 @@ paths:
                 durationDays:
                   type: ["integer", "null"]
                   minimum: 1
-                  maximum: 3650
-                expiresAt:
-                  type: ["string", "null"]
+                  maximum: 365
       responses:
         "200":
           description: Expiry saved
@@ -2633,8 +2632,7 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
         "503":
-          description: Result expiry schema not installed (migration 022)
-
+          description: Access code expiry schema not installed (migration 022)
   /admin/overview:
     get:
       operationId: getAdminOverview
@@ -3828,6 +3826,12 @@ components:
           description: >
             True when a per-document access code has been issued for this result.
             False for legacy/unissued documents that remain locked until staff issues a code.
+        accessCodeExpiresAt:
+          type: ["string", "null"]
+          description: When this document's access code stops working; null when it never expires.
+        accessCodeExpired:
+          type: boolean
+          description: True when the code has expired; the patient must request a new code.
 
     PortalOverviewPatient:
       type: object

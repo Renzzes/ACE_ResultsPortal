@@ -6,7 +6,7 @@ import {
   departmentsRepo,
   patientsRepo,
   resultsRepo,
-  resultPortalExpiryRepo,
+  resultAccessCodeExpiryRepo,
   listRbacRoles,
   seedPermissionsForDepartment,
   type RolePermissionRow,
@@ -17,12 +17,12 @@ import { requireAuth, requireRole } from "../middlewares/auth";
 import { logAuditBestEffort } from "../lib/audit";
 import { formatPatient, physicianName } from "../lib/formatters";
 import {
-  PORTAL_EXPIRY_SCHEMA_MESSAGE,
-  effectivePortalExpiry,
-  isPortalExpiredAt,
-  parsePortalExpiryRequest,
-  portalExpirySchemaReady,
-} from "../lib/result-portal-expiry";
+  ACCESS_CODE_EXPIRY_SCHEMA_MESSAGE,
+  accessCodeExpiresAt,
+  accessCodeExpirySchemaReady,
+  isExpiredAt,
+  parseAccessCodeExpiryRequest,
+} from "../lib/result-access-code-expiry";
 
 const router = Router();
 
@@ -277,30 +277,31 @@ router.put("/admin/role-permissions", requireAuth, requireRole("super_admin"), a
   }
 });
 
-/** Portal expiry for the results shown on Admin > Results Management (max 200 ids). */
-router.get("/admin/results/portal-expiry", requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {
+/** Access code expiry for the results shown on Admin > Results Management (max 200 ids). */
+router.get("/admin/results/access-code-expiry", requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {
   const raw = String(req.query.resultIds ?? "");
   const ids = [...new Set(raw.split(",").map((part) => Number(part.trim())))]
     .filter((id) => Number.isInteger(id) && id > 0)
     .slice(0, 200);
-  if (!(await portalExpirySchemaReady())) {
-    res.json({ ready: false, message: PORTAL_EXPIRY_SCHEMA_MESSAGE, items: [] });
+  if (!(await accessCodeExpirySchemaReady())) {
+    res.json({ ready: false, message: ACCESS_CODE_EXPIRY_SCHEMA_MESSAGE, items: [] });
     return;
   }
-  const rules = await resultPortalExpiryRepo.listForResults(ids);
+  const rules = await resultAccessCodeExpiryRepo.listForResults(ids);
   const now = new Date();
   const items = (
     await Promise.all(
-      [...rules.values()].map(async (rule) => {
-        const result = await resultsRepo.findResultById(rule.resultId);
+      ids.map(async (id) => {
+        const result = await resultsRepo.findResultById(id);
         if (!result) return null;
-        const effective = effectivePortalExpiry(result, rule);
+        const rule = rules.get(id);
+        const expiresAt = accessCodeExpiresAt(result, rule);
         return {
-          resultId: rule.resultId,
-          durationDays: rule.durationDays,
-          expiresAt: rule.expiresAt ? rule.expiresAt.toISOString() : null,
-          effectiveExpiresAt: effective ? effective.toISOString() : null,
-          expired: isPortalExpiredAt(effective, now),
+          resultId: id,
+          durationDays: rule?.durationDays ?? null,
+          hasCode: Boolean(result.accessCodeHash),
+          expiresAt: expiresAt ? expiresAt.toISOString() : null,
+          expired: isExpiredAt(expiresAt, now),
         };
       }),
     )
@@ -308,35 +309,29 @@ router.get("/admin/results/portal-expiry", requireAuth, requireRole("super_admin
   res.json({ ready: true, items });
 });
 
-router.put("/admin/results/portal-expiry", requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {
-  const parsed = parsePortalExpiryRequest(req.body);
+router.put("/admin/results/access-code-expiry", requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {
+  const parsed = parseAccessCodeExpiryRequest(req.body);
   if (!parsed.ok) {
     res.status(400).json({ error: parsed.error });
     return;
   }
-  if (!(await portalExpirySchemaReady())) {
-    res.status(503).json({ error: PORTAL_EXPIRY_SCHEMA_MESSAGE });
+  if (!(await accessCodeExpirySchemaReady())) {
+    res.status(503).json({ error: ACCESS_CODE_EXPIRY_SCHEMA_MESSAGE });
     return;
   }
   const updated = parsed.target.all
-    ? await resultPortalExpiryRepo.setForAllResults(parsed.rule, req.user!.userId)
-    : await resultPortalExpiryRepo.setForResults(parsed.target.resultIds, parsed.rule, req.user!.userId);
-  const ruleLabel =
-    parsed.rule.durationDays != null
-      ? `${parsed.rule.durationDays} days after release`
-      : parsed.rule.expiresAt
-        ? `until ${parsed.rule.expiresAt.toISOString()}`
-        : "no expiry";
+    ? await resultAccessCodeExpiryRepo.setForAllResults(parsed.durationDays, req.user!.userId)
+    : await resultAccessCodeExpiryRepo.setForResults(parsed.target.resultIds, parsed.durationDays, req.user!.userId);
   await logAuditBestEffort({
     action: "edit",
     req,
     userId: req.user?.userId,
     userName: req.user?.username,
-    details: `Set patient portal expiry (${ruleLabel}) for ${
-      parsed.target.all ? "all results" : `${parsed.target.resultIds.length} result(s)`
-    }`,
+    details: `Set document access code expiry (${
+      parsed.durationDays != null ? `${parsed.durationDays} day(s)` : "never expires"
+    }) for ${parsed.target.all ? "all results" : `${parsed.target.resultIds.length} result(s)`}`,
   });
-  res.json({ updated, cleared: parsed.rule.durationDays == null && parsed.rule.expiresAt == null });
+  res.json({ updated, cleared: parsed.durationDays == null });
 });
 
 export default router;

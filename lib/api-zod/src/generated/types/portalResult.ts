@@ -40,4 +40,11 @@ export interface PortalResult {
   /** True when a per-document access code has been issued for this result. False for legacy/unissued documents that remain locked until staff issues a code.
    */
   hasAccessCode: boolean;
+  /**
+     * When this document's access code stops working; null when it never expires.
+     * @nullable
+     */
+  accessCodeExpiresAt?: string | null;
+  /** True when the code has expired; the patient must request a new code. */
+  accessCodeExpired?: boolean;
 }

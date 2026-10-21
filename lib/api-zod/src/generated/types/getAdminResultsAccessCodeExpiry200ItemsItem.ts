@@ -22,15 +22,12 @@ JSON errors use `{ "error": string }`. Oversized uploads return **400**, not 413
  * OpenAPI spec version: 0.1.0
  */
 
-export type SetAdminResultsPortalExpiryBody = {
-  resultIds?: number[];
-  allResults?: boolean;
-  /**
-     * @minimum 1
-     * @maximum 3650
-     * @nullable
-     */
-  durationDays?: number | null;
+export type GetAdminResultsAccessCodeExpiry200ItemsItem = {
+  resultId: number;
   /** @nullable */
-  expiresAt?: string | null;
+  durationDays: number | null;
+  hasCode: boolean;
+  /** @nullable */
+  expiresAt: string | null;
+  expired: boolean;
 };

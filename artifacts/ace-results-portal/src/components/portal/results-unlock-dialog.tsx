@@ -18,6 +18,8 @@ export function PortalResultsUnlockDialog({
   requestSucceeded,
   documentTitle,
   defaultEmail,
+  codeExpiresAt,
+  codeExpired,
   onSubmit,
   onClose,
   onRequestAccessCode,
@@ -33,6 +35,10 @@ export function PortalResultsUnlockDialog({
   documentTitle?: string | null;
   /** Pre-fills the delivery email; the patient may change it. */
   defaultEmail?: string | null;
+  /** When this document's code stops working; null/undefined when it never expires. */
+  codeExpiresAt?: string | null;
+  /** The code has expired: the patient must request a new one. */
+  codeExpired?: boolean;
   onSubmit: (accessCode: string) => void;
   onClose: () => void;
   /** Sends a Forgot Access Code request with the email the code should go to. */
@@ -48,8 +54,10 @@ export function PortalResultsUnlockDialog({
     if (!open) {
       setForgotOpen(false);
       setEmailTouched(false);
+    } else if (codeExpired) {
+      setForgotOpen(true);
     }
-  }, [open]);
+  }, [open, codeExpired]);
 
   useEffect(() => {
     if (!emailTouched) setDeliveryEmail(defaultEmail ?? "");
@@ -58,6 +66,11 @@ export function PortalResultsUnlockDialog({
   if (!open) return null;
 
   const emailValid = EMAIL_PATTERN.test(deliveryEmail.trim());
+  const expiryDate = codeExpiresAt ? new Date(codeExpiresAt) : null;
+  const expiryText =
+    expiryDate && !Number.isNaN(expiryDate.getTime())
+      ? expiryDate.toLocaleString("en-PH", { dateStyle: "medium", timeStyle: "short" })
+      : null;
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -87,13 +100,25 @@ export function PortalResultsUnlockDialog({
             : "Your access code is required to view and download this diagnostic document. It is separate from your sign-in password."}
         </p>
 
-        <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-950">
-          <p className="font-semibold">Take note of your access code</p>
-          <p className="mt-1 text-amber-900/90">
-            Your access code does not expire. Keep it somewhere safe and reuse it whenever you open Results.
-            Only use Forgot Access Code if you lost it — staff will issue a new code and your old one will stop working.
-          </p>
-        </div>
+        {codeExpired ? (
+          <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-900" role="alert">
+            <p className="font-semibold">This access code has expired</p>
+            <p className="mt-1 text-red-900/90">
+              {expiryText ? `It stopped working on ${expiryText}. ` : ""}
+              Request a new code below — hospital staff will email it to you.
+            </p>
+          </div>
+        ) : (
+          <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-950">
+            <p className="font-semibold">Take note of your access code</p>
+            <p className="mt-1 text-amber-900/90">
+              {expiryText
+                ? `This document's access code is valid until ${expiryText}. After that, request a new code with Forgot Access Code.`
+                : "Your access code does not expire. Keep it somewhere safe and reuse it whenever you open Results."}{" "}
+              Only use Forgot Access Code if you lost it — staff will issue a new code and your old one will stop working.
+            </p>
+          </div>
+        )}
 
         <div className="mt-5 space-y-1.5">
           <Label htmlFor="resultsAccessCode" className="text-[15px] font-semibold text-gray-900">

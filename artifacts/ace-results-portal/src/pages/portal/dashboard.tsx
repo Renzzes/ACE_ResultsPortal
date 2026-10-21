@@ -288,6 +288,8 @@ export default function PortalDashboardPage() {
               })()
             : null
         }
+        codeExpiresAt={sortedResults.find((r) => r.id === unlockResultId)?.accessCodeExpiresAt ?? null}
+        codeExpired={sortedResults.find((r) => r.id === unlockResultId)?.accessCodeExpired === true}
         onSubmit={(code) => void handleUnlock(code)}
         onClose={() => {
           setUnlockOpen(false);

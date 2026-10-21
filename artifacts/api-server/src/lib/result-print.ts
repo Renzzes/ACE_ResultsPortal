@@ -105,7 +105,19 @@ export type BuildPrintReadyPdfInput = {
   logoPngBytes?: Buffer | null;
   /** When set, shown in the header (Philippine time). */
   timestamp?: PrintTimestamp;
+  /** When the access code expires; shown as "Valid until …" under the code. */
+  codeValidUntil?: Date | null;
 };
+
+/** "Oct 31, 2026" in Philippine time. */
+export function formatValidUntilDate(at: Date): string {
+  return at.toLocaleDateString("en-US", {
+    timeZone: "Asia/Manila",
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  });
+}
 
 /** "Oct 21, 2026, 6:22 PM" in Philippine time, regardless of server timezone. */
 export function formatPrintTimestamp(at: Date): string {
@@ -132,6 +144,9 @@ export async function buildPrintReadyPdf(input: BuildPrintReadyPdfInput): Promis
       ? `${input.timestamp.label}: ${formatPrintTimestamp(input.timestamp.at)}`
       : null,
     documentLabel: input.documentLabel,
+    validUntilLine: input.codeValidUntil
+      ? `${input.codeValidUntil.getTime() <= Date.now() ? "Expired" : "Valid until"} ${formatValidUntilDate(input.codeValidUntil)}`
+      : null,
   };
   if (input.fileType === "pdf") {
     return stampPdfPages(input.originalBytes, header, logoBytes);
@@ -175,6 +190,7 @@ type HeaderContent = {
   staffLabel: string;
   timestampLine: string | null;
   documentLabel: string;
+  validUntilLine: string | null;
 };
 
 type Fonts = { bold: PDFFont; regular: PDFFont };
@@ -320,7 +336,9 @@ function drawBrandedHeader(page: PDFPage, header: HeaderContent, fonts: Fonts, l
   const codeWidth = bold.widthOfTextAtSize(header.accessCode, codeSize);
   const codeBoxW = Math.max(codeWidth + 20, 112);
   const panelW = codeBoxW + 36;
-  const panelH = 40;
+  // The optional "Valid until" line sits under the code box; the panel stays inside the 48 pt band.
+  const validLineH = header.validUntilLine ? 8 : 0;
+  const panelH = 40 + validLineH;
   const panelX = right - panelW;
   const panelY = bandMid - panelH / 2;
   page.drawRectangle({
@@ -334,7 +352,7 @@ function drawBrandedHeader(page: PDFPage, header: HeaderContent, fonts: Fonts, l
   });
   // Lock glyph (body + shackle) — no emoji font dependency.
   const lockX = panelX + 9;
-  const lockY = panelY + 13;
+  const lockY = panelY + validLineH + 13;
   page.drawRectangle({ x: lockX, y: lockY, width: 9, height: 7.5, color: BRAND_MAROON });
   page.drawRectangle({
     x: lockX + 1.75,
@@ -352,7 +370,7 @@ function drawBrandedHeader(page: PDFPage, header: HeaderContent, fonts: Fonts, l
     font: bold,
     color: BRAND_MAROON,
   });
-  const codeBoxY = panelY + 5;
+  const codeBoxY = panelY + validLineH + 5;
   const codeBoxH = 17;
   page.drawRectangle({ x: innerX, y: codeBoxY, width: codeBoxW, height: codeBoxH, color: CODE_BG });
   page.drawText(header.accessCode, {
@@ -362,6 +380,17 @@ function drawBrandedHeader(page: PDFPage, header: HeaderContent, fonts: Fonts, l
     font: bold,
     color: rgb(1, 1, 1),
   });
+  if (header.validUntilLine) {
+    const validSize = 6.5;
+    const validText = fitText(header.validUntilLine, regular, validSize, codeBoxW);
+    page.drawText(validText, {
+      x: innerX + (codeBoxW - regular.widthOfTextAtSize(validText, validSize)) / 2,
+      y: panelY + 4,
+      size: validSize,
+      font: regular,
+      color: BRAND_MAROON,
+    });
+  }
 
   // Text block (title / department / timestamp), centered as a block on the band midline.
   const textMax = panelX - 12 - textLeft;

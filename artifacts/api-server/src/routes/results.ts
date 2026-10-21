@@ -77,6 +77,7 @@ import {
   parseShareWithPatient,
   publishPatientVisibleResultComment,
 } from "../lib/patient-result-comment";
+import { resultAccessCodeExpiresAt } from "../lib/result-access-code-expiry";
 import { ensureCareTeamFromResultAssignment } from "../lib/care-team-sync";
 import type { AuthUser } from "../middlewares/auth";
 
@@ -1306,6 +1307,7 @@ router.get("/results/:id/print-ready", requireAuth, async (req, res): Promise<vo
       accessCode,
       documentLabel: result.originalFileName,
       staffLabel,
+      codeValidUntil: await resultAccessCodeExpiresAt(result),
       timestamp: {
         label: asDownloadRequest ? "Downloaded" : asPreview ? "Generated" : "Printed",
         at: new Date(),

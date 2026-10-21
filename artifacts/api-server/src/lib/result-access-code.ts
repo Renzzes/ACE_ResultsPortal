@@ -12,6 +12,12 @@ import {
   maskEmail,
 } from "./auth";
 import { isPortalEmailConfigured, sendPortalEmailDetailed } from "./portal-email";
+import {
+  accessCodeExpiresAt,
+  expiryForNewCode,
+  formatExpiryForPatient,
+  loadAccessCodeExpiryRule,
+} from "./result-access-code-expiry";
 
 const EMAIL_SUBJECT = "ACE Medical Center Cebu — Document access code";
 
@@ -100,6 +106,15 @@ export function normalizeRecipientEmail(email: string): string {
   return email.trim().toLowerCase();
 }
 
+/** Expiry lookup must never block issuing or emailing a code. */
+async function loadExpiryRuleSafe(resultId: number) {
+  try {
+    return await loadAccessCodeExpiryRule(resultId);
+  } catch {
+    return undefined;
+  }
+}
+
 export async function verifyResultAccessCode(
   result: Pick<ResultRow, "accessCodeHash">,
   accessCode: string,
@@ -113,6 +128,7 @@ function emailBodyForResult(input: {
   accessCode: string;
   category: ResultRow["category"];
   originalFileName: string;
+  validUntil?: Date | null;
 }): string {
   const docLabel = resultCategoryLabel(input.category);
   return [
@@ -122,6 +138,12 @@ function emailBodyForResult(input: {
     `Document: ${input.originalFileName}`,
     "",
     `Access code: ${input.accessCode}`,
+    ...(input.validUntil
+      ? [
+          `Valid until: ${formatExpiryForPatient(input.validUntil)} (Philippine time).`,
+          "After that, use Forgot Access Code in the portal to request a new code.",
+        ]
+      : []),
     "",
     "Sign in to the ACE Results Portal, open Your Diagnostic Results, select this document,",
     "and enter the access code to unlock it. Each document requires its own code.",
@@ -192,6 +214,7 @@ export async function issueResultAccessCode(input: {
         accessCode: existing,
         category: input.result.category,
         originalFileName: input.result.originalFileName,
+        validUntil: accessCodeExpiresAt(input.result, await loadExpiryRuleSafe(input.result.id)),
       }),
     );
     if (!emailResult.accepted) {
@@ -241,6 +264,7 @@ export async function issueResultAccessCode(input: {
       accessCode,
       category: input.result.category,
       originalFileName: input.result.originalFileName,
+      validUntil: expiryForNewCode(new Date(), await loadExpiryRuleSafe(input.result.id)),
     }),
   );
 

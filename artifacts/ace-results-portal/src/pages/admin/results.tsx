@@ -27,45 +27,48 @@ const STATUS = ["", "pending", "released", "archived"] as const;
 const PAGE_SIZE = 30;
 
 const EXPIRY_OPTIONS = [
-  { value: "", label: "Choose expiry…" },
-  { value: "7", label: "7 days after release" },
-  { value: "30", label: "30 days after release" },
-  { value: "60", label: "60 days after release" },
-  { value: "90", label: "90 days after release" },
-  { value: "180", label: "6 months after release" },
-  { value: "365", label: "1 year after release" },
-  { value: "730", label: "2 years after release" },
-  { value: "date", label: "On a specific date…" },
-  { value: "none", label: "No expiry (remove)" },
+  { value: "", label: "Choose code expiry…" },
+  { value: "30", label: "30 days" },
+  { value: "15", label: "15 days" },
+  { value: "7", label: "7 days" },
+  { value: "3", label: "3 days" },
+  { value: "1", label: "1 day" },
+  { value: "custom", label: "Custom (days)…" },
+  { value: "none", label: "Never expires (remove)" },
 ] as const;
+
+const MAX_CUSTOM_DAYS = 365;
 
 type ExpiryItem = {
   resultId: number;
   durationDays: number | null;
+  hasCode: boolean;
   expiresAt: string | null;
-  effectiveExpiresAt: string | null;
   expired: boolean;
 };
 
 type ExpiryLookup = { ready: boolean; message?: string; items: ExpiryItem[] };
 
-function formatDate(iso: string) {
+function formatDateTime(iso: string) {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
-  return date.toLocaleDateString("en-PH", { year: "numeric", month: "short", day: "numeric" });
+  return date.toLocaleString("en-PH", { dateStyle: "medium", timeStyle: "short" });
 }
 
-function expiryLabel(item: ExpiryItem | undefined, status: string) {
-  if (!item) return { text: "No expiry", tone: "text-[#66756C]" };
-  if (item.expired) return { text: `Expired ${item.effectiveExpiresAt ? formatDate(item.effectiveExpiresAt) : ""}`.trim(), tone: "text-[#8B3A46] font-semibold" };
-  if (item.effectiveExpiresAt) return { text: `Until ${formatDate(item.effectiveExpiresAt)}`, tone: "text-[#1F6B45]" };
-  if (item.durationDays != null) {
-    return {
-      text: status === "released" ? `${item.durationDays} days after release` : `${item.durationDays} days after release (not released yet)`,
-      tone: "text-[#66756C]",
-    };
+function dayLabel(days: number) {
+  return `${days} day${days === 1 ? "" : "s"}`;
+}
+
+function expiryLabel(item: ExpiryItem | undefined) {
+  if (!item || item.durationDays == null) return { text: "Never expires", tone: "text-[#66756C]" };
+  if (!item.hasCode) return { text: `${dayLabel(item.durationDays)} · no code yet`, tone: "text-[#66756C]" };
+  if (item.expired && item.expiresAt) {
+    return { text: `Expired ${formatDateTime(item.expiresAt)}`, tone: "text-[#8B3A46] font-semibold" };
   }
-  return { text: "No expiry", tone: "text-[#66756C]" };
+  if (item.expiresAt) {
+    return { text: `${dayLabel(item.durationDays)} · until ${formatDateTime(item.expiresAt)}`, tone: "text-[#1F6B45]" };
+  }
+  return { text: dayLabel(item.durationDays), tone: "text-[#66756C]" };
 }
 
 function errorText(err: unknown, fallback: string) {
@@ -82,7 +85,7 @@ export default function AdminResultsPage() {
   const [openingId, setOpeningId] = useState<number | null>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [expiryChoice, setExpiryChoice] = useState("");
-  const [expiryDate, setExpiryDate] = useState("");
+  const [customDays, setCustomDays] = useState("");
   const [applyTarget, setApplyTarget] = useState<"selected" | "all">("selected");
   const [confirmOpen, setConfirmOpen] = useState(false);
 
@@ -106,9 +109,9 @@ export default function AdminResultsPage() {
   const rowIds = useMemo(() => rows.map((row) => row.id), [rows]);
 
   const expiryQuery = useQuery({
-    queryKey: ["/api/admin/results/portal-expiry", rowIds.join(",")],
+    queryKey: ["/api/admin/results/access-code-expiry", rowIds.join(",")],
     queryFn: () =>
-      customFetch<ExpiryLookup>(`/api/admin/results/portal-expiry?resultIds=${encodeURIComponent(rowIds.join(","))}`),
+      customFetch<ExpiryLookup>(`/api/admin/results/access-code-expiry?resultIds=${encodeURIComponent(rowIds.join(","))}`),
     enabled: rowIds.length > 0,
     refetchOnWindowFocus: false,
   });
@@ -137,52 +140,48 @@ export default function AdminResultsPage() {
       return next;
     });
 
-  const buildRule = (): { durationDays?: number; expiresAt?: string } | null => {
-    if (expiryChoice === "none") return {};
-    if (expiryChoice === "date") {
-      if (!expiryDate) return null;
-      const end = new Date(`${expiryDate}T23:59:59+08:00`);
-      return Number.isNaN(end.getTime()) ? null : { expiresAt: end.toISOString() };
-    }
-    const days = Number(expiryChoice);
-    return Number.isInteger(days) && days > 0 ? { durationDays: days } : null;
+  /** Days for the chosen option; null means "never expires"; undefined means not valid yet. */
+  const chosenDays = (): number | null | undefined => {
+    if (expiryChoice === "none") return null;
+    const raw = expiryChoice === "custom" ? customDays.trim() : expiryChoice;
+    if (!/^\d+$/.test(raw)) return undefined;
+    const days = Number(raw);
+    return days >= 1 && days <= MAX_CUSTOM_DAYS ? days : undefined;
   };
 
   const applyExpiry = useMutation({
     mutationFn: () => {
-      const rule = buildRule() ?? {};
+      const durationDays = chosenDays() ?? null;
       const body =
         applyTarget === "all"
-          ? { allResults: true, ...rule }
-          : { resultIds: [...selected], ...rule };
-      return customFetch<{ updated: number; cleared: boolean }>("/api/admin/results/portal-expiry", {
+          ? { allResults: true, durationDays }
+          : { resultIds: [...selected], durationDays };
+      return customFetch<{ updated: number; cleared: boolean }>("/api/admin/results/access-code-expiry", {
         method: "PUT",
         body: JSON.stringify(body),
       });
     },
     onSuccess: (outcome) => {
       toast({
-        title: outcome.cleared ? "Expiry removed" : "Expiry saved",
+        title: outcome.cleared ? "Access codes set to never expire" : "Access code expiry saved",
         description:
           applyTarget === "all"
             ? "Applied to all results."
             : `Applied to ${selected.size} selected result${selected.size === 1 ? "" : "s"}.`,
       });
       setSelected(new Set());
-      void queryClient.invalidateQueries({ queryKey: ["/api/admin/results/portal-expiry"] });
+      void queryClient.invalidateQueries({ queryKey: ["/api/admin/results/access-code-expiry"] });
     },
     onError: (err) => toast({ title: errorText(err, "Could not save the expiry"), variant: "destructive" }),
   });
 
-  const ruleReady = expiryChoice !== "" && buildRule() != null;
+  const days = chosenDays();
+  const ruleReady = expiryChoice !== "" && days !== undefined;
   const targetReady = applyTarget === "all" || selected.size > 0;
-  const choiceLabel = EXPIRY_OPTIONS.find((option) => option.value === expiryChoice)?.label ?? "";
   const confirmSummary =
-    expiryChoice === "date" && expiryDate
-      ? `Patient Portal access ends on ${formatDate(`${expiryDate}T12:00:00+08:00`)}`
-      : expiryChoice === "none"
-        ? "Patient Portal expiry is removed"
-        : `Patient Portal access ends ${choiceLabel.toLowerCase()}`;
+    days == null
+      ? "Document access codes will never expire"
+      : `Each document access code will be valid for ${dayLabel(days)} after it is issued; current codes get a fresh ${dayLabel(days)} starting now`;
 
   async function openUploadedFile(id: number) {
     setOpeningId(id);
@@ -229,12 +228,12 @@ export default function AdminResultsPage() {
         </div>
 
         <div className="ad-card flex flex-wrap items-center gap-2 rounded-xl px-3 py-2.5">
-          <p className="text-sm font-semibold text-[#17251E]">Patient Portal expiry</p>
+          <p className="text-sm font-semibold text-[#17251E]">Access code expiry</p>
           <select
             value={expiryChoice}
             onChange={(event) => setExpiryChoice(event.target.value)}
             className="h-9 rounded-md border border-[#E3E8E4] bg-white px-2 text-sm"
-            aria-label="Expiry duration"
+            aria-label="Access code expiry"
             disabled={!expiryReady}
           >
             {EXPIRY_OPTIONS.map((option) => (
@@ -243,15 +242,22 @@ export default function AdminResultsPage() {
               </option>
             ))}
           </select>
-          {expiryChoice === "date" ? (
-            <Input
-              type="date"
-              value={expiryDate}
-              min={new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10)}
-              onChange={(event) => setExpiryDate(event.target.value)}
-              className="h-9 w-auto border-[#E3E8E4]"
-              aria-label="Expiry date"
-            />
+          {expiryChoice === "custom" ? (
+            <div className="flex items-center gap-1.5">
+              <Input
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={MAX_CUSTOM_DAYS}
+                step={1}
+                value={customDays}
+                onChange={(event) => setCustomDays(event.target.value)}
+                placeholder="e.g. 45"
+                className="h-9 w-24 border-[#E3E8E4]"
+                aria-label="Custom number of days"
+              />
+              <span className="text-xs text-[#66756C]">days (1–{MAX_CUSTOM_DAYS})</span>
+            </div>
           ) : null}
           <select
             value={applyTarget}
@@ -279,8 +285,8 @@ export default function AdminResultsPage() {
           ) : null}
           <p className="basis-full text-[11px] text-[#66756C]">
             {expiryReady
-              ? "When a result expires, the patient can no longer open it in the Patient Portal. Staff and doctors keep access."
-              : expiryQuery.data?.message ?? "Result expiry is not set up yet."}
+              ? "The countdown starts when the code is issued (existing codes start now). After it expires the patient sees the result but must request a new code. Regenerating a code starts a new countdown. Staff and doctors keep access."
+              : expiryQuery.data?.message ?? "Access code expiry is not set up yet."}
           </p>
         </div>
 
@@ -316,7 +322,7 @@ export default function AdminResultsPage() {
                       onChange={togglePage}
                     />
                   </th>
-                  {["Result", "Patient", "Department", "Status", "Portal expiry", "Uploaded by", ""].map((header) => (
+                  {["Result", "Patient", "Department", "Status", "Code expires", "Uploaded by", ""].map((header) => (
                     <th key={header} className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wide text-[#66756C]">
                       {header}
                     </th>
@@ -325,7 +331,7 @@ export default function AdminResultsPage() {
               </thead>
               <tbody className="divide-y divide-[#E3E8E4]">
                 {rows.map((row) => {
-                  const expiry = expiryLabel(expiryById.get(row.id), String(row.status));
+                  const expiry = expiryLabel(expiryById.get(row.id));
                   return (
                     <tr key={row.id} className={selected.has(row.id) ? "bg-[#F4FAF6]" : undefined}>
                       <td className="px-4 py-3">
@@ -387,13 +393,13 @@ export default function AdminResultsPage() {
       <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Apply Patient Portal expiry?</AlertDialogTitle>
+            <AlertDialogTitle>Apply access code expiry?</AlertDialogTitle>
             <AlertDialogDescription>
-              {confirmSummary} for{" "}
+              Applies to{" "}
               {applyTarget === "all"
                 ? "ALL results in the system"
                 : `${selected.size} selected result${selected.size === 1 ? "" : "s"}`}
-              . Staff and doctors keep access.
+              . {confirmSummary}. Staff and doctors keep access.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

@@ -34,7 +34,7 @@ export const HealthCheckResponse = zod.object({
 
 
 /**
- * Public. Rate limited (20 / 15 minutes → 429).
+ * Public. Rate limited (20 / 15 minutes â†’ 429).
 Requires `portal` channel: `admin`, `staff`, `doctor`, or `patient`.
 The channel is session metadata and does not change the user's role.
 Creates one `auth_sessions` row with `public_id` and `portal`.
@@ -75,7 +75,7 @@ export const LoginResponse = zod.object({
 
 
 /**
- * Public. Rate limited (20 / 15 minutes → 429).
+ * Public. Rate limited (20 / 15 minutes â†’ 429).
 Reads the refresh secret from HttpOnly cookie `ace_rt_<sessionPublicId>` only.
 Rejects a missing, revoked, expired, or portal-less session, and a secret that does not match the stored hash.
 Rotates the refresh secret, keeps the same `public_id`, and returns a new access token whose `sid` is that id.
@@ -726,7 +726,7 @@ export const ListResultsResponse = zod.object({
  * Requires staff access JWT. Roles `super_admin`, `medical_records`, `laboratory`, `radiology`.
 Laboratory may upload `laboratory` only. Radiology may upload imaging categories.
 Multipart field `file` is required. Stored path is application-generated; clients never send filesystem paths.
-Supported types PDF/JPEG/PNG. Maximum size 50 MiB (`RESULT_MAX_FILE_BYTES`). Oversize → 400, not 413.
+Supported types PDF/JPEG/PNG. Maximum size 50 MiB (`RESULT_MAX_FILE_BYTES`). Oversize â†’ 400, not 413.
 
  * @summary Upload a diagnostic result file
  */
@@ -1053,7 +1053,7 @@ export const DownloadResultFileParams = zod.object({
 
 
 /**
- * Public. Rate limited (10 / 15 minutes → 429). Step 1 of registration: verifies Hospital Patient ID + last name + date of birth
+ * Public. Rate limited (10 / 15 minutes â†’ 429). Step 1 of registration: verifies Hospital Patient ID + last name + date of birth
 against LiveDB_ACE (read-only). Returns a short-lived registration token when no portal account exists.
 Does not create an account or issue an access code. Failed verification returns 401. HIS outage returns 503.
 
@@ -1073,7 +1073,7 @@ export const VerifyPortalPatientIdentityResponse = zod.object({
 
 
 /**
- * Public. Rate limited (10 / 15 minutes → 429). Step 2 of registration: requires a valid registration token
+ * Public. Rate limited (10 / 15 minutes â†’ 429). Step 2 of registration: requires a valid registration token
 from verify-identity plus patient-supplied email and password. Creates dbo.patients with HIS demographics and returns a
 one-time access code for viewing results. Email is stored for portal recovery only (not from LiveDB_ACE).
 
@@ -1110,7 +1110,7 @@ export const RegisterPortalPatientResponse = zod.object({
 
 
 /**
- * Public. Rate limited (10 / 15 minutes → 429). Verifies hospital identity, then sends a 6-digit OTP to the
+ * Public. Rate limited (10 / 15 minutes â†’ 429). Verifies hospital identity, then sends a 6-digit OTP to the
 patient's registered portal email when SMTP is configured. Does not reveal whether a portal account exists.
 Accounts without a portal email receive an assisted-recovery response.
 
@@ -1131,7 +1131,7 @@ export const RequestPortalAccessCodeRecoveryResponse = zod.object({
 
 
 /**
- * Public. Rate limited (10 / 15 minutes → 429). Checks the 6-digit code for an active recovery token
+ * Public. Rate limited (10 / 15 minutes â†’ 429). Checks the 6-digit code for an active recovery token
 and marks that recovery transaction as OTP-verified. Does not change the password and does not return the code.
 
  * @summary Verify the password-recovery email code
@@ -1150,7 +1150,7 @@ export const VerifyPortalRecoveryOtpResponse = zod.object({
 
 
 /**
- * Public. Rate limited (10 / 15 minutes → 429). Requires a recovery token whose OTP was already verified, then sets a new portal login password,
+ * Public. Rate limited (10 / 15 minutes â†’ 429). Requires a recovery token whose OTP was already verified, then sets a new portal login password,
 then emails confirmation only after the password is updated. Recovery credentials are single-use.
 
  * @summary Confirm password recovery OTP and set new password
@@ -1173,7 +1173,7 @@ export const ConfirmPortalAccessCodeRecoveryResponse = zod.object({
 
 
 /**
- * Requires portal JWT. Rate limited (20 / 15 minutes → 429).
+ * Requires portal JWT. Rate limited (20 / 15 minutes â†’ 429).
 Validates the per-document (result) access code and returns a short-lived
 unlock token scoped to that resultId for subsequent download/file requests.
 Portal sign-in uses `POST /portal/login` with Hospital Patient ID and password instead.
@@ -1199,7 +1199,7 @@ export const VerifyPatientAccessResponse = zod.object({
 
 /**
  * Requires portal JWT. Recipient is resolved server-side:
-JWT.patientId → patients.id → patients.portal_user_id → users.id.
+JWT.patientId â†’ patients.id â†’ patients.portal_user_id â†’ users.id.
 Never accepts recipient_user_id from the client.
 
  * @summary List notifications for the authenticated Patient Portal user
@@ -1392,7 +1392,7 @@ export const ClosePortalMessageThreadParams = zod.object({
 
 /**
  * Requires portal JWT. Patient identity is derived from JWT.patientId only.
-Requires an activated portal account (portal_user_id → users.role=patient, is_active=1).
+Requires an activated portal account (portal_user_id â†’ users.role=patient, is_active=1).
 HIS demographics are included as read-only fields. Does not expose hashes or portal_user_id.
 
  * @summary Get authenticated patient profile
@@ -1568,7 +1568,9 @@ export const GetPortalResultsResponseItem = zod.object({
   "uploadedAt": zod.string(),
   "dateReleased": zod.string().nullable(),
   "locked": zod.boolean().describe('True when the patient must unlock this result (document access code \/ unlock token) before opening document bytes. Catalog list endpoints may return locked=true for every row while still exposing titles.\n'),
-  "hasAccessCode": zod.boolean().describe('True when a per-document access code has been issued for this result. False for legacy\/unissued documents that remain locked until staff issues a code.\n')
+  "hasAccessCode": zod.boolean().describe('True when a per-document access code has been issued for this result. False for legacy\/unissued documents that remain locked until staff issues a code.\n'),
+  "accessCodeExpiresAt": zod.string().nullish().describe('When this document\'s access code stops working; null when it never expires.'),
+  "accessCodeExpired": zod.boolean().optional().describe('True when the code has expired; the patient must request a new code.')
 })
 export const GetPortalResultsResponse = zod.array(GetPortalResultsResponseItem)
 
@@ -2051,47 +2053,47 @@ export const GetTopActiveUsersResponse = zod.array(GetTopActiveUsersResponseItem
 
 
 /**
- * Requires super_admin. `resultIds` is a comma-separated list (max 200). Results without an
-expiry are omitted. `ready` is false until migration 022 is applied.
+ * Requires super_admin. `resultIds` is a comma-separated list (max 200). `ready` is false until
+migration 022 is applied. `expiresAt` is null when the code never expires or no code is issued.
 
- * @summary Patient Portal expiry for the listed results
+ * @summary Document access code expiry for the listed results
  */
-export const GetAdminResultsPortalExpiryQueryParams = zod.object({
+export const GetAdminResultsAccessCodeExpiryQueryParams = zod.object({
   "resultIds": zod.coerce.string().optional()
 })
 
-export const GetAdminResultsPortalExpiryResponse = zod.object({
+export const GetAdminResultsAccessCodeExpiryResponse = zod.object({
   "ready": zod.boolean(),
   "message": zod.string().optional(),
   "items": zod.array(zod.object({
   "resultId": zod.number(),
   "durationDays": zod.number().nullable(),
+  "hasCode": zod.boolean(),
   "expiresAt": zod.string().nullable(),
-  "effectiveExpiresAt": zod.string().nullable(),
   "expired": zod.boolean()
 }))
 })
 
 
 /**
- * Requires super_admin. Send `resultIds` or `allResults: true`, plus either `durationDays`
-(counted from the release date) or `expiresAt`. Omit both to remove the expiry.
-Expired results cannot be listed, unlocked or downloaded in the Patient Portal; staff access is unchanged.
+ * Requires super_admin. Send `resultIds` or `allResults: true`, plus `durationDays` (1-365).
+Omit `durationDays` (or send null) so codes never expire. Setting a lifetime gives existing
+codes a fresh window starting now; regenerated codes always get a full window.
+Expired codes cannot unlock or download in the Patient Portal; staff access is unchanged.
 
- * @summary Set or remove Patient Portal expiry for selected or all results
+ * @summary Set or remove the access code lifetime for selected or all results
  */
-export const setAdminResultsPortalExpiryBodyDurationDaysMax = 3650;
+export const setAdminResultsAccessCodeExpiryBodyDurationDaysMax = 365;
 
 
 
-export const SetAdminResultsPortalExpiryBody = zod.object({
+export const SetAdminResultsAccessCodeExpiryBody = zod.object({
   "resultIds": zod.array(zod.number()).optional(),
   "allResults": zod.boolean().optional(),
-  "durationDays": zod.number().min(1).max(setAdminResultsPortalExpiryBodyDurationDaysMax).nullish(),
-  "expiresAt": zod.string().nullish()
+  "durationDays": zod.number().min(1).max(setAdminResultsAccessCodeExpiryBodyDurationDaysMax).nullish()
 })
 
-export const SetAdminResultsPortalExpiryResponse = zod.object({
+export const SetAdminResultsAccessCodeExpiryResponse = zod.object({
   "updated": zod.number(),
   "cleared": zod.boolean()
 })

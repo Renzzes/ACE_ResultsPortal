@@ -99,7 +99,7 @@ export function clearStoredPortalResultsAccessCodeOnLock(): void {
 export async function unlockPortalResult(
   resultId: number,
   accessCode: string,
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; error?: string; code?: string }> {
   const response = await fetch("/api/portal/verify", {
     method: "POST",
     headers: {
@@ -110,12 +110,13 @@ export async function unlockPortalResult(
   });
   const data = (await response.json().catch(() => ({}))) as {
     error?: string;
+    code?: string;
     unlocked?: boolean;
     resultId?: number;
     unlockToken?: string;
   };
   if (!response.ok || data.unlocked !== true) {
-    return { ok: false, error: data.error ?? "Invalid access code." };
+    return { ok: false, error: data.error ?? "Invalid access code.", code: data.code };
   }
   setStoredPortalResultAccessCode(resultId, accessCode);
   if (typeof data.unlockToken === "string" && data.unlockToken.trim()) {
@@ -216,6 +217,12 @@ export function portalDocumentOpenErrorMessage(err: unknown): {
   if (err instanceof ApiError) {
     const data = err.data as { code?: string; error?: string } | null;
     const code = data?.code;
+    if (code === "ACCESS_CODE_EXPIRED") {
+      return {
+        title: "Access code expired",
+        description: data?.error ?? "This document's access code has expired. Request a new code to open it.",
+      };
+    }
     if (err.status === 403 || code === "RESULTS_LOCKED") {
       return {
         title: "Document still locked",

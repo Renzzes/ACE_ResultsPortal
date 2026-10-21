@@ -21,8 +21,10 @@ JSON errors use `{ "error": string }`. Oversized uploads return **400**, not 413
 
  * OpenAPI spec version: 0.1.0
  */
+import type { GetAdminResultsAccessCodeExpiry200ItemsItem } from './getAdminResultsAccessCodeExpiry200ItemsItem';
 
-export type SetAdminResultsPortalExpiry200 = {
-  updated: number;
-  cleared: boolean;
+export type GetAdminResultsAccessCodeExpiry200 = {
+  ready: boolean;
+  message?: string;
+  items: GetAdminResultsAccessCodeExpiry200ItemsItem[];
 };

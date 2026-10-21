@@ -127,6 +127,7 @@ export default function PortalResultsPage() {
     setUnlockBusy(false);
     if (!outcome.ok) {
       setUnlockError(outcome.error ?? "Invalid access code.");
+      if (outcome.code === "ACCESS_CODE_EXPIRED") void resultsQuery.refetch();
       return;
     }
     const target = (resultsQuery.data ?? []).find((row) => row.id === unlockResultId);
@@ -160,15 +161,11 @@ export default function PortalResultsPage() {
     });
   }, [category, resultsQuery.data, searchQuery]);
 
-  const unlockDocumentTitle =
-    unlockResultId != null
-      ? (() => {
-          const row = (resultsQuery.data ?? []).find((r) => r.id === unlockResultId);
-          return row
-            ? `${resultCategoryLabel(row.category)} · ${row.originalFileName}`
-            : null;
-        })()
-      : null;
+  const unlockRow =
+    unlockResultId != null ? (resultsQuery.data ?? []).find((r) => r.id === unlockResultId) ?? null : null;
+  const unlockDocumentTitle = unlockRow
+    ? `${resultCategoryLabel(unlockRow.category)} · ${unlockRow.originalFileName}`
+    : null;
 
   if (!portalAuth.patient || !portalAuth.token) {
     return <Redirect to="/login" />;
@@ -184,6 +181,8 @@ export default function PortalResultsPage() {
         requestMessage={requestMessage}
         requestSucceeded={requestSucceeded}
         documentTitle={unlockDocumentTitle}
+        codeExpiresAt={unlockRow?.accessCodeExpiresAt ?? null}
+        codeExpired={unlockRow?.accessCodeExpired === true}
         defaultEmail={typeof portalAuth.patient?.email === "string" ? portalAuth.patient.email : null}
         onSubmit={(code) => void handleUnlock(code)}
         onClose={handleCloseUnlock}
@@ -246,7 +245,8 @@ export default function PortalResultsPage() {
           <div className="space-y-3">
             {resultList.map((result) => {
               const sizeLabel = formatFileSize(result.fileSizeBytes);
-              const unlocked = isResultUnlocked(result.id);
+              const codeExpired = result.accessCodeExpired === true;
+              const unlocked = !codeExpired && isResultUnlocked(result.id);
               return (
                 <article
                   key={result.id}
@@ -275,6 +275,13 @@ export default function PortalResultsPage() {
                           <span>Released {formatPortalDate(resultReleasedAt(result))}</span>
                           <span className="font-semibold text-[#2F7D4A]">{resultStatusLabel(result.status)}</span>
                           {sizeLabel && <span>{sizeLabel}</span>}
+                          {codeExpired ? (
+                            <span className="rounded-full bg-[#FBECEF] px-2 py-0.5 font-semibold text-[#A20F2F]">
+                              Code expired{result.accessCodeExpiresAt ? ` ${formatPortalDate(result.accessCodeExpiresAt)}` : ""}
+                            </span>
+                          ) : result.accessCodeExpiresAt ? (
+                            <span className="text-[#8E5B00]">Code valid until {formatPortalDate(result.accessCodeExpiresAt)}</span>
+                          ) : null}
                         </div>
                         {result.remarks && (
                           <p className="mt-1 text-xs italic text-[#64706A]">{result.remarks}</p>
@@ -289,7 +296,7 @@ export default function PortalResultsPage() {
                           className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md bg-[#FBECEF] px-3 py-2 text-[12px] font-semibold text-[#A20F2F] sm:flex-none"
                         >
                           <Lock className="h-4 w-4" />
-                          Locked — Unlock to view
+                          {codeExpired ? "Code expired — Request new code" : "Locked — Unlock to view"}
                         </button>
                       ) : (
                         <>

@@ -28,8 +28,8 @@ export { ResultReviewSchemaError } from "./repos/result-reviews";
 export type { ResultReview } from "./repos/result-reviews";
 export * as prescriptionsRepo from "./repos/prescriptions";
 export * as physicianNotesRepo from "./repos/physician-notes";
-export * as resultPortalExpiryRepo from "./repos/result-portal-expiry";
-export type { ResultPortalExpiry } from "./repos/result-portal-expiry";
+export * as resultAccessCodeExpiryRepo from "./repos/result-access-code-expiry";
+export type { ResultAccessCodeExpiryRule } from "./repos/result-access-code-expiry";
 export type { PhysicianNoteRow } from "./repos/physician-notes";
 export type {
   CreatePrescriptionInput,

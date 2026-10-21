@@ -15,10 +15,12 @@ import {
   MAX_NOTE_HTML_LENGTH,
 } from "../../artifacts/api-server/src/lib/note-html";
 import {
-  effectivePortalExpiry,
-  isPortalExpiredAt,
-  parsePortalExpiryRequest,
-} from "../../artifacts/api-server/src/lib/result-portal-expiry";
+  accessCodeExpiresAt,
+  accessCodeExpiredError,
+  expiryForNewCode,
+  isExpiredAt,
+  parseAccessCodeExpiryRequest,
+} from "../../artifacts/api-server/src/lib/result-access-code-expiry";
 import { buildResultCommentNotification } from "../../artifacts/api-server/src/lib/patient-result-comment";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -133,45 +135,101 @@ test("doctor comments default to Share with patient and report delivery", () => 
   assert.equal((thread.match(/\.\.\.input\.notification,/g) ?? []).length, 2);
 });
 
-test("portal expiry: rule parsing and effective dates", () => {
-  const now = new Date("2026-10-21T00:00:00Z");
-  assert.equal(parsePortalExpiryRequest({}, now).ok, false);
-  assert.equal(parsePortalExpiryRequest({ resultIds: [1], durationDays: 0 }, now).ok, false);
-  assert.equal(parsePortalExpiryRequest({ resultIds: [1], durationDays: 30, expiresAt: "2027-01-01" }, now).ok, false);
-  assert.equal(parsePortalExpiryRequest({ resultIds: [1], expiresAt: "2026-01-01" }, now).ok, false);
-  const days = parsePortalExpiryRequest({ resultIds: [3, 3, "4", -1], durationDays: 30 }, now);
-  assert.deepEqual(days.ok && days.target, { all: false, resultIds: [3, 4] });
-  const all = parsePortalExpiryRequest({ allResults: true }, now);
-  assert.ok(all.ok && all.target.all && all.rule.durationDays == null && all.rule.expiresAt == null);
-
-  const released = { dateReleased: new Date("2026-10-01T00:00:00Z") };
-  const byDays = effectivePortalExpiry(released, { durationDays: 30, expiresAt: null });
-  assert.equal(byDays?.toISOString(), "2026-10-31T00:00:00.000Z");
-  assert.equal(isPortalExpiredAt(byDays, now), false);
-  assert.equal(isPortalExpiredAt(byDays, new Date("2026-11-01T00:00:00Z")), true);
-  assert.equal(effectivePortalExpiry({ dateReleased: null }, { durationDays: 30, expiresAt: null }), null);
-  const exact = new Date("2026-12-25T00:00:00Z");
-  assert.equal(effectivePortalExpiry(released, { durationDays: 30, expiresAt: exact }), exact);
-  assert.equal(effectivePortalExpiry(released, undefined), null);
+test("access code expiry: request parsing", () => {
+  assert.equal(parseAccessCodeExpiryRequest({}).ok, false);
+  for (const bad of [0, 366, 2.5, "abc", -3]) {
+    assert.equal(parseAccessCodeExpiryRequest({ resultIds: [1], durationDays: bad }).ok, false, String(bad));
+  }
+  for (const good of [30, 15, 7, 3, 1, 45, 365]) {
+    const parsed = parseAccessCodeExpiryRequest({ resultIds: [1], durationDays: good });
+    assert.ok(parsed.ok && parsed.durationDays === good, String(good));
+  }
+  const ids = parseAccessCodeExpiryRequest({ resultIds: [3, 3, "4", -1], durationDays: 7 });
+  assert.deepEqual(ids.ok && ids.target, { all: false, resultIds: [3, 4] });
+  const never = parseAccessCodeExpiryRequest({ allResults: true, durationDays: null });
+  assert.ok(never.ok && never.target.all && never.durationDays == null);
 });
 
-test("expired results are blocked everywhere in the Patient Portal", () => {
-  const portal = read("artifacts/api-server/src/routes/portal.ts");
-  assert.ok((portal.match(/await isResultPortalExpired\(/g) ?? []).length >= 4, "verify, download, file, access-code request");
-  assert.ok((portal.match(/filterPortalUnexpired\(/g) ?? []).length >= 2, "results list and care history");
+test("access code expiry: window starts at issue, or when the rule is set for older codes", () => {
+  const day = 24 * 60 * 60 * 1000;
+  const issued = new Date("2026-10-01T00:00:00Z");
+  const ruleSet = new Date("2026-10-21T00:00:00Z");
+  const code = { accessCodeHash: "synthetic-hash", accessCodeIssuedAt: issued };
+
+  // Existing code: fresh window from when the admin set the rule.
+  const fromRule = accessCodeExpiresAt(code, { durationDays: 7, setAt: ruleSet });
+  assert.equal(fromRule?.toISOString(), new Date(ruleSet.getTime() + 7 * day).toISOString());
+  // Regenerated after the rule: full window from the new issue time.
+  const regenerated = { accessCodeHash: "synthetic-hash-2", accessCodeIssuedAt: new Date("2026-10-25T00:00:00Z") };
+  assert.equal(
+    accessCodeExpiresAt(regenerated, { durationDays: 3, setAt: ruleSet })?.toISOString(),
+    "2026-10-28T00:00:00.000Z",
+  );
+  // No rule → never expires; no code → nothing to expire.
+  assert.equal(accessCodeExpiresAt(code, undefined), null);
+  assert.equal(accessCodeExpiresAt({ accessCodeHash: null, accessCodeIssuedAt: null }, { durationDays: 1, setAt: ruleSet }), null);
+
+  assert.equal(isExpiredAt(fromRule, new Date("2026-10-27T23:59:59Z")), false);
+  assert.equal(isExpiredAt(fromRule, new Date("2026-10-28T00:00:00Z")), true);
+  assert.equal(isExpiredAt(null), false);
+  assert.equal(expiryForNewCode(ruleSet, { durationDays: 1, setAt: ruleSet })?.toISOString(), "2026-10-22T00:00:00.000Z");
+  assert.match(accessCodeExpiredError(fromRule!), /expired on .*2026.*Forgot Access Code/);
+});
+
+test("expired codes cannot unlock or download, but results stay listed and codes can be re-requested", () => {
+  const portal = read("artifacts/api-server/src/routes/portal.ts").replace(/\r\n/g, "\n");
+  const section = (from: string, to: string) => {
+    const start = portal.indexOf(from);
+    assert.ok(start >= 0, `missing ${from}`);
+    return portal.slice(start, portal.indexOf(to, start));
+  };
+  const verify = section('router.post("/portal/verify"', 'router.post("/portal/results/unlock"');
+  assert.match(verify, /code: "ACCESS_CODE_EXPIRED"/);
+  assert.ok(verify.indexOf("ACCESS_CODE_EXPIRED") < verify.indexOf("verifyResultAccessCode("), "expiry is checked before the code");
+  assert.match(section('router.get("/portal/results/:id/download"', 'router.get("/portal/file/:token"'), /code: "ACCESS_CODE_EXPIRED"/);
+  assert.match(section('router.get("/portal/file/:token"', 'router.post("/portal/change-password"'), /code: "ACCESS_CODE_EXPIRED"/);
+  const list = section('router.get("/portal/results"', 'router.get("/portal/medications"');
+  assert.match(list, /accessCodeExpiresAt: codeExpiresAt \? codeExpiresAt\.toISOString\(\) : null/);
+  assert.match(list, /accessCodeExpired: isExpiredAt\(codeExpiresAt, now\)/);
+  assert.doesNotMatch(portal, /filterPortalUnexpired|RESULT_PORTAL_EXPIRED/);
+  assert.doesNotMatch(section('router.post("/portal/request-access-code"', 'router.post("/portal/logout"'), /ACCESS_CODE_EXPIRED/);
+
   const admin = read("artifacts/api-server/src/routes/admin.ts");
-  assert.match(admin, /router\.put\("\/admin\/results\/portal-expiry", requireAuth, requireRole\("super_admin"\)/);
-  assert.match(admin, /router\.get\("\/admin\/results\/portal-expiry", requireAuth, requireRole\("super_admin"\)/);
-  assert.match(read("docs/migration/sql/022_result_portal_expiry.sql"), /ON DELETE CASCADE/);
+  assert.match(admin, /router\.put\("\/admin\/results\/access-code-expiry", requireAuth, requireRole\("super_admin"\)/);
+  assert.match(admin, /router\.get\("\/admin\/results\/access-code-expiry", requireAuth, requireRole\("super_admin"\)/);
+  const sqlText = read("docs/migration/sql/022_result_access_code_expiry.sql");
+  assert.match(sqlText, /CREATE TABLE dbo\.result_access_code_expiry/);
+  assert.match(sqlText, /CHECK \(duration_days BETWEEN 1 AND 365\)/);
+  assert.match(sqlText, /ON DELETE CASCADE/);
+  assert.equal(fs.existsSync(path.join(root, "docs/migration/sql/022_result_portal_expiry.sql")), false);
 });
 
-test("admin Results Management offers row checkboxes, select all and an expiry dropdown", () => {
+test("code expiry shows on the print header, the email and the patient portal", () => {
+  const print = read("artifacts/api-server/src/lib/result-print.ts");
+  assert.match(print, /"Expired" : "Valid until"/);
+  assert.match(read("artifacts/api-server/src/routes/results.ts"), /codeValidUntil: await resultAccessCodeExpiresAt\(result\)/);
+  const email = read("artifacts/api-server/src/lib/result-access-code.ts");
+  assert.match(email, /Valid until: \$\{formatExpiryForPatient\(input\.validUntil\)\}/);
+  const dialog = read("artifacts/ace-results-portal/src/components/portal/results-unlock-dialog.tsx");
+  assert.match(dialog, /This access code has expired/);
+  assert.match(dialog, /valid until \$\{expiryText\}/);
+  const page = read("artifacts/ace-results-portal/src/pages/portal/results.tsx");
+  assert.match(page, /Code expired — Request new code/);
+  assert.match(page, /codeExpired=\{unlockRow\?\.accessCodeExpired === true\}/);
+});
+
+test("admin Results Management offers row checkboxes, select all and code expiry presets", () => {
   const page = read("artifacts/ace-results-portal/src/pages/admin/results.tsx");
   assert.match(page, /aria-label="Select all results on this page"/);
-  assert.match(page, /aria-label="Expiry duration"/);
+  assert.match(page, /aria-label="Access code expiry"/);
+  for (const value of ["30", "15", "7", "3", "1", "custom", "none"]) {
+    assert.match(page, new RegExp(`\\{ value: "${value}", label:`), value);
+  }
+  assert.match(page, /aria-label="Custom number of days"/);
   assert.match(page, /<option value="all">ALL results<\/option>/);
-  assert.match(page, /allResults: true/);
-  assert.doesNotMatch(page, /ADMIN_PENDING_RESULTS/);
+  assert.match(page, /allResults: true, durationDays/);
+  assert.match(page, /\/api\/admin\/results\/access-code-expiry/);
+  assert.doesNotMatch(page, /ADMIN_PENDING_RESULTS|portal-expiry/);
 });
 
 test("staff patient page preview shows the result's assigned physicians", () => {

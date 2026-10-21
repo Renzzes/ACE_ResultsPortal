@@ -35,10 +35,12 @@ import { getFilePath, storedFileExists } from "../lib/storage";
 import { denyAccess, logAudit, logAuditBestEffort } from "../lib/audit";
 import { canPortalAccessResult } from "../lib/result-access";
 import {
-  RESULT_PORTAL_EXPIRED_ERROR,
-  filterPortalUnexpired,
-  isResultPortalExpired,
-} from "../lib/result-portal-expiry";
+  accessCodeExpiredError,
+  accessCodeExpiresAt,
+  isExpiredAt,
+  loadAccessCodeExpiryRules,
+  resultAccessCodeExpiresAt,
+} from "../lib/result-access-code-expiry";
 import { formatPrescription } from "../lib/format-prescription";
 import { resolvePortalPatientForLogin } from "../lib/portal-registration";
 import { resolveActivePortalAccount } from "../lib/portal-activation";
@@ -427,12 +429,13 @@ router.post("/portal/verify", requirePortalAuth, portalLimiter, async (req, res)
     res.status(404).json({ error: "Result not found or not yet released" });
     return;
   }
-  if (await isResultPortalExpired(result)) {
-    res.status(403).json({ error: RESULT_PORTAL_EXPIRED_ERROR, code: "RESULT_PORTAL_EXPIRED" });
-    return;
-  }
   if (!result.accessCodeHash) {
     res.status(409).json({ error: "This document does not have an access code yet. Contact hospital staff." });
+    return;
+  }
+  const verifyExpiresAt = await resultAccessCodeExpiresAt(result);
+  if (verifyExpiresAt && isExpiredAt(verifyExpiresAt)) {
+    res.status(403).json({ error: accessCodeExpiredError(verifyExpiresAt), code: "ACCESS_CODE_EXPIRED" });
     return;
   }
 
@@ -840,9 +843,7 @@ router.get("/portal/care-history", requirePortalAuth, async (req, res): Promise<
       patient.patientHisId,
       hospitalTodayIso(),
     ),
-    resultsRepo
-      .listResultsForPatient(jwtPatientId, { status: "released" })
-      .then((rows) => filterPortalUnexpired(rows)),
+    resultsRepo.listResultsForPatient(jwtPatientId, { status: "released" }),
     (async () => {
       if (!(await prescriptionsRepo.schemaReady())) {
         return { kind: "unconfigured" as const, rows: [] };
@@ -967,26 +968,31 @@ router.get("/portal/results", requirePortalAuth, async (req, res): Promise<void>
     return;
   }
 
-  const results = await filterPortalUnexpired(
-    await resultsRepo.listResultsForPatient(req.portalUser!.patientId, {
-      status: "released",
-    }),
-  );
+  const results = await resultsRepo.listResultsForPatient(req.portalUser!.patientId, {
+    status: "released",
+  });
+  const expiryRules = await loadAccessCodeExpiryRules(results.map((r) => r.id));
+  const now = new Date();
   res.json(
-    results.map((r) => ({
-      id: r.id,
-      category: r.category,
-      originalFileName: r.originalFileName,
-      fileType: r.fileType,
-      fileSizeBytes: r.fileSizeBytes ?? 0,
-      status: r.status,
-      remarks: r.remarks ?? null,
-      uploadedAt: r.uploadedAt.toISOString(),
-      dateReleased: r.dateReleased ? r.dateReleased.toISOString() : null,
-      // Legacy docs without an issued code stay locked until staff issues one.
-      locked: true,
-      hasAccessCode: Boolean(r.accessCodeHash),
-    })),
+    results.map((r) => {
+      const codeExpiresAt = accessCodeExpiresAt(r, expiryRules.get(r.id));
+      return {
+        id: r.id,
+        category: r.category,
+        originalFileName: r.originalFileName,
+        fileType: r.fileType,
+        fileSizeBytes: r.fileSizeBytes ?? 0,
+        status: r.status,
+        remarks: r.remarks ?? null,
+        uploadedAt: r.uploadedAt.toISOString(),
+        dateReleased: r.dateReleased ? r.dateReleased.toISOString() : null,
+        // Legacy docs without an issued code stay locked until staff issues one.
+        locked: true,
+        hasAccessCode: Boolean(r.accessCodeHash),
+        accessCodeExpiresAt: codeExpiresAt ? codeExpiresAt.toISOString() : null,
+        accessCodeExpired: isExpiredAt(codeExpiresAt, now),
+      };
+    }),
   );
 });
 
@@ -1074,8 +1080,9 @@ router.get("/portal/results/:id/download", requirePortalAuth, async (req, res): 
     res.status(404).json({ error: "Result not found or not yet released", code: "RESULT_UNAVAILABLE" });
     return;
   }
-  if (await isResultPortalExpired(result)) {
-    res.status(403).json({ error: RESULT_PORTAL_EXPIRED_ERROR, code: "RESULT_PORTAL_EXPIRED" });
+  const codeExpiresAt = await resultAccessCodeExpiresAt(result);
+  if (codeExpiresAt && isExpiredAt(codeExpiresAt)) {
+    res.status(403).json({ error: accessCodeExpiredError(codeExpiresAt), code: "ACCESS_CODE_EXPIRED" });
     return;
   }
 
@@ -1132,8 +1139,9 @@ router.get("/portal/file/:token", async (req, res): Promise<void> => {
     });
     return;
   }
-  if (await isResultPortalExpired(result)) {
-    res.status(403).json({ error: RESULT_PORTAL_EXPIRED_ERROR, code: "RESULT_PORTAL_EXPIRED" });
+  const fileCodeExpiresAt = await resultAccessCodeExpiresAt(result);
+  if (fileCodeExpiresAt && isExpiredAt(fileCodeExpiresAt)) {
+    res.status(403).json({ error: accessCodeExpiredError(fileCodeExpiresAt), code: "ACCESS_CODE_EXPIRED" });
     return;
   }
 
@@ -1249,10 +1257,6 @@ router.post("/portal/request-access-code", requirePortalAuth, portalLimiter, asy
     requestedResult = await resultsRepo.findResultById(resultId);
     if (!requestedResult || !canPortalAccessResult(requestedResult, req.portalUser!.patientId)) {
       res.status(404).json({ error: "Result not found or not yet released" });
-      return;
-    }
-    if (await isResultPortalExpired(requestedResult)) {
-      res.status(403).json({ error: RESULT_PORTAL_EXPIRED_ERROR, code: "RESULT_PORTAL_EXPIRED" });
       return;
     }
   }

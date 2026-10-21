@@ -57,8 +57,8 @@ import type {
   DownloadUrlResponse,
   ErrorResponse,
   ForbiddenResponse,
-  GetAdminResultsPortalExpiry200,
-  GetAdminResultsPortalExpiryParams,
+  GetAdminResultsAccessCodeExpiry200,
+  GetAdminResultsAccessCodeExpiryParams,
   GetMessageUnreadCount200,
   GetNotificationUnreadCount200,
   GetPatientAccessCodeRequest200,
@@ -120,8 +120,8 @@ import type {
   SendPortalMessageBody,
   SendThreadMessageBody,
   SessionRefreshResponse,
-  SetAdminResultsPortalExpiry200,
-  SetAdminResultsPortalExpiryBody,
+  SetAdminResultsAccessCodeExpiry200,
+  SetAdminResultsAccessCodeExpiryBody,
   TooManyRequestsResponse,
   UnauthorizedResponse,
   UpdatePatientContactBody,
@@ -235,7 +235,7 @@ export const getLoginUrl = () => {
 }
 
 /**
- * Public. Rate limited (20 / 15 minutes → 429).
+ * Public. Rate limited (20 / 15 minutes â†’ 429).
 Requires `portal` channel: `admin`, `staff`, `doctor`, or `patient`.
 The channel is session metadata and does not change the user's role.
 Creates one `auth_sessions` row with `public_id` and `portal`.
@@ -316,7 +316,7 @@ export const getRefreshAuthSessionUrl = (sessionPublicId: string,) => {
 }
 
 /**
- * Public. Rate limited (20 / 15 minutes → 429).
+ * Public. Rate limited (20 / 15 minutes â†’ 429).
 Reads the refresh secret from HttpOnly cookie `ace_rt_<sessionPublicId>` only.
 Rejects a missing, revoked, expired, or portal-less session, and a secret that does not match the stored hash.
 Rotates the refresh secret, keeps the same `public_id`, and returns a new access token whose `sid` is that id.
@@ -2164,7 +2164,7 @@ export const getUploadResultUrl = () => {
  * Requires staff access JWT. Roles `super_admin`, `medical_records`, `laboratory`, `radiology`.
 Laboratory may upload `laboratory` only. Radiology may upload imaging categories.
 Multipart field `file` is required. Stored path is application-generated; clients never send filesystem paths.
-Supported types PDF/JPEG/PNG. Maximum size 50 MiB (`RESULT_MAX_FILE_BYTES`). Oversize → 400, not 413.
+Supported types PDF/JPEG/PNG. Maximum size 50 MiB (`RESULT_MAX_FILE_BYTES`). Oversize â†’ 400, not 413.
 
  * @summary Upload a diagnostic result file
  */
@@ -2870,7 +2870,7 @@ export const getVerifyPortalPatientIdentityUrl = () => {
 }
 
 /**
- * Public. Rate limited (10 / 15 minutes → 429). Step 1 of registration: verifies Hospital Patient ID + last name + date of birth
+ * Public. Rate limited (10 / 15 minutes â†’ 429). Step 1 of registration: verifies Hospital Patient ID + last name + date of birth
 against LiveDB_ACE (read-only). Returns a short-lived registration token when no portal account exists.
 Does not create an account or issue an access code. Failed verification returns 401. HIS outage returns 503.
 
@@ -2945,7 +2945,7 @@ export const getRegisterPortalPatientUrl = () => {
 }
 
 /**
- * Public. Rate limited (10 / 15 minutes → 429). Step 2 of registration: requires a valid registration token
+ * Public. Rate limited (10 / 15 minutes â†’ 429). Step 2 of registration: requires a valid registration token
 from verify-identity plus patient-supplied email and password. Creates dbo.patients with HIS demographics and returns a
 one-time access code for viewing results. Email is stored for portal recovery only (not from LiveDB_ACE).
 
@@ -3020,7 +3020,7 @@ export const getRequestPortalAccessCodeRecoveryUrl = () => {
 }
 
 /**
- * Public. Rate limited (10 / 15 minutes → 429). Verifies hospital identity, then sends a 6-digit OTP to the
+ * Public. Rate limited (10 / 15 minutes â†’ 429). Verifies hospital identity, then sends a 6-digit OTP to the
 patient's registered portal email when SMTP is configured. Does not reveal whether a portal account exists.
 Accounts without a portal email receive an assisted-recovery response.
 
@@ -3095,7 +3095,7 @@ export const getVerifyPortalRecoveryOtpUrl = () => {
 }
 
 /**
- * Public. Rate limited (10 / 15 minutes → 429). Checks the 6-digit code for an active recovery token
+ * Public. Rate limited (10 / 15 minutes â†’ 429). Checks the 6-digit code for an active recovery token
 and marks that recovery transaction as OTP-verified. Does not change the password and does not return the code.
 
  * @summary Verify the password-recovery email code
@@ -3169,7 +3169,7 @@ export const getConfirmPortalAccessCodeRecoveryUrl = () => {
 }
 
 /**
- * Public. Rate limited (10 / 15 minutes → 429). Requires a recovery token whose OTP was already verified, then sets a new portal login password,
+ * Public. Rate limited (10 / 15 minutes â†’ 429). Requires a recovery token whose OTP was already verified, then sets a new portal login password,
 then emails confirmation only after the password is updated. Recovery credentials are single-use.
 
  * @summary Confirm password recovery OTP and set new password
@@ -3243,7 +3243,7 @@ export const getVerifyPatientAccessUrl = () => {
 }
 
 /**
- * Requires portal JWT. Rate limited (20 / 15 minutes → 429).
+ * Requires portal JWT. Rate limited (20 / 15 minutes â†’ 429).
 Validates the per-document (result) access code and returns a short-lived
 unlock token scoped to that resultId for subsequent download/file requests.
 Portal sign-in uses `POST /portal/login` with Hospital Patient ID and password instead.
@@ -3327,7 +3327,7 @@ export const getListPortalNotificationsUrl = (params?: ListPortalNotificationsPa
 
 /**
  * Requires portal JWT. Recipient is resolved server-side:
-JWT.patientId → patients.id → patients.portal_user_id → users.id.
+JWT.patientId â†’ patients.id â†’ patients.portal_user_id â†’ users.id.
 Never accepts recipient_user_id from the client.
 
  * @summary List notifications for the authenticated Patient Portal user
@@ -4310,7 +4310,7 @@ export const getGetPortalProfileUrl = () => {
 
 /**
  * Requires portal JWT. Patient identity is derived from JWT.patientId only.
-Requires an activated portal account (portal_user_id → users.role=patient, is_active=1).
+Requires an activated portal account (portal_user_id â†’ users.role=patient, is_active=1).
 HIS demographics are included as read-only fields. Does not expose hashes or portal_user_id.
 
  * @summary Get authenticated patient profile
@@ -6371,7 +6371,7 @@ export function useGetTopActiveUsers<TData = Awaited<ReturnType<typeof getTopAct
 
 
 
-export const getGetAdminResultsPortalExpiryUrl = (params?: GetAdminResultsPortalExpiryParams,) => {
+export const getGetAdminResultsAccessCodeExpiryUrl = (params?: GetAdminResultsAccessCodeExpiryParams,) => {
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {
@@ -6383,18 +6383,18 @@ export const getGetAdminResultsPortalExpiryUrl = (params?: GetAdminResultsPortal
 
   const stringifiedParams = normalizedParams.toString();
 
-  return stringifiedParams.length > 0 ? `/api/admin/results/portal-expiry?${stringifiedParams}` : `/api/admin/results/portal-expiry`
+  return stringifiedParams.length > 0 ? `/api/admin/results/access-code-expiry?${stringifiedParams}` : `/api/admin/results/access-code-expiry`
 }
 
 /**
- * Requires super_admin. `resultIds` is a comma-separated list (max 200). Results without an
-expiry are omitted. `ready` is false until migration 022 is applied.
+ * Requires super_admin. `resultIds` is a comma-separated list (max 200). `ready` is false until
+migration 022 is applied. `expiresAt` is null when the code never expires or no code is issued.
 
- * @summary Patient Portal expiry for the listed results
+ * @summary Document access code expiry for the listed results
  */
-export const getAdminResultsPortalExpiry = async (params?: GetAdminResultsPortalExpiryParams, options?: RequestInit): Promise<GetAdminResultsPortalExpiry200> => {
+export const getAdminResultsAccessCodeExpiry = async (params?: GetAdminResultsAccessCodeExpiryParams, options?: RequestInit): Promise<GetAdminResultsAccessCodeExpiry200> => {
 
-  return customFetch<GetAdminResultsPortalExpiry200>(getGetAdminResultsPortalExpiryUrl(params),
+  return customFetch<GetAdminResultsAccessCodeExpiry200>(getGetAdminResultsAccessCodeExpiryUrl(params),
   {
     ...options,
     method: 'GET'
@@ -6407,45 +6407,45 @@ export const getAdminResultsPortalExpiry = async (params?: GetAdminResultsPortal
 
 
 
-export const getGetAdminResultsPortalExpiryQueryKey = (params?: GetAdminResultsPortalExpiryParams,) => {
+export const getGetAdminResultsAccessCodeExpiryQueryKey = (params?: GetAdminResultsAccessCodeExpiryParams,) => {
     return [
-    `/api/admin/results/portal-expiry`, ...(params ? [params] : [])
+    `/api/admin/results/access-code-expiry`, ...(params ? [params] : [])
     ] as const;
     }
 
 
-export const getGetAdminResultsPortalExpiryQueryOptions = <TData = Awaited<ReturnType<typeof getAdminResultsPortalExpiry>>, TError = ErrorType<UnauthorizedResponse | ForbiddenResponse>>(params?: GetAdminResultsPortalExpiryParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAdminResultsPortalExpiry>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export const getGetAdminResultsAccessCodeExpiryQueryOptions = <TData = Awaited<ReturnType<typeof getAdminResultsAccessCodeExpiry>>, TError = ErrorType<UnauthorizedResponse | ForbiddenResponse>>(params?: GetAdminResultsAccessCodeExpiryParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAdminResultsAccessCodeExpiry>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getGetAdminResultsPortalExpiryQueryKey(params);
+  const queryKey =  queryOptions?.queryKey ?? getGetAdminResultsAccessCodeExpiryQueryKey(params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAdminResultsPortalExpiry>>> = ({ signal }) => getAdminResultsPortalExpiry(params, { signal, ...requestOptions });
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAdminResultsAccessCodeExpiry>>> = ({ signal }) => getAdminResultsAccessCodeExpiry(params, { signal, ...requestOptions });
 
 
 
 
 
-   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAdminResultsPortalExpiry>>, TError, TData> & { queryKey: QueryKey }
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAdminResultsAccessCodeExpiry>>, TError, TData> & { queryKey: QueryKey }
 }
 
-export type GetAdminResultsPortalExpiryQueryResult = NonNullable<Awaited<ReturnType<typeof getAdminResultsPortalExpiry>>>
-export type GetAdminResultsPortalExpiryQueryError = ErrorType<UnauthorizedResponse | ForbiddenResponse>
+export type GetAdminResultsAccessCodeExpiryQueryResult = NonNullable<Awaited<ReturnType<typeof getAdminResultsAccessCodeExpiry>>>
+export type GetAdminResultsAccessCodeExpiryQueryError = ErrorType<UnauthorizedResponse | ForbiddenResponse>
 
 
 /**
- * @summary Patient Portal expiry for the listed results
+ * @summary Document access code expiry for the listed results
  */
 
-export function useGetAdminResultsPortalExpiry<TData = Awaited<ReturnType<typeof getAdminResultsPortalExpiry>>, TError = ErrorType<UnauthorizedResponse | ForbiddenResponse>>(
- params?: GetAdminResultsPortalExpiryParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAdminResultsPortalExpiry>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+export function useGetAdminResultsAccessCodeExpiry<TData = Awaited<ReturnType<typeof getAdminResultsAccessCodeExpiry>>, TError = ErrorType<UnauthorizedResponse | ForbiddenResponse>>(
+ params?: GetAdminResultsAccessCodeExpiryParams, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAdminResultsAccessCodeExpiry>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
 
  ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
 
-  const queryOptions = getGetAdminResultsPortalExpiryQueryOptions(params,options)
+  const queryOptions = getGetAdminResultsAccessCodeExpiryQueryOptions(params,options)
 
   const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
 
@@ -6458,41 +6458,42 @@ export function useGetAdminResultsPortalExpiry<TData = Awaited<ReturnType<typeof
 
 
 
-export const getSetAdminResultsPortalExpiryUrl = () => {
+export const getSetAdminResultsAccessCodeExpiryUrl = () => {
 
 
 
 
-  return `/api/admin/results/portal-expiry`
+  return `/api/admin/results/access-code-expiry`
 }
 
 /**
- * Requires super_admin. Send `resultIds` or `allResults: true`, plus either `durationDays`
-(counted from the release date) or `expiresAt`. Omit both to remove the expiry.
-Expired results cannot be listed, unlocked or downloaded in the Patient Portal; staff access is unchanged.
+ * Requires super_admin. Send `resultIds` or `allResults: true`, plus `durationDays` (1-365).
+Omit `durationDays` (or send null) so codes never expire. Setting a lifetime gives existing
+codes a fresh window starting now; regenerated codes always get a full window.
+Expired codes cannot unlock or download in the Patient Portal; staff access is unchanged.
 
- * @summary Set or remove Patient Portal expiry for selected or all results
+ * @summary Set or remove the access code lifetime for selected or all results
  */
-export const setAdminResultsPortalExpiry = async (setAdminResultsPortalExpiryBody: SetAdminResultsPortalExpiryBody, options?: RequestInit): Promise<SetAdminResultsPortalExpiry200> => {
+export const setAdminResultsAccessCodeExpiry = async (setAdminResultsAccessCodeExpiryBody: SetAdminResultsAccessCodeExpiryBody, options?: RequestInit): Promise<SetAdminResultsAccessCodeExpiry200> => {
 
-  return customFetch<SetAdminResultsPortalExpiry200>(getSetAdminResultsPortalExpiryUrl(),
+  return customFetch<SetAdminResultsAccessCodeExpiry200>(getSetAdminResultsAccessCodeExpiryUrl(),
   {
     ...options,
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', ...options?.headers },
     body: JSON.stringify(
-      setAdminResultsPortalExpiryBody,)
+      setAdminResultsAccessCodeExpiryBody,)
   }
 );}
 
 
 
 
-export const getSetAdminResultsPortalExpiryMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | void>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setAdminResultsPortalExpiry>>, TError,{data: BodyType<SetAdminResultsPortalExpiryBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof setAdminResultsPortalExpiry>>, TError,{data: BodyType<SetAdminResultsPortalExpiryBody>}, TContext> => {
+export const getSetAdminResultsAccessCodeExpiryMutationOptions = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setAdminResultsAccessCodeExpiry>>, TError,{data: BodyType<SetAdminResultsAccessCodeExpiryBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof setAdminResultsAccessCodeExpiry>>, TError,{data: BodyType<SetAdminResultsAccessCodeExpiryBody>}, TContext> => {
 
-const mutationKey = ['setAdminResultsPortalExpiry'];
+const mutationKey = ['setAdminResultsAccessCodeExpiry'];
 const {mutation: mutationOptions, request: requestOptions} = options ?
       options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
       options
@@ -6502,10 +6503,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof setAdminResultsPortalExpiry>>, {data: BodyType<SetAdminResultsPortalExpiryBody>}> = (props) => {
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof setAdminResultsAccessCodeExpiry>>, {data: BodyType<SetAdminResultsAccessCodeExpiryBody>}> = (props) => {
           const {data} = props ?? {};
 
-          return  setAdminResultsPortalExpiry(data,requestOptions)
+          return  setAdminResultsAccessCodeExpiry(data,requestOptions)
         }
 
 
@@ -6515,22 +6516,22 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
   return  { mutationFn, ...mutationOptions }}
 
-    export type SetAdminResultsPortalExpiryMutationResult = NonNullable<Awaited<ReturnType<typeof setAdminResultsPortalExpiry>>>
-    export type SetAdminResultsPortalExpiryMutationBody = BodyType<SetAdminResultsPortalExpiryBody>
-    export type SetAdminResultsPortalExpiryMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | void>
+    export type SetAdminResultsAccessCodeExpiryMutationResult = NonNullable<Awaited<ReturnType<typeof setAdminResultsAccessCodeExpiry>>>
+    export type SetAdminResultsAccessCodeExpiryMutationBody = BodyType<SetAdminResultsAccessCodeExpiryBody>
+    export type SetAdminResultsAccessCodeExpiryMutationError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | void>
 
     /**
- * @summary Set or remove Patient Portal expiry for selected or all results
+ * @summary Set or remove the access code lifetime for selected or all results
  */
-export const useSetAdminResultsPortalExpiry = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | void>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setAdminResultsPortalExpiry>>, TError,{data: BodyType<SetAdminResultsPortalExpiryBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+export const useSetAdminResultsAccessCodeExpiry = <TError = ErrorType<BadRequestResponse | UnauthorizedResponse | ForbiddenResponse | void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof setAdminResultsAccessCodeExpiry>>, TError,{data: BodyType<SetAdminResultsAccessCodeExpiryBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
  ): UseMutationResult<
-        Awaited<ReturnType<typeof setAdminResultsPortalExpiry>>,
+        Awaited<ReturnType<typeof setAdminResultsAccessCodeExpiry>>,
         TError,
-        {data: BodyType<SetAdminResultsPortalExpiryBody>},
+        {data: BodyType<SetAdminResultsAccessCodeExpiryBody>},
         TContext
       > => {
-      return useMutation(getSetAdminResultsPortalExpiryMutationOptions(options));
+      return useMutation(getSetAdminResultsAccessCodeExpiryMutationOptions(options));
     }
 
 export const getGetAdminOverviewUrl = () => {
