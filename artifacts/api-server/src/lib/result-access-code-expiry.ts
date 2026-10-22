@@ -56,6 +56,46 @@ export async function resultAccessCodeExpiresAt(result: CodeFields & Pick<Result
   return accessCodeExpiresAt(result, await loadAccessCodeExpiryRule(result.id));
 }
 
+/**
+ * Gives a newly uploaded result the admin's default code lifetime. Call before the first code
+ * is issued so the email can state "Valid until". Never blocks the upload.
+ */
+export async function applyDefaultAccessCodeExpiry(
+  resultId: number,
+  uploadedByUserId: number,
+  deps: {
+    schemaReady: () => Promise<boolean>;
+    getDefaultDays: () => Promise<number | null>;
+    setForResults: (ids: number[], days: number | null, setBy: number) => Promise<number>;
+  } = {
+    schemaReady: accessCodeExpirySchemaReady,
+    getDefaultDays: resultAccessCodeExpiryRepo.getDefaultDays,
+    setForResults: resultAccessCodeExpiryRepo.setForResults,
+  },
+): Promise<number | null> {
+  try {
+    if (!(await deps.schemaReady())) return null;
+    const days = await deps.getDefaultDays();
+    if (days == null) return null;
+    await deps.setForResults([resultId], days, uploadedByUserId);
+    return days;
+  } catch {
+    return null;
+  }
+}
+
+export type ParsedDefaultExpiry = { ok: true; durationDays: number | null } | { ok: false; error: string };
+
+export function parseDefaultExpiryRequest(body: unknown): ParsedDefaultExpiry {
+  const raw = ((body ?? {}) as Record<string, unknown>).durationDays;
+  if (raw == null) return { ok: true, durationDays: null };
+  const days = Number(raw);
+  if (!Number.isInteger(days) || days < 1 || days > MAX_ACCESS_CODE_EXPIRY_DAYS) {
+    return { ok: false, error: `Expiry must be a whole number of days from 1 to ${MAX_ACCESS_CODE_EXPIRY_DAYS}.` };
+  }
+  return { ok: true, durationDays: days };
+}
+
 /** "Oct 31, 2026, 7:30 PM" in Philippine time. */
 export function formatExpiryForPatient(at: Date): string {
   return at.toLocaleString("en-US", {

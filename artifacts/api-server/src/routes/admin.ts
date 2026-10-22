@@ -22,6 +22,7 @@ import {
   accessCodeExpirySchemaReady,
   isExpiredAt,
   parseAccessCodeExpiryRequest,
+  parseDefaultExpiryRequest,
 } from "../lib/result-access-code-expiry";
 
 const router = Router();
@@ -307,6 +308,38 @@ router.get("/admin/results/access-code-expiry", requireAuth, requireRole("super_
     )
   ).filter((item) => item != null);
   res.json({ ready: true, items });
+});
+
+/** Code lifetime applied automatically to newly uploaded results (null = never expires). */
+router.get("/admin/results/access-code-expiry/default", requireAuth, requireRole("super_admin"), async (_req, res): Promise<void> => {
+  if (!(await accessCodeExpirySchemaReady())) {
+    res.json({ ready: false, message: ACCESS_CODE_EXPIRY_SCHEMA_MESSAGE, durationDays: null });
+    return;
+  }
+  res.json({ ready: true, durationDays: await resultAccessCodeExpiryRepo.getDefaultDays() });
+});
+
+router.put("/admin/results/access-code-expiry/default", requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {
+  const parsed = parseDefaultExpiryRequest(req.body);
+  if (!parsed.ok) {
+    res.status(400).json({ error: parsed.error });
+    return;
+  }
+  if (!(await accessCodeExpirySchemaReady())) {
+    res.status(503).json({ error: ACCESS_CODE_EXPIRY_SCHEMA_MESSAGE });
+    return;
+  }
+  await resultAccessCodeExpiryRepo.setDefaultDays(parsed.durationDays, req.user!.userId);
+  await logAuditBestEffort({
+    action: "edit",
+    req,
+    userId: req.user?.userId,
+    userName: req.user?.username,
+    details: `Set default document access code expiry for new uploads (${
+      parsed.durationDays != null ? `${parsed.durationDays} day(s)` : "never expires"
+    })`,
+  });
+  res.json({ ready: true, durationDays: parsed.durationDays });
 });
 
 router.put("/admin/results/access-code-expiry", requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {

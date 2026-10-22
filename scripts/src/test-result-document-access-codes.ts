@@ -205,3 +205,63 @@ describe("print-ready PDF header", () => {
     assert.equal(out.getPageCount(), 3);
   });
 });
+
+test("default expiry request parsing", async () => {
+  const modPath = path.join(repoRoot, "artifacts/api-server/src/lib/result-access-code-expiry.ts");
+  const mod = (await import(pathToFileURL(modPath).href)) as {
+    parseDefaultExpiryRequest: (body: unknown) => { ok: boolean; durationDays?: number | null; error?: string };
+  };
+  assert.deepEqual(mod.parseDefaultExpiryRequest({ durationDays: 15 }), { ok: true, durationDays: 15 });
+  assert.deepEqual(mod.parseDefaultExpiryRequest({}), { ok: true, durationDays: null });
+  assert.equal(mod.parseDefaultExpiryRequest({ durationDays: 0 }).ok, false);
+  assert.equal(mod.parseDefaultExpiryRequest({ durationDays: 400 }).ok, false);
+  assert.equal(mod.parseDefaultExpiryRequest({ durationDays: 2.5 }).ok, false);
+});
+
+test("upload applies admin default expiry before issuing the first code", async () => {
+  const modPath = path.join(repoRoot, "artifacts/api-server/src/lib/result-access-code-expiry.ts");
+  const mod = (await import(pathToFileURL(modPath).href)) as {
+    applyDefaultAccessCodeExpiry: (
+      resultId: number,
+      uploadedByUserId: number,
+      deps: {
+        schemaReady: () => Promise<boolean>;
+        getDefaultDays: () => Promise<number | null>;
+        setForResults: (ids: number[], days: number | null, setBy: number) => Promise<number>;
+      },
+    ) => Promise<number | null>;
+  };
+  const calls: Array<{ ids: number[]; days: number | null; setBy: number }> = [];
+  const setForResults = async (ids: number[], days: number | null, setBy: number) => {
+    calls.push({ ids, days, setBy });
+    return ids.length;
+  };
+  assert.equal(
+    await mod.applyDefaultAccessCodeExpiry(7, 3, { schemaReady: async () => false, getDefaultDays: async () => 30, setForResults }),
+    null,
+  );
+  assert.equal(
+    await mod.applyDefaultAccessCodeExpiry(7, 3, { schemaReady: async () => true, getDefaultDays: async () => null, setForResults }),
+    null,
+  );
+  assert.equal(calls.length, 0);
+  assert.equal(
+    await mod.applyDefaultAccessCodeExpiry(7, 3, { schemaReady: async () => true, getDefaultDays: async () => 30, setForResults }),
+    30,
+  );
+  assert.deepEqual(calls, [{ ids: [7], days: 30, setBy: 3 }]);
+  assert.equal(
+    await mod.applyDefaultAccessCodeExpiry(
+      8,
+      3,
+      { schemaReady: async () => { throw new Error("db down"); }, getDefaultDays: async () => 30, setForResults },
+    ),
+    null,
+  );
+});
+
+test("migration 022 also creates the seeded default expiry table", () => {
+  const sql = read("docs/migration/sql/022_result_access_code_expiry.sql");
+  assert.match(sql, /CREATE TABLE dbo\.result_access_code_expiry_default/);
+  assert.match(sql, /INSERT INTO dbo\.result_access_code_expiry_default \(id, duration_days\) VALUES \(1, 30\)/);
+});

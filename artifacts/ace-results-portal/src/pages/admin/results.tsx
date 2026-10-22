@@ -75,6 +75,129 @@ function errorText(err: unknown, fallback: string) {
   return err instanceof Error && err.message ? err.message : fallback;
 }
 
+const DEFAULT_EXPIRY_OPTIONS = [
+  { value: "30", label: "30 days" },
+  { value: "15", label: "15 days" },
+  { value: "7", label: "7 days" },
+  { value: "3", label: "3 days" },
+  { value: "1", label: "1 day" },
+  { value: "custom", label: "Custom (days)…" },
+  { value: "none", label: "Never expires" },
+] as const;
+
+type DefaultExpiryLookup = { ready: boolean; message?: string; durationDays: number | null };
+
+function DefaultCodeExpiryControl() {
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const [choice, setChoice] = useState("");
+  const [customDays, setCustomDays] = useState("");
+
+  const query = useQuery<DefaultExpiryLookup>({
+    queryKey: ["/api/admin/results/access-code-expiry/default"],
+    queryFn: () => customFetch<DefaultExpiryLookup>("/api/admin/results/access-code-expiry/default"),
+    refetchOnWindowFocus: false,
+  });
+  const ready = query.data?.ready === true;
+
+  useEffect(() => {
+    if (!query.data?.ready) return;
+    const days = query.data.durationDays;
+    if (days == null) {
+      setChoice("none");
+      setCustomDays("");
+    } else if (DEFAULT_EXPIRY_OPTIONS.some((option) => option.value === String(days))) {
+      setChoice(String(days));
+      setCustomDays("");
+    } else {
+      setChoice("custom");
+      setCustomDays(String(days));
+    }
+  }, [query.data]);
+
+  const chosenDays = (): number | null | undefined => {
+    if (choice === "none") return null;
+    const raw = choice === "custom" ? customDays.trim() : choice;
+    if (!/^\d+$/.test(raw)) return undefined;
+    const days = Number(raw);
+    return days >= 1 && days <= MAX_CUSTOM_DAYS ? days : undefined;
+  };
+
+  const save = useMutation({
+    mutationFn: () =>
+      customFetch<DefaultExpiryLookup>("/api/admin/results/access-code-expiry/default", {
+        method: "PUT",
+        body: JSON.stringify({ durationDays: chosenDays() ?? null }),
+      }),
+    onSuccess: (outcome) => {
+      toast({
+        title: "Default code expiry saved",
+        description:
+          outcome.durationDays == null
+            ? "Codes for newly uploaded results will never expire."
+            : `Codes for newly uploaded results will expire after ${dayLabel(outcome.durationDays)}.`,
+      });
+      void queryClient.invalidateQueries({ queryKey: ["/api/admin/results/access-code-expiry/default"] });
+    },
+    onError: (err) => toast({ title: errorText(err, "Could not save the default expiry"), variant: "destructive" }),
+  });
+
+  const canSave = ready && choice !== "" && chosenDays() !== undefined && !save.isPending;
+
+  return (
+    <div className="ad-card flex flex-wrap items-center gap-2 rounded-xl px-3 py-2.5">
+      <p className="text-sm font-semibold text-[#17251E]">Default code expiry for new results</p>
+      <select
+        value={choice}
+        onChange={(event) => setChoice(event.target.value)}
+        className="h-9 rounded-md border border-[#E3E8E4] bg-white px-2 text-sm"
+        aria-label="Default code expiry for new results"
+        disabled={!ready}
+      >
+        <option value="" disabled>
+          {query.isLoading ? "Loading…" : "Choose default…"}
+        </option>
+        {DEFAULT_EXPIRY_OPTIONS.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+      {choice === "custom" ? (
+        <div className="flex items-center gap-1.5">
+          <Input
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={MAX_CUSTOM_DAYS}
+            step={1}
+            value={customDays}
+            onChange={(event) => setCustomDays(event.target.value)}
+            placeholder="e.g. 45"
+            className="h-9 w-24 border-[#E3E8E4]"
+            aria-label="Default custom number of days"
+          />
+          <span className="text-xs text-[#66756C]">days (1–{MAX_CUSTOM_DAYS})</span>
+        </div>
+      ) : null}
+      <Button
+        type="button"
+        size="sm"
+        className="h-9 bg-[#1F6B45] text-white hover:bg-[#1F6B45]/90"
+        disabled={!canSave}
+        onClick={() => save.mutate()}
+      >
+        {save.isPending ? "Saving…" : "Save default"}
+      </Button>
+      <p className="basis-full text-[11px] text-[#66756C]">
+        {ready
+          ? "Every newly uploaded result automatically gets this code lifetime, counted from when the code is emailed. Existing results keep their current expiry; change them with the tools below."
+          : query.data?.message ?? "Access code expiry is not set up yet."}
+      </p>
+    </div>
+  );
+}
+
 export default function AdminResultsPage() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -226,6 +349,8 @@ export default function AdminResultsPage() {
             className="w-full max-w-xs border-[#E3E8E4]"
           />
         </div>
+
+        <DefaultCodeExpiryControl />
 
         <div className="ad-card flex flex-wrap items-center gap-2 rounded-xl px-3 py-2.5">
           <p className="text-sm font-semibold text-[#17251E]">Access code expiry</p>

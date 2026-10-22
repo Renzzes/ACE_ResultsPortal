@@ -77,7 +77,7 @@ import {
   parseShareWithPatient,
   publishPatientVisibleResultComment,
 } from "../lib/patient-result-comment";
-import { resultAccessCodeExpiresAt } from "../lib/result-access-code-expiry";
+import { applyDefaultAccessCodeExpiry, resultAccessCodeExpiresAt } from "../lib/result-access-code-expiry";
 import { ensureCareTeamFromResultAssignment } from "../lib/care-team-sync";
 import type { AuthUser } from "../middlewares/auth";
 
@@ -444,6 +444,7 @@ router.post("/results/upload", requireAuth, upload.single("file"), async (req, r
       }).catch(() => undefined);
     }
 
+    await applyDefaultAccessCodeExpiry(row.id, req.user!.userId);
     const issued = await issueResultAccessCode({
       result: row,
       patient,

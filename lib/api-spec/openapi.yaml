@@ -2633,6 +2633,64 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "503":
           description: Access code expiry schema not installed (migration 022)
+
+  /admin/results/access-code-expiry/default:
+    get:
+      operationId: getAdminDefaultAccessCodeExpiry
+      tags: [admin]
+      summary: Code lifetime applied to newly uploaded results
+      description: |
+        Requires super_admin. `durationDays` null means new codes never expire. `ready` is false until
+        migration 022 is applied.
+      security:
+        - staffBearer: []
+      responses:
+        "200":
+          description: Current default
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccessCodeExpiryDefault"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    put:
+      operationId: setAdminDefaultAccessCodeExpiry
+      tags: [admin]
+      summary: Change the code lifetime applied to newly uploaded results
+      description: |
+        Requires super_admin. Applies to results uploaded after the change; existing results are not modified.
+        Send `durationDays` (1-365) or null for never.
+      security:
+        - staffBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                durationDays:
+                  type: ["integer", "null"]
+                  minimum: 1
+                  maximum: 365
+      responses:
+        "200":
+          description: Default saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccessCodeExpiryDefault"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          description: Access code expiry schema not installed (migration 022)
+
   /admin/overview:
     get:
       operationId: getAdminOverview
@@ -4447,6 +4505,17 @@ components:
           type: string
         instructions:
           type: string
+
+    AccessCodeExpiryDefault:
+      type: object
+      required: [ready, durationDays]
+      properties:
+        ready:
+          type: boolean
+        message:
+          type: string
+        durationDays:
+          type: ["integer", "null"]
 
     PhysicianNote:
       type: object

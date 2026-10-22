@@ -20,6 +20,9 @@
       So setting a lifetime gives existing codes a fresh window from that moment, and a
       regenerated code always gets a full new window.
     - Results without a row keep codes that never expire.
+    - Creates dbo.result_access_code_expiry_default: one row with the lifetime applied
+      automatically to every newly uploaded result (NULL = never expires). Seeded with 30 days.
+      Changing it does not touch existing results.
     - After expiry the patient still sees the result in the Patient Portal but must request
       a new code. Staff and doctor access is unchanged. Nothing is archived or deleted.
     - Rows are removed automatically when their result is deleted (ON DELETE CASCADE).
@@ -27,6 +30,7 @@
   Until this runs, codes never expire and the admin expiry controls report that setup is needed.
 
   Rollback (manual):
+    DROP TABLE dbo.result_access_code_expiry_default;
     DROP TABLE dbo.result_access_code_expiry;
 
   Safe to re-run (OBJECT_ID guards).
@@ -62,5 +66,25 @@ BEGIN
     set_at DATETIMEOFFSET NOT NULL
       CONSTRAINT DF_result_access_code_expiry_set_at DEFAULT SYSDATETIMEOFFSET()
   );
+END
+GO
+
+IF OBJECT_ID(N'dbo.result_access_code_expiry_default', N'U') IS NULL
+BEGIN
+  CREATE TABLE dbo.result_access_code_expiry_default (
+    id INT NOT NULL CONSTRAINT PK_result_access_code_expiry_default PRIMARY KEY
+      CONSTRAINT CK_result_access_code_expiry_default_single CHECK (id = 1),
+    duration_days INT NULL
+      CONSTRAINT CK_result_access_code_expiry_default_days CHECK (duration_days IS NULL OR duration_days BETWEEN 1 AND 365),
+    set_by_user_id INT NULL,
+    set_at DATETIMEOFFSET NOT NULL
+      CONSTRAINT DF_result_access_code_expiry_default_set_at DEFAULT SYSDATETIMEOFFSET()
+  );
+END
+GO
+
+IF NOT EXISTS (SELECT 1 FROM dbo.result_access_code_expiry_default WHERE id = 1)
+BEGIN
+  INSERT INTO dbo.result_access_code_expiry_default (id, duration_days) VALUES (1, 30);
 END
 GO
