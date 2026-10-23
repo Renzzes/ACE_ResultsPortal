@@ -78,6 +78,7 @@ export function useMessageLive(options: {
                 body: event.message.body,
                 isDeleted: false,
                 createdAt: event.message.createdAt,
+                attachment: event.message.attachment ?? null,
               }
             : {
                 id: event.message.id,

@@ -27,10 +27,21 @@ import {
   optionalMessageBody,
   optionalMessageSubject,
 } from "../lib/portal-messaging";
+import {
+  RESULT_COMMENT_SUBJECT_PREFIX,
+  displayBodyWithoutAttachmentMarker,
+  isResultCommentSubject,
+} from "../lib/patient-result-comment";
 
 const router = Router();
 const SCHEMA_MSG =
   "Messaging schema is not installed. Run docs/migration/sql/007_create_notifications_messaging.sql against ACE_ResultsPortal.";
+
+/**
+ * Staff Messages is doctor↔staff only. Threads published by the server as patient
+ * result comments stay in the patient inbox and on the result page.
+ */
+const HIDDEN_SUBJECT_PREFIX = RESULT_COMMENT_SUBJECT_PREFIX;
 
 function displayName(u: { firstName: string; lastName: string; role: string }) {
   if (u.role === "physician") return `Dr. ${u.lastName}, ${u.firstName}`;
@@ -86,7 +97,9 @@ router.get("/messages/unread-count", requireAuth, async (req, res): Promise<void
     res.json({ count: 0 });
     return;
   }
-  const count = await messagesRepo.countUnreadThreads(req.user!.userId);
+  const count = await messagesRepo.countUnreadThreads(req.user!.userId, {
+    excludeSubjectPrefix: HIDDEN_SUBJECT_PREFIX,
+  });
   res.json({ count });
 });
 
@@ -97,7 +110,11 @@ router.get("/messages/threads", requireAuth, async (req, res): Promise<void> => 
   }
   const page = Math.max(1, parseInt(String(req.query.page ?? "1"), 10) || 1);
   const limit = Math.min(50, Math.max(1, parseInt(String(req.query.limit ?? "20"), 10) || 20));
-  const result = await messagesRepo.listThreadsForUser(req.user!.userId, { page, limit });
+  const result = await messagesRepo.listThreadsForUser(req.user!.userId, {
+    page,
+    limit,
+    excludeSubjectPrefix: HIDDEN_SUBJECT_PREFIX,
+  });
 
   const enriched = await Promise.all(
     result.data.map(async (t) => {
@@ -213,7 +230,9 @@ router.post("/messages/threads", requireAuth, async (req, res): Promise<void> =>
     }
   }
 
-  const subject = subjectResult.value ?? displayName(recipient).slice(0, 255);
+  const subject =
+    (isResultCommentSubject(subjectResult.value) ? null : subjectResult.value) ??
+    displayName(recipient).slice(0, 255);
   let created: {
     id: number;
     subject: string;
@@ -225,8 +244,10 @@ router.post("/messages/threads", requireAuth, async (req, res): Promise<void> =>
       actorUserId: req.user!.userId,
       recipientUserId,
       subject,
-      body: bodyResult.value,
+      body: bodyResult.value ? displayBodyWithoutAttachmentMarker(bodyResult.value) : null,
       patientId: resolvedPatientId,
+      // Staff chat never writes into the patient's read-only comment thread.
+      preferNewThreadWhen: (existing) => isResultCommentSubject(existing.subject),
       audit: async (tx, threadId, reused) => {
         await logAudit(
           {
@@ -335,7 +356,9 @@ router.get("/messages/threads/:id", requireAuth, async (req, res): Promise<void>
         threadId: m.threadId,
         senderUserId: m.senderUserId,
         senderName: displayName(users.find((u) => u.id === m.senderUserId) ?? { firstName: "User", lastName: String(m.senderUserId), role: "" }),
-        body: m.isDeleted ? "Message deleted" : m.body,
+        body: m.isDeleted
+          ? "Message deleted"
+          : displayBodyWithoutAttachmentMarker(m.body),
         isDeleted: m.isDeleted,
         createdAt: m.createdAt.toISOString(),
       })),
@@ -390,6 +413,13 @@ router.post("/messages/threads/:id/messages", requireAuth, async (req, res): Pro
   }
   if (thread.isClosed) {
     res.status(400).json({ error: "Thread is closed" });
+    return;
+  }
+  if (isResultCommentSubject(thread.subject)) {
+    await denyAccess(req, res, {
+      error: "Forbidden",
+      details: `Staff reply attempted in patient result-comment thread id=${id}`,
+    });
     return;
   }
 

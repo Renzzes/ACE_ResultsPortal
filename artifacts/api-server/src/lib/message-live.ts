@@ -35,6 +35,13 @@ type LiveClient = {
   sessionPublicId?: string;
 };
 
+export type LiveMessageAttachment = {
+  resultId: number;
+  originalFileName: string;
+  category: string;
+  department?: string;
+};
+
 export type MessageCreatedPayload = {
   type: "message.created";
   conversationId: number;
@@ -45,6 +52,7 @@ export type MessageCreatedPayload = {
     mine: boolean;
     body: string;
     createdAt: string;
+    attachment?: LiveMessageAttachment;
   };
 };
 
@@ -77,6 +85,7 @@ export function messageCreatedEvent(input: {
   body: string;
   createdAt: string;
   messageId: number;
+  attachment?: LiveMessageAttachment;
 }): MessageCreatedPayload {
   return {
     type: "message.created",
@@ -88,6 +97,7 @@ export function messageCreatedEvent(input: {
       mine: input.mine,
       body: input.body,
       createdAt: input.createdAt,
+      ...(input.attachment ? { attachment: input.attachment } : {}),
     },
   };
 }
@@ -127,6 +137,7 @@ export function deliverPersistedMessage(input: {
   body: string;
   createdAt: string;
   recipientUserIds: number[];
+  attachment?: LiveMessageAttachment;
 }): void {
   const recipients = new Set(input.recipientUserIds);
   for (const userId of recipients) {
@@ -142,6 +153,7 @@ export function deliverPersistedMessage(input: {
         body: input.body,
         createdAt: input.createdAt,
         messageId: input.messageId,
+        attachment: input.attachment,
       });
       client.socket.send(JSON.stringify(event));
     }
@@ -173,6 +185,7 @@ export async function publishPersistedMessage(input: {
   body: string;
   createdAt: Date | string;
   recipientUserIds: number[];
+  attachment?: LiveMessageAttachment;
 }): Promise<void> {
   const sender = await usersRepo.findUserById(input.senderUserId);
   const createdAt =
@@ -189,6 +202,7 @@ export async function publishPersistedMessage(input: {
     body: input.body,
     createdAt,
     recipientUserIds: input.recipientUserIds,
+    attachment: input.attachment,
   });
 }
 

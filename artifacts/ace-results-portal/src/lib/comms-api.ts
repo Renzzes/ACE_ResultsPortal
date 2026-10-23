@@ -30,6 +30,14 @@ export type MessageThreadSummary = {
   participants: Array<{ id: number; name: string; role: string }>;
 };
 
+/** Document attached to a server-published doctor result comment. */
+export type MessageResultAttachment = {
+  resultId: number;
+  originalFileName: string;
+  category: string;
+  department?: string;
+};
+
 export type MessageRecipient = {
   id: number;
   name: string;
@@ -76,6 +84,7 @@ export async function fetchPortalMessageThreads(params?: { page?: number; limit?
       createdAt: string;
       updatedAt: string;
       unreadCount: number;
+      readOnly: boolean;
       lastMessagePreview: string | null;
       lastMessageAt: string | null;
       counterpart: { name: string; role: string } | null;
@@ -104,6 +113,7 @@ export async function fetchPortalMessageThread(threadId: number) {
     id: number;
     subject: string;
     isClosed: boolean;
+    readOnly: boolean;
     createdAt: string;
     updatedAt: string;
     participants: Array<{ name: string; role: string }>;
@@ -116,6 +126,7 @@ export async function fetchPortalMessageThread(threadId: number) {
         body: string;
         isDeleted: boolean;
         createdAt: string;
+        attachment: MessageResultAttachment | null;
       }>;
       total: number;
       page: number;

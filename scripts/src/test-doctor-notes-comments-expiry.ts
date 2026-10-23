@@ -21,7 +21,16 @@ import {
   isExpiredAt,
   parseAccessCodeExpiryRequest,
 } from "../../artifacts/api-server/src/lib/result-access-code-expiry";
-import { buildResultCommentNotification } from "../../artifacts/api-server/src/lib/patient-result-comment";
+import {
+  allowsPatientReplyOnThread,
+  attachmentBelongsToPatient,
+  buildResultCommentMessageBody,
+  buildResultCommentNotification,
+  displayBodyWithoutAttachmentMarker,
+  isResultCommentSubject,
+  parseResultAttachmentFromBody,
+  RESULT_ATTACHMENT_MARKER,
+} from "../../artifacts/api-server/src/lib/patient-result-comment";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, "../..");
@@ -133,6 +142,94 @@ test("doctor comments default to Share with patient and report delivery", () => 
   assert.match(note.body, /Dr\. Synthetic, Ana commented on cbc\.pdf/);
   const thread = read("artifacts/api-server/src/lib/direct-thread.ts");
   assert.equal((thread.match(/\.\.\.input\.notification,/g) ?? []).length, 2);
+});
+
+test("published comment shows only the doctor, department, comment and document", () => {
+  const body = buildResultCommentMessageBody({
+    physicianName: "Dr. Synthetic, Ana",
+    department: "Laboratory",
+    category: "laboratory",
+    originalFileName: "cbc.pdf",
+    comment: "Values are within range.",
+    resultId: 4242,
+  });
+  const patientVisible = displayBodyWithoutAttachmentMarker(body);
+  assert.doesNotMatch(patientVisible, /ACE_RESULT_ATTACHMENT/);
+  assert.doesNotMatch(patientVisible, /resultId/);
+  assert.match(patientVisible, /Dr\. Synthetic, Ana \(Laboratory\) commented on cbc\.pdf/);
+  assert.match(patientVisible, /Values are within range\./);
+
+  assert.deepEqual(parseResultAttachmentFromBody(body), {
+    resultId: 4242,
+    originalFileName: "cbc.pdf",
+    category: "laboratory",
+    department: "Laboratory",
+  });
+  assert.equal(parseResultAttachmentFromBody(`${RESULT_ATTACHMENT_MARKER}{"resultId":0}`), null);
+  assert.equal(parseResultAttachmentFromBody(`${RESULT_ATTACHMENT_MARKER}not-json`), null);
+
+  const attachment = { resultId: 4242, originalFileName: "cbc.pdf", category: "laboratory" };
+  assert.equal(attachmentBelongsToPatient(attachment, 7, 7), true);
+  assert.equal(attachmentBelongsToPatient(attachment, 8, 7), false);
+  assert.equal(attachmentBelongsToPatient(attachment, null, 7), false);
+});
+
+test("patient reply to a doctor comment is closed off — no env override left", () => {
+  assert.equal(isResultCommentSubject("Result comment: cbc.pdf"), true);
+  assert.equal(isResultCommentSubject("result comment: cbc.pdf"), true);
+  assert.equal(isResultCommentSubject("Follow-up question"), false);
+  assert.equal(allowsPatientReplyOnThread("Result comment: cbc.pdf"), false);
+  assert.equal(allowsPatientReplyOnThread("cbc.pdf"), true);
+  assert.equal(allowsPatientReplyOnThread(null), true);
+  assert.doesNotMatch(
+    read("artifacts/api-server/src/lib/patient-result-comment.ts"),
+    /PORTAL_ALLOW_PATIENT_RESULT_COMMENT_REPLIES/,
+  );
+
+  const portal = read("artifacts/api-server/src/routes/portal-messages.ts");
+  assert.match(portal, /if \(!allowsPatientReplyOnThread\(access\.thread\.subject\)\) \{/);
+  assert.match(portal, /readOnly: !allowsPatientReplyOnThread\(t\.subject\)/);
+
+  const page = read("artifacts/ace-results-portal/src/pages/portal/messages.tsx");
+  assert.match(page, /activeThread\.readOnly \? \(/);
+  assert.match(page, /Doctor comments on your results are read-only/);
+  assert.match(page, /if \(!text \|\| activeId == null \|\| activeThread\?\.isClosed \|\| activeThread\?\.readOnly\) return;/);
+  assert.match(page, /message\.attachment \? \(/);
+  assert.match(page, /void openAttachment\(message\.attachment!\)/);
+  assert.match(page, /whitespace-pre-wrap/);
+});
+
+test("doctor comments never appear in the staff Messages list or bell", () => {
+  const staff = read("artifacts/api-server/src/routes/messages.ts");
+  assert.match(staff, /const HIDDEN_SUBJECT_PREFIX = RESULT_COMMENT_SUBJECT_PREFIX;/);
+  assert.match(staff, /excludeSubjectPrefix: HIDDEN_SUBJECT_PREFIX/);
+  assert.match(staff, /if \(isResultCommentSubject\(thread\.subject\)\) \{/);
+
+  const repo = read("lib/db/src/repos/messages.ts");
+  assert.equal((repo.match(/@excludeSubjectPrefix IS NULL OR t\.subject NOT LIKE @excludeSubjectPrefix/g) ?? []).length, 3);
+});
+
+test("staff chat and patient comment threads never merge", () => {
+  const threadLib = read("artifacts/api-server/src/lib/direct-thread.ts");
+  assert.match(threadLib, /preferNewThreadWhen\?: \(/);
+  for (const route of [
+    "artifacts/api-server/src/routes/portal-messages.ts",
+    "artifacts/api-server/src/routes/messages.ts",
+  ]) {
+    assert.match(
+      read(route),
+      /preferNewThreadWhen: \(existing\) => isResultCommentSubject\(existing\.subject\)/,
+      route,
+    );
+  }
+  const portal = read("artifacts/api-server/src/routes/portal-messages.ts");
+  assert.match(portal, /isResultCommentSubject\(subjectResult\.value\) \? null : subjectResult\.value/);
+});
+
+test("service worker stays out of the request path", () => {
+  const sw = read("artifacts/ace-results-portal/public/sw.js");
+  assert.doesNotMatch(sw, /addEventListener\("fetch"/);
+  assert.doesNotMatch(sw, /respondWith/);
 });
 
 test("access code expiry: request parsing", () => {

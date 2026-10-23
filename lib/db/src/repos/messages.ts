@@ -204,7 +204,12 @@ export async function listParticipants(threadId: number): Promise<MessagePartici
 
 export async function listThreadsForUser(
   userId: number,
-  opts: { page?: number; limit?: number } = {},
+  opts: {
+    page?: number;
+    limit?: number;
+    /** LIKE prefix (e.g. N'Result comment:%') used by staff views to hide server-published threads. */
+    excludeSubjectPrefix?: string;
+  } = {},
 ): Promise<{
   data: Array<
     MessageThreadRow & {
@@ -219,14 +224,17 @@ export async function listThreadsForUser(
   const page = opts.page ?? 1;
   const limit = Math.min(opts.limit ?? 20, 50);
   const offset = (page - 1) * limit;
+  const exclude = opts.excludeSubjectPrefix ? `${opts.excludeSubjectPrefix}%` : null;
 
-  const countResult = await request()
+  const countReq = request()
     .input("userId", sql.Int, userId)
-    .query(`
+    .input("excludeSubjectPrefix", sql.NVarChar(255), exclude);
+  const countResult = await countReq.query(`
       SELECT COUNT(*) AS total
       FROM dbo.message_threads t
       INNER JOIN dbo.message_participants p ON p.thread_id = t.id
       WHERE p.user_id = @userId
+        AND (@excludeSubjectPrefix IS NULL OR t.subject NOT LIKE @excludeSubjectPrefix)
     `);
   const total = Number((countResult.recordset[0] as { total: number }).total ?? 0);
 
@@ -234,6 +242,7 @@ export async function listThreadsForUser(
     .input("userId", sql.Int, userId)
     .input("offset", sql.Int, offset)
     .input("limit", sql.Int, limit)
+    .input("excludeSubjectPrefix", sql.NVarChar(255), exclude)
     .query(`
       SELECT
         t.*,
@@ -259,6 +268,7 @@ export async function listThreadsForUser(
         ) AS last_message_at
       FROM dbo.message_threads t
       INNER JOIN dbo.message_participants p ON p.thread_id = t.id AND p.user_id = @userId
+      WHERE (@excludeSubjectPrefix IS NULL OR t.subject NOT LIKE @excludeSubjectPrefix)
       ORDER BY t.updated_at DESC
       OFFSET @offset ROWS FETCH NEXT @limit ROWS ONLY
     `);
@@ -341,15 +351,21 @@ export async function closeThread(threadId: number): Promise<MessageThreadRow | 
   return row ? mapMessageThread(row) : undefined;
 }
 
-export async function countUnreadThreads(userId: number): Promise<number> {
+export async function countUnreadThreads(
+  userId: number,
+  opts: { excludeSubjectPrefix?: string } = {},
+): Promise<number> {
   await getPool();
+  const exclude = opts.excludeSubjectPrefix ? `${opts.excludeSubjectPrefix}%` : null;
   const result = await request()
     .input("userId", sql.Int, userId)
+    .input("excludeSubjectPrefix", sql.NVarChar(255), exclude)
     .query(`
       SELECT COUNT(*) AS total
       FROM dbo.message_threads t
       INNER JOIN dbo.message_participants p ON p.thread_id = t.id
       WHERE p.user_id = @userId
+        AND (@excludeSubjectPrefix IS NULL OR t.subject NOT LIKE @excludeSubjectPrefix)
         AND EXISTS (
           SELECT 1 FROM dbo.messages m
           WHERE m.thread_id = t.id

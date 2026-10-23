@@ -2,15 +2,16 @@
  * Patient-visible physician result comments → portal Messages.
  *
  * Internal result_reviews.comment rows stay private unless patient_visible=1.
- * Replies to those published comments are read-only by default
- * (PORTAL_ALLOW_PATIENT_RESULT_COMMENT_REPLIES=1 enables replies).
+ * Published comment threads are read-only for the patient: there is no
+ * environment override. Patients still chat normally in their own threads.
  */
-import { messagesRepo, notificationsRepo, patientsRepo, type ResultRow } from "@workspace/db";
+import { messagesRepo, notificationsRepo, patientsRepo, resultsRepo, type ResultRow } from "@workspace/db";
 import {
   DirectThreadReuseRejectedError,
   openOrCreateDirectThread,
 } from "./direct-thread";
 import { resolveThreadPatientRepair } from "./thread-patient-ownership";
+import { resultCategoryLabel } from "./result-access-code";
 import { logAudit } from "./audit";
 import { logger } from "./logger";
 import { publishPersistedMessage } from "./message-live";
@@ -35,20 +36,17 @@ export type ResultCommentAttachment = {
   resultId: number;
   originalFileName: string;
   category: string;
+  /** Human-readable department, e.g. "Laboratory". Absent on markers written before this field. */
+  department?: string;
 };
-
-export function patientResultCommentRepliesEnabled(): boolean {
-  const raw = (process.env.PORTAL_ALLOW_PATIENT_RESULT_COMMENT_REPLIES ?? "").trim().toLowerCase();
-  return raw === "1" || raw === "true" || raw === "yes";
-}
 
 export function isResultCommentSubject(subject: string | null | undefined): boolean {
   return Boolean(subject?.trim().toLowerCase().startsWith(RESULT_COMMENT_SUBJECT_PREFIX.toLowerCase()));
 }
 
+/** Published doctor comments are never answerable by the patient. */
 export function allowsPatientReplyOnThread(subject: string | null | undefined): boolean {
-  if (!isResultCommentSubject(subject)) return true;
-  return patientResultCommentRepliesEnabled();
+  return !isResultCommentSubject(subject);
 }
 
 export function parseShareWithPatient(value: unknown): boolean {
@@ -82,7 +80,11 @@ export function parseResultAttachmentFromBody(body: string): ResultCommentAttach
         ? parsed.category.trim().toLowerCase()
         : "other";
     const category = ATTACHMENT_CATEGORIES.has(categoryRaw) ? categoryRaw : "other";
-    return { resultId, originalFileName, category };
+    const department =
+      typeof parsed.department === "string" && parsed.department.trim()
+        ? parsed.department.trim().slice(0, 80)
+        : undefined;
+    return { resultId, originalFileName, category, ...(department ? { department } : {}) };
   } catch {
     return null;
   }
@@ -114,8 +116,36 @@ export function displayBodyWithoutAttachmentMarker(body: string): string {
   return body;
 }
 
+/**
+ * What the authenticated patient sees for one stored message: the marker is
+ * stripped from the text and the document is returned as structured data only
+ * when the referenced result really belongs to them.
+ */
+export async function projectPatientMessageBody(
+  storedBody: string,
+  authenticatedPatientId: number,
+  resultsCache: Map<number, ResultRow | undefined> = new Map(),
+): Promise<{ body: string; attachment: ResultCommentAttachment | null }> {
+  const body = displayBodyWithoutAttachmentMarker(storedBody);
+  const parsed = parseResultAttachmentFromBody(storedBody);
+  if (!parsed) return { body, attachment: null };
+  let row = resultsCache.get(parsed.resultId);
+  if (row === undefined && !resultsCache.has(parsed.resultId)) {
+    row = await resultsRepo.findResultById(parsed.resultId);
+    resultsCache.set(parsed.resultId, row);
+  }
+  if (!attachmentBelongsToPatient(parsed, row?.patientId, authenticatedPatientId)) {
+    return { body, attachment: null };
+  }
+  return {
+    body,
+    attachment: { ...parsed, ...(row ? { category: row.category, originalFileName: row.originalFileName } : {}) },
+  };
+}
+
 export function buildResultCommentMessageBody(input: {
   physicianName: string;
+  department: string;
   category: string;
   originalFileName: string;
   comment: string;
@@ -125,12 +155,10 @@ export function buildResultCommentMessageBody(input: {
     resultId: input.resultId,
     originalFileName: input.originalFileName,
     category: input.category,
+    department: input.department,
   });
   const lines = [
-    `${input.physicianName} shared a comment on your diagnostic result.`,
-    "",
-    `Result: ${input.originalFileName}`,
-    `Type: ${input.category}`,
+    `${input.physicianName} (${input.department}) commented on ${input.originalFileName}:`,
     "",
     input.comment,
     "",
@@ -188,8 +216,10 @@ export async function publishPatientVisibleResultComment(input: {
   }
 
   const subject = buildResultCommentSubject(input.result.originalFileName);
+  const department = resultCategoryLabel(input.result.category);
   const body = buildResultCommentMessageBody({
     physicianName: input.physicianName,
+    department,
     category: input.result.category,
     originalFileName: input.result.originalFileName,
     comment,
@@ -218,6 +248,9 @@ export async function publishPatientVisibleResultComment(input: {
         reusedPatientAction = repair.action;
         return { ok: true };
       },
+      // Keep published comments out of the patient's free-chat thread, and vice
+      // versa: a patient must never be able to reply inside a comment thread.
+      preferNewThreadWhen: (existing) => !isResultCommentSubject(existing.subject),
       audit: async (tx, threadId, reused) => {
         if (reused) {
           const setSubject =
@@ -253,7 +286,6 @@ export async function publishPatientVisibleResultComment(input: {
         resultId: input.result.id,
         threadId: created.id,
         reused: created.reused,
-        repliesEnabled: patientResultCommentRepliesEnabled(),
       },
       "patient_visible_result_comment_published",
     );
@@ -263,7 +295,13 @@ export async function publishPatientVisibleResultComment(input: {
           conversationId: created.id,
           senderUserId: created.message.senderUserId,
           messageId: created.message.id,
-          body: created.message.body,
+          body: displayBodyWithoutAttachmentMarker(created.message.body),
+          attachment: {
+            resultId: input.result.id,
+            originalFileName: input.result.originalFileName,
+            category: input.result.category,
+            department,
+          },
           createdAt: created.message.createdAt,
           recipientUserIds: [input.physicianUserId, patient.portalUserId],
         });

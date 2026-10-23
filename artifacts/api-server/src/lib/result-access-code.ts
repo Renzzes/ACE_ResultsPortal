@@ -33,7 +33,7 @@ const CATEGORY_LABELS: Record<ResultRow["category"], string> = {
   other: "Diagnostic",
 };
 
-function resultCategoryLabel(category: ResultRow["category"]): string {
+export function resultCategoryLabel(category: ResultRow["category"]): string {
   return CATEGORY_LABELS[category] ?? "Diagnostic";
 }
 

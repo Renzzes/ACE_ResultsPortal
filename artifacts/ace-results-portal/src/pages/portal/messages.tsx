@@ -1,8 +1,17 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Redirect } from "wouter";
+import { Redirect, useLocation } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  getGetPortalResultsQueryKey,
+  getPortalResultDownloadUrl,
+  useGetPortalResults,
+} from "@workspace/api-client-react";
 import { PatientLayout } from "@/components/layout/patient-layout";
 import { ConversationActionSheet, DeleteConversationDialog } from "@/components/comms/delete-conversation-dialog";
+import {
+  ResultFileViewer,
+  type ResultViewerState,
+} from "@/components/portal/result-preview";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -18,14 +27,23 @@ import {
   fetchPortalMessageThread,
   fetchPortalMessageThreads,
   sendPortalMessage,
+  type MessageResultAttachment,
 } from "@/lib/comms-api";
 import { enterSendsMessage, messageBodyToSend } from "@/lib/message-composer";
 import { useMessageLive } from "@/lib/message-live";
+import {
+  beginPortalResultDownload,
+  endPortalResultDownload,
+  getStoredPortalResultAccessCode,
+  getStoredPortalResultUnlockToken,
+} from "@/lib/portal-results-access";
+import { resultCategoryLabel } from "@/lib/patient-identity";
 import { usePersistedThreadId } from "@/lib/thread-selection";
 import { useRowLongPress } from "@/lib/use-row-long-press";
 import { PORTAL_TOKEN_KEY } from "@/lib/workflow-stability";
 import { formatRelativeTime } from "@/lib/notification-utils";
-import { ArrowLeft, MessageCircle, MoreVertical, Plus, Send, X } from "lucide-react";
+import { useToast } from "@/hooks/use-toast";
+import { ArrowLeft, FileText, Lock, MessageCircle, MoreVertical, Plus, Send, X } from "lucide-react";
 
 function portalRecipientSubtitle(role: string) {
   if (role === "physician") return "Assigned physician";
@@ -48,6 +66,10 @@ function initials(name: string) {
 export default function PortalMessagesPage() {
   const { portalAuth } = useAuth();
   const queryClient = useQueryClient();
+  const [, setLocation] = useLocation();
+  const { toast } = useToast();
+  const [viewer, setViewer] = useState<ResultViewerState | null>(null);
+  const [openingResultId, setOpeningResultId] = useState<number | null>(null);
   const { activeId, setActiveId } = usePersistedThreadId();
   const [mobileChat, setMobileChat] = useState(() => {
     const id = Number(new URLSearchParams(window.location.search).get("threadId"));
@@ -103,6 +125,61 @@ export default function PortalMessagesPage() {
     queryFn: () => fetchPortalMessageThread(activeId!),
     enabled: Boolean(portalAuth.token) && activeId != null,
   });
+
+  // Catalog row gives the document's file type and unlock state for the attachment card.
+  const resultsQuery = useGetPortalResults({
+    query: {
+      queryKey: getGetPortalResultsQueryKey(),
+      enabled: Boolean(portalAuth.token),
+      retry: false,
+    },
+  });
+
+  async function openAttachment(attachment: MessageResultAttachment) {
+    if (openingResultId != null) return;
+    const unlocked =
+      Boolean(getStoredPortalResultUnlockToken(attachment.resultId)) ||
+      Boolean(getStoredPortalResultAccessCode(attachment.resultId));
+    if (!unlocked) {
+      // Access codes are held in memory only, so hand off to My Results to unlock.
+      toast({
+        title: "Access code needed",
+        description: "Unlock this document in My Results to open it.",
+      });
+      setLocation(`/portal/results?resultId=${attachment.resultId}`);
+      return;
+    }
+    setOpeningResultId(attachment.resultId);
+    beginPortalResultDownload(attachment.resultId);
+    try {
+      const data = await getPortalResultDownloadUrl(attachment.resultId);
+      const catalog = (resultsQuery.data ?? []).find((row) => row.id === attachment.resultId);
+      if (!data?.url) {
+        toast({
+          title: "Document unavailable",
+          description: "The authorized file could not be opened. Try again from My Results.",
+          variant: "destructive",
+        });
+        return;
+      }
+      setViewer({
+        url: data.url,
+        fileType: catalog?.fileType ?? "pdf",
+        fileName: catalog?.originalFileName ?? attachment.originalFileName,
+        title: catalog?.originalFileName ?? attachment.originalFileName,
+        meta: resultCategoryLabel(catalog?.category ?? attachment.category),
+      });
+    } catch {
+      toast({
+        title: "Document unavailable",
+        description: "The authorized file could not be opened. Try again from My Results.",
+        variant: "destructive",
+      });
+    } finally {
+      endPortalResultDownload();
+      setOpeningResultId(null);
+    }
+  }
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -186,7 +263,7 @@ export default function PortalMessagesPage() {
   const submitReply = (event?: FormEvent) => {
     event?.preventDefault();
     const text = messageBodyToSend(draft, sendMut.isPending || sendingRef.current);
-    if (!text || activeId == null || activeThread?.isClosed) return;
+    if (!text || activeId == null || activeThread?.isClosed || activeThread?.readOnly) return;
     setSendError(null);
     sendingRef.current = true;
     sendMut.mutate(text, {
@@ -198,6 +275,13 @@ export default function PortalMessagesPage() {
 
   return (
     <PatientLayout title="MESSAGES" fill>
+      {viewer ? (
+        <ResultFileViewer
+          viewer={viewer}
+          onClose={() => setViewer(null)}
+          onBackToResults={() => setViewer(null)}
+        />
+      ) : null}
       <div className="flex h-[calc(100dvh-7.25rem)] flex-col overflow-hidden rounded-2xl border border-[#DDE5E0] bg-white shadow-[0_4px_16px_rgb(21_61_43_/_0.05)] lg:h-full lg:min-h-0">
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[#DDE5E0] bg-[#F6F9F7] px-4 py-2">
           <p className="text-[12px] text-[#64706A]">
@@ -282,7 +366,12 @@ export default function PortalMessagesPage() {
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center justify-between gap-2">
-                          <p className="truncate text-sm font-semibold text-[#17221D]">{title}</p>
+                          <p className="flex min-w-0 items-center gap-1.5 text-sm font-semibold text-[#17221D]">
+                            <span className="truncate">{title}</span>
+                            {thread.readOnly ? (
+                              <Lock className="h-3 w-3 shrink-0 text-[#64706A]" aria-label="Read only" />
+                            ) : null}
+                          </p>
                           <span className="shrink-0 text-[11px] text-[#64706A]">
                             {thread.lastMessageAt
                               ? formatRelativeTime(thread.lastMessageAt)
@@ -362,7 +451,12 @@ export default function PortalMessagesPage() {
                     <p className="truncate font-semibold text-[#17221D]">{counterpartName}</p>
                     <p className="truncate text-[12px] text-[#2F7D4A]">{activeThread.subject}</p>
                   </div>
-                  {!activeThread.isClosed ? (
+                  {activeThread.readOnly ? (
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#F6F9F7] px-2.5 py-1 text-[11px] font-semibold text-[#64706A]">
+                      <Lock className="h-3 w-3" />
+                      Read only
+                    </span>
+                  ) : !activeThread.isClosed ? (
                     <button
                       type="button"
                       className="text-xs font-semibold text-[#64706A] hover:text-[#8E3344]"
@@ -384,7 +478,7 @@ export default function PortalMessagesPage() {
                     >
                       <div className={`max-w-[82%] sm:max-w-[70%] ${message.mine ? "items-end" : ""}`}>
                         <div
-                          className={`px-3.5 py-2 text-sm leading-relaxed break-words ${
+                          className={`whitespace-pre-wrap px-3.5 py-2 text-sm leading-relaxed break-words ${
                             message.mine
                               ? "rounded-[18px] rounded-br-md bg-[#2F7D4A] text-white"
                               : "rounded-[18px] rounded-bl-md border border-[#DDE5E0] bg-white text-[#17221D]"
@@ -392,6 +486,31 @@ export default function PortalMessagesPage() {
                         >
                           {message.body}
                         </div>
+                        {message.attachment ? (
+                          <button
+                            type="button"
+                            onClick={() => void openAttachment(message.attachment!)}
+                            disabled={openingResultId === message.attachment.resultId}
+                            className="mt-2 flex w-full items-center gap-3 rounded-xl border border-[#DDE5E0] bg-white px-3 py-2.5 text-left hover:border-[#2F7D4A] disabled:opacity-70"
+                          >
+                            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#F8ECEF]">
+                              <FileText className="h-4 w-4 text-[#8E3344]" />
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-[13px] font-semibold text-[#17221D]">
+                                {message.attachment.originalFileName}
+                              </span>
+                              <span className="block truncate text-[11px] text-[#64706A]">
+                                {message.attachment.department ??
+                                  resultCategoryLabel(message.attachment.category)}{" "}
+                                · document
+                              </span>
+                            </span>
+                            <span className="shrink-0 text-[11px] font-semibold text-[#2F7D4A]">
+                              {openingResultId === message.attachment.resultId ? "Opening…" : "View"}
+                            </span>
+                          </button>
+                        ) : null}
                         <p
                           className={`mt-1 text-[10px] text-[#64706A] ${
                             message.mine ? "text-right" : ""
@@ -405,7 +524,12 @@ export default function PortalMessagesPage() {
                   <div ref={endRef} />
                 </div>
 
-                {activeThread.isClosed ? (
+                {activeThread.readOnly ? (
+                  <p className="shrink-0 border-t border-[#DDE5E0] px-4 py-3 text-center text-sm text-[#64706A]">
+                    Doctor comments on your results are read-only. Use New Message to ask your care team
+                    a question.
+                  </p>
+                ) : activeThread.isClosed ? (
                   <p className="shrink-0 border-t border-[#DDE5E0] px-4 py-3 text-center text-sm text-[#64706A]">
                     This conversation is closed.
                   </p>

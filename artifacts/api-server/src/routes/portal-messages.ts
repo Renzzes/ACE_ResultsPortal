@@ -9,6 +9,7 @@ import {
   notificationsRepo,
   usersRepo,
   withTransaction,
+  type ResultRow,
 } from "@workspace/db";
 import { requirePortalAuth } from "../middlewares/auth";
 import { denyAccess, logAudit } from "../lib/audit";
@@ -25,6 +26,12 @@ import {
   resolvePortalMessagingIdentity,
   sanitizeMessageBody,
 } from "../lib/portal-messaging";
+import {
+  allowsPatientReplyOnThread,
+  displayBodyWithoutAttachmentMarker,
+  isResultCommentSubject,
+  projectPatientMessageBody,
+} from "../lib/patient-result-comment";
 
 const router = Router();
 
@@ -123,7 +130,10 @@ router.get("/portal/messages", requirePortalAuth, async (req, res): Promise<void
         createdAt: t.createdAt.toISOString(),
         updatedAt: t.updatedAt.toISOString(),
         unreadCount: t.unreadCount,
-        lastMessagePreview: t.lastMessagePreview,
+        readOnly: !allowsPatientReplyOnThread(t.subject),
+        lastMessagePreview: t.lastMessagePreview
+          ? displayBodyWithoutAttachmentMarker(t.lastMessagePreview)
+          : null,
         lastMessageAt: t.lastMessageAt ? t.lastMessageAt.toISOString() : null,
         counterpart: counterpart
           ? { name: displayName(counterpart), role: counterpart.role }
@@ -170,6 +180,11 @@ router.post(
       return;
     }
 
+    // The "Result comment:" namespace belongs to the server. A patient-supplied
+    // subject there would hide the thread from the doctor and lock the patient out
+    // of their own chat.
+    const clientSubject = isResultCommentSubject(subjectResult.value) ? null : subjectResult.value;
+
     // Ignore client-supplied patientId / senderUserId / participantUserIds entirely.
     void req.body?.patientId;
     void req.body?.senderUserId;
@@ -190,7 +205,6 @@ router.post(
       return;
     }
 
-    const subject = subjectResult.value ?? displayName(allowed.recipient).slice(0, 255);
     let created: {
       id: number;
       subject: string;
@@ -201,9 +215,12 @@ router.post(
       created = await openOrCreateDirectThread({
         actorUserId: identity.portalUserId,
         recipientUserId: allowed.recipient.id,
-        subject,
-        body: bodyResult.value,
+        subject: clientSubject ?? displayName(allowed.recipient).slice(0, 255),
+        body: bodyResult.value ? displayBodyWithoutAttachmentMarker(bodyResult.value) : null,
         patientId: identity.patient.id,
+        // The patient's own chat must never be written into a read-only
+        // doctor-comment thread, so start a fresh conversation instead.
+        preferNewThreadWhen: (existing) => isResultCommentSubject(existing.subject),
         audit: async (tx, threadId, reused) => {
           await logAudit(
             {
@@ -278,31 +295,54 @@ router.get("/portal/messages/:threadId", requirePortalAuth, async (req, res): Pr
 
   await messagesRepo.markThreadRead(threadId, identity.portalUserId);
 
+  const readOnly = !allowsPatientReplyOnThread(access.thread.subject);
+  const resultsCache = new Map<number, ResultRow | undefined>();
+  const messageRows = await Promise.all(
+    messages.data.map(async (m) => {
+      const sender = users.find((u) => u.id === m.senderUserId);
+      const mine = m.senderUserId === identity.portalUserId;
+      if (m.isDeleted) {
+        return {
+          id: m.id,
+          threadId: m.threadId,
+          mine,
+          senderName: mine ? "You" : displayName(sender ?? { firstName: "User", lastName: "", role: "" }),
+          body: "Message deleted",
+          isDeleted: true,
+          createdAt: m.createdAt.toISOString(),
+          attachment: null,
+        };
+      }
+      // Only server-published comment threads may render an attachment card; a
+      // marker typed into ordinary chat is stripped but never trusted.
+      const projected = readOnly
+        ? await projectPatientMessageBody(m.body, identity.patient.id, resultsCache)
+        : { body: displayBodyWithoutAttachmentMarker(m.body), attachment: null };
+      return {
+        id: m.id,
+        threadId: m.threadId,
+        mine,
+        senderName: mine ? "You" : displayName(sender ?? { firstName: "User", lastName: "", role: "" }),
+        body: projected.body,
+        isDeleted: false,
+        createdAt: m.createdAt.toISOString(),
+        attachment: projected.attachment,
+      };
+    }),
+  );
+
   res.json({
     id: access.thread.id,
     subject: access.thread.subject,
     isClosed: access.thread.isClosed,
+    readOnly,
     createdAt: access.thread.createdAt.toISOString(),
     updatedAt: access.thread.updatedAt.toISOString(),
     participants: users
       .filter((u) => u.id !== identity.portalUserId)
       .map((u) => ({ name: displayName(u), role: u.role })),
     messages: {
-      data: messages.data.map((m) => {
-        const sender = users.find((u) => u.id === m.senderUserId);
-        const mine = m.senderUserId === identity.portalUserId;
-        return {
-          id: m.id,
-          threadId: m.threadId,
-          mine,
-          senderName: mine
-            ? "You"
-            : displayName(sender ?? { firstName: "User", lastName: "", role: "" }),
-          body: m.isDeleted ? "Message deleted" : m.body,
-          isDeleted: m.isDeleted,
-          createdAt: m.createdAt.toISOString(),
-        };
-      }),
+      data: messageRows,
       total: messages.total,
       page,
       limit,
@@ -340,6 +380,14 @@ router.post(
     }
     if (access.thread.isClosed) {
       res.status(400).json({ error: "This conversation is closed." });
+      return;
+    }
+    if (!allowsPatientReplyOnThread(access.thread.subject)) {
+      await denyAccess(req, res, {
+        error: "This message cannot be answered.",
+        details: `Patient reply attempted in read-only thread id=${threadId}`,
+        patientHisId: identity.patient.patientHisId,
+      });
       return;
     }
 

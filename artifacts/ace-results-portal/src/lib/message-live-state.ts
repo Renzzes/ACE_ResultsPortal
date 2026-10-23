@@ -8,6 +8,12 @@ export type LiveMessageEvent = {
     mine: boolean;
     body: string;
     createdAt: string;
+    attachment?: {
+      resultId: number;
+      originalFileName: string;
+      category: string;
+      department?: string;
+    } | null;
   };
 };
 
