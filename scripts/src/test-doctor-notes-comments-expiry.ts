@@ -232,6 +232,26 @@ test("service worker stays out of the request path", () => {
   assert.doesNotMatch(sw, /respondWith/);
 });
 
+test("patient dashboard Messages card lists the newest messages without scrolling", () => {
+  const dashboard = read("artifacts/ace-results-portal/src/pages/portal/dashboard.tsx");
+  const start = dashboard.indexOf('<h3 className="text-[15px] font-bold text-[#101D3A]">Messages</h3>');
+  assert.ok(start > 0, "Messages heading missing");
+  const card = dashboard.slice(start, dashboard.indexOf("</section>", start));
+  assert.match(dashboard, /queryFn: \(\) => fetchPortalMessageThreads\(\{ page: 1, limit: 3 \}\)/);
+  assert.match(card, /grid h-28 grid-rows-3/);
+  assert.match(card, /overflow-hidden/);
+  assert.doesNotMatch(card, /overflow-y-auto|overflow-auto|scroll/);
+  assert.match(card, /recentThreads\.slice\(0, 3\)/);
+  assert.match(card, /lastMessagePreview \?\? thread\.subject/);
+  assert.match(card, /formatRelativeTime\(thread\.lastMessageAt \?\? thread\.updatedAt\)/);
+  assert.match(card, /portal\/messages\?threadId=\$\{thread\.id\}/);
+  assert.match(dashboard, /queryFn: \(\) => fetchPortalMessageThreads\(\{ page: 1, limit: 3 \}\)/);
+
+  // Newest first comes from the repository ordering, not the page.
+  const repo = read("lib/db/src/repos/messages.ts");
+  assert.match(repo, /ORDER BY t\.updated_at DESC/);
+});
+
 test("access code expiry: request parsing", () => {
   assert.equal(parseAccessCodeExpiryRequest({}).ok, false);
   for (const bad of [0, 366, 2.5, "abc", -3]) {

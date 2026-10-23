@@ -38,7 +38,8 @@ import {
   requestPortalAccessCode,
   unlockPortalResult,
 } from "@/lib/portal-results-access";
-import { fetchPortalMessageUnreadCount } from "@/lib/comms-api";
+import { fetchPortalMessageThreads, fetchPortalMessageUnreadCount } from "@/lib/comms-api";
+import { formatRelativeTime } from "@/lib/notification-utils";
 import {
   ageFromDob,
   formatPortalDate,
@@ -122,6 +123,14 @@ export default function PortalDashboardPage() {
     refetchOnWindowFocus: true,
   });
   const messageUnreadCount = messageUnreadQuery.data?.count ?? 0;
+  // Newest first (the API orders by last activity); the card shows the three latest.
+  const messageThreadsQuery = useQuery({
+    queryKey: ["portal-messages-threads", "dashboard"],
+    queryFn: () => fetchPortalMessageThreads({ page: 1, limit: 3 }),
+    refetchInterval: 45_000,
+    refetchOnWindowFocus: true,
+  });
+  const recentThreads = messageThreadsQuery.data?.data ?? [];
 
   const patient = overviewQuery.data?.patient;
   const doctors = overviewQuery.data?.assignedDoctors ?? [];
@@ -574,6 +583,11 @@ export default function PortalDashboardPage() {
                     <MessageSquare className="h-4 w-4" />
                   </span>
                   <h3 className="text-[15px] font-bold text-[#101D3A]">Messages</h3>
+                  {messageUnreadCount > 0 ? (
+                    <span className="rounded-full bg-[#07864B] px-2 py-0.5 text-[11px] font-bold text-white">
+                      {messageUnreadCount}
+                    </span>
+                  ) : null}
                 </div>
                 <Link
                   href="/portal/messages"
@@ -583,29 +597,43 @@ export default function PortalDashboardPage() {
                   <ChevronRightIcon className="h-4 w-4" />
                 </Link>
               </div>
-              {messageUnreadQuery.isLoading ? (
+              {messageThreadsQuery.isLoading ? (
                 <div className="h-28 animate-pulse rounded-xl bg-[#E4F5EC]" />
-              ) : messageUnreadCount > 0 ? (
-                <div className="rounded-xl border border-[#DFE9E4] bg-[#F6F9F7] px-3 py-3">
-                  <p className="text-sm font-bold text-[#101D3A]">
-                    {messageUnreadCount} unread message{messageUnreadCount === 1 ? "" : "s"}
-                  </p>
-                  <p className="mt-1 text-[12px] leading-relaxed text-[#687A93]">
-                    Includes updates from your care team and published doctor comments on results.
-                  </p>
-                  <Link
-                    href="/portal/messages"
-                    className="mt-3 inline-flex text-[13px] font-semibold text-[#07864B] no-underline hover:underline"
-                  >
-                    Open Messages
-                  </Link>
-                </div>
+              ) : recentThreads.length > 0 ? (
+                <ul className="grid h-28 grid-rows-3 gap-1.5 overflow-hidden">
+                  {recentThreads.slice(0, 3).map((thread) => (
+                    <li key={thread.id} className="min-h-0">
+                      <Link
+                        href={`/portal/messages?threadId=${thread.id}`}
+                        title={thread.lastMessagePreview ?? thread.subject}
+                        className="flex h-full items-center gap-2 rounded-xl border border-[#DFE9E4] bg-[#F6F9F7] px-3 no-underline hover:bg-[#EAF5EF]"
+                      >
+                        <span
+                          className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                            thread.unreadCount > 0 ? "bg-[#07864B]" : "bg-[#C6D3CB]"
+                          }`}
+                        />
+                        <span className="w-[104px] shrink-0 truncate text-[12px] font-bold text-[#101D3A]">
+                          {thread.counterpart?.name || "ACE Medical Center"}
+                        </span>
+                        <span className="min-w-0 flex-1 truncate text-[12px] text-[#687A93]">
+                          {(thread.lastMessagePreview ?? thread.subject).replace(/\s+/g, " ").trim()}
+                        </span>
+                        <span className="shrink-0 text-[11px] text-[#8A98AA]">
+                          {formatRelativeTime(thread.lastMessageAt ?? thread.updatedAt)}
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
               ) : (
-                <EmptyPanel
-                  icon={MessageSquare}
-                  title="No new messages"
-                  body="Published doctor comments and hospital messages will appear here."
-                />
+                <div className="h-28 overflow-hidden">
+                  <EmptyPanel
+                    icon={MessageSquare}
+                    title="No messages yet"
+                    body="Doctor comments on your results and hospital messages will appear here."
+                  />
+                </div>
               )}
             </section>
 
