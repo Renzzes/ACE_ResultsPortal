@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import {
   ArrowRight,
@@ -20,6 +21,7 @@ import type {
   StaffDeskResult,
   StaffDeskReview,
 } from "@/lib/staff-dashboard-api";
+import { fetchStaffDeskAppointments } from "@/lib/staff-dashboard-api";
 import { formatRelativeTime } from "@/lib/notification-utils";
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -596,9 +598,19 @@ export function DeskPrimaryActions({
 
 type AppointmentFilter = "all" | "scheduled" | "in_progress" | "completed";
 
+const PURPOSE_LABELS: Record<string, string> = {
+  get_result: "Get Result",
+  set_appointment: "Set Appointment",
+};
+
+function purposeLabel(purpose: string | null) {
+  if (!purpose) return null;
+  return PURPOSE_LABELS[purpose] ?? purpose.replace(/_/g, " ");
+}
+
 /**
- * ShanScheduler appointments UI shell — data wiring comes later.
- * Renders an empty/ready state that matches Staff Desk styling.
+ * Today's ShanScheduler appointment queue, scoped server-side to the signed-in
+ * staff member's department. Read-only: ShanScheduler is never written from here.
  */
 export function TodaysAppointmentsPanel() {
   const todayLabel = new Date().toLocaleDateString("en-US", {
@@ -609,11 +621,47 @@ export function TodaysAppointmentsPanel() {
   const [filter, setFilter] = useState<AppointmentFilter>("all");
   const [query, setQuery] = useState("");
 
+  const appointmentsQuery = useQuery({
+    queryKey: ["staff-desk-appointments"],
+    queryFn: fetchStaffDeskAppointments,
+    retry: 1,
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
+    staleTime: 0,
+  });
+
+  const payload = appointmentsQuery.data;
+  const appointments = useMemo(() => payload?.appointments ?? [], [payload]);
+
+  const counts = useMemo(
+    () => ({
+      all: appointments.length,
+      scheduled: appointments.filter((a) => a.stage === "scheduled").length,
+      in_progress: appointments.filter((a) => a.stage === "in_progress").length,
+      completed: appointments.filter((a) => a.stage === "completed").length,
+    }),
+    [appointments],
+  );
+
+  const visible = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return appointments.filter((appointment) => {
+      if (filter !== "all" && appointment.stage !== filter) return false;
+      if (!needle) return true;
+      return (
+        appointment.patientName.toLowerCase().includes(needle) ||
+        (appointment.patientId ?? "").toLowerCase().includes(needle) ||
+        (appointment.service ?? "").toLowerCase().includes(needle) ||
+        appointment.priorityNumber.toLowerCase().includes(needle)
+      );
+    });
+  }, [appointments, filter, query]);
+
   const tabs: Array<{ id: AppointmentFilter; label: string; count: number }> = [
-    { id: "all", label: "All", count: 0 },
-    { id: "scheduled", label: "Scheduled", count: 0 },
-    { id: "in_progress", label: "In Progress", count: 0 },
-    { id: "completed", label: "Completed", count: 0 },
+    { id: "all", label: "All", count: counts.all },
+    { id: "scheduled", label: "Scheduled", count: counts.scheduled },
+    { id: "in_progress", label: "In Progress", count: counts.in_progress },
+    { id: "completed", label: "Completed", count: counts.completed },
   ];
 
   return (
@@ -624,7 +672,10 @@ export function TodaysAppointmentsPanel() {
             <CalendarDays className="h-4 w-4 text-[hsl(var(--st-green))]" />
             <h2 className="text-base font-semibold text-[hsl(var(--st-text))]">Today's Appointments</h2>
           </div>
-          <p className="mt-1 text-xs st-muted">{todayLabel}</p>
+          <p className="mt-1 text-xs st-muted">
+            {todayLabel}
+            {payload?.department ? ` · ${payload.department}` : ""}
+          </p>
         </div>
         <button
           type="button"
@@ -667,17 +718,73 @@ export function TodaysAppointmentsPanel() {
         />
       </div>
 
-      <div className="st-scroll flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-y-auto px-3 text-center">
-        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-[hsl(var(--st-green-soft))]">
-          <CalendarDays className="h-8 w-8 text-[hsl(var(--st-green))]" />
-        </div>
-        <p className="text-sm font-semibold text-[hsl(var(--st-text))]">Appointments coming soon</p>
-        <p className="max-w-[14rem] text-xs st-muted">
-          ShanScheduler integration will populate today's schedule here. Filters and search are ready.
-        </p>
-        {query.trim() || filter !== "all" ? (
-          <p className="text-[11px] st-muted">No matching appointments yet.</p>
-        ) : null}
+      <div className="st-scroll flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-1">
+        {appointmentsQuery.isLoading ? (
+          <div className="flex flex-col gap-2" aria-busy="true" aria-label="Loading appointments">
+            {[0, 1, 2].map((row) => (
+              <div key={row} className="h-[52px] animate-pulse rounded-xl bg-[hsl(var(--st-cream))]" />
+            ))}
+          </div>
+        ) : payload && payload.status !== "ok" ? (
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 px-3 text-center">
+            <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-[hsl(var(--st-cream))]">
+              <CalendarDays className="h-8 w-8 text-[hsl(var(--st-muted))]" />
+            </div>
+            <p className="text-sm font-semibold text-[hsl(var(--st-text))]">Schedule unavailable</p>
+            <p className="max-w-[14rem] text-xs st-muted">{payload.message}</p>
+            <button
+              type="button"
+              onClick={() => void appointmentsQuery.refetch()}
+              className="rounded-xl border border-[hsl(var(--st-border))] bg-white px-3 py-1.5 text-xs font-semibold text-[hsl(var(--st-green))] hover:border-[hsl(var(--st-green))]/40"
+            >
+              Retry
+            </button>
+          </div>
+        ) : visible.length > 0 ? (
+          <ul className="m-0 flex list-none flex-col gap-2 p-0">
+            {visible.map((appointment) => (
+              <li
+                key={`${appointment.kind}-${appointment.id}`}
+                className="rounded-xl border border-[hsl(var(--st-border))] bg-white px-3 py-2.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-xs font-semibold text-[hsl(var(--st-text))]">
+                      {appointment.patientName}
+                    </p>
+                    <p className="mt-0.5 truncate text-[11px] st-muted">
+                      {[appointment.service, purposeLabel(appointment.purpose)]
+                        .filter(Boolean)
+                        .join(" · ") || "Appointment"}
+                    </p>
+                  </div>
+                  <div className="flex flex-col items-end gap-1">
+                    <span className="rounded-lg bg-[hsl(var(--st-green-soft))] px-2 py-0.5 text-[11px] font-bold text-[hsl(var(--st-green))]">
+                      {appointment.priorityNumber}
+                    </span>
+                    <span className="text-[11px] st-muted">
+                      Patient ID: {appointment.patientId ?? "—"}
+                    </span>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 px-3 text-center">
+            <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-[hsl(var(--st-green-soft))]">
+              <CalendarDays className="h-8 w-8 text-[hsl(var(--st-green))]" />
+            </div>
+            <p className="text-sm font-semibold text-[hsl(var(--st-text))]">
+              {appointments.length ? "No matching appointments" : "No appointments today"}
+            </p>
+            <p className="max-w-[14rem] text-xs st-muted">
+              {appointments.length
+                ? "Adjust the filter or search to see other appointments."
+                : `Appointments booked for ${payload?.department ?? "this department"} will appear here.`}
+            </p>
+          </div>
+        )}
       </div>
 
       <div className="mt-3 flex-shrink-0 border-t border-[hsl(var(--st-border))] pt-3">

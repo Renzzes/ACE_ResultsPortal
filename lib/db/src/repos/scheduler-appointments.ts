@@ -313,3 +313,172 @@ WHERE TABLE_SCHEMA = N'dbo' AND TABLE_NAME = N'Appointments'
     return false;
   }
 }
+
+/** Staff desk queue row — one appointment belonging to a ShanScheduler department. */
+export type SchedulerDeskAppointment = {
+  kind: "exam" | "clinic";
+  id: string;
+  priorityNumber: string;
+  purpose: string | null;
+  status: string;
+  patientName: string;
+  patientHisId: string | null;
+  serviceName: string | null;
+  departmentName: string | null;
+  appointmentTime: string | null;
+  createdAt: string | null;
+};
+
+export type SchedulerDeskAppointmentsResult =
+  | { ok: true; rows: SchedulerDeskAppointment[]; examTablePresent: boolean }
+  | { ok: false; reason: "unconfigured" | "unavailable" };
+
+const DESK_APPOINTMENT_STATUSES = ["pending", "confirmed", "in_progress", "completed"];
+
+function normalizeDepartmentName(value: string | null | undefined): string | null {
+  const trimmed = String(value ?? "").trim().replace(/\s+/g, " ");
+  return trimmed || null;
+}
+
+function buildDeskPatientName(row: Record<string, unknown>): string {
+  const first = String(row.firstName ?? "").trim();
+  const middle = String(row.middleName ?? "").trim();
+  const last = String(row.lastName ?? "").trim();
+  const given = [first, middle].filter(Boolean).join(" ");
+  if (last && given) return `${last.toUpperCase()}, ${given.toUpperCase()}`;
+  return [last, given].filter(Boolean).join(" ").trim().toUpperCase();
+}
+
+function mapDeskRow(row: Record<string, unknown>): SchedulerDeskAppointment {
+  return {
+    kind: String(row.kind) === "clinic" ? "clinic" : "exam",
+    id: String(row.id),
+    priorityNumber: String(row.appointmentReference ?? ""),
+    purpose: row.purpose != null ? String(row.purpose).trim().toLowerCase() : null,
+    status: String(row.status ?? "").trim().toLowerCase(),
+    patientName: buildDeskPatientName(row),
+    patientHisId: normalizePatientHisIdForLookup(
+      row.patientHisId != null ? String(row.patientHisId) : null,
+    ),
+    serviceName: row.serviceName != null ? String(row.serviceName).trim() : null,
+    departmentName:
+      row.departmentName != null ? String(row.departmentName).trim() : null,
+    appointmentTime: row.appointmentTime != null ? String(row.appointmentTime).trim() : null,
+    createdAt: row.createdAt != null ? String(row.createdAt) : null,
+  };
+}
+
+const DESK_EXAM_SELECT = `
+SELECT
+  'exam' AS kind,
+  e.ID AS id,
+  e.AppointmentReference AS appointmentReference,
+  e.Purpose AS purpose,
+  e.Status AS status,
+  e.PatientFirstName AS firstName,
+  e.PatientMiddleName AS middleName,
+  e.PatientLastName AS lastName,
+  e.PatientHisId AS patientHisId,
+  t.Name AS serviceName,
+  dept.Name AS departmentName,
+  NULL AS appointmentTime,
+  CONVERT(varchar(19), e.CreatedAt, 120) AS createdAt
+FROM dbo.ExaminationAppointments e
+LEFT JOIN dbo.ExaminationTypes t ON t.ID = e.ExaminationTypeID
+LEFT JOIN dbo.ExaminationDepartments dept ON dept.ID = t.DepartmentID
+WHERE CONVERT(date, e.CreatedAt) = @today
+  AND LOWER(LTRIM(RTRIM(e.Status))) IN (${DESK_APPOINTMENT_STATUSES.map((s) => `'${s}'`).join(", ")})
+  AND (@departmentName IS NULL
+       OR UPPER(LTRIM(RTRIM(dept.Name))) = UPPER(LTRIM(RTRIM(@departmentName))))
+`;
+
+function buildDeskClinicSelect(patientColumn: string | null): string {
+  const hisIdExpression = patientColumn ? `a.${bracketId(patientColumn)}` : "NULL";
+  return `
+SELECT
+  'clinic' AS kind,
+  a.ID AS id,
+  a.AppointmentReference AS appointmentReference,
+  NULL AS purpose,
+  a.Status AS status,
+  a.PatientFirstName AS firstName,
+  a.PatientMiddleName AS middleName,
+  a.PatientLastName AS lastName,
+  ${hisIdExpression} AS patientHisId,
+  d.FullName AS serviceName,
+  dept.Name AS departmentName,
+  a.AppointmentTime AS appointmentTime,
+  CONVERT(varchar(19), a.CreatedAt, 120) AS createdAt
+FROM dbo.Appointments a
+LEFT JOIN dbo.Doctors d ON d.ID = a.DoctorID
+LEFT JOIN dbo.Departments dept ON dept.ID = d.DepartmentID
+WHERE a.AppointmentDate = @today
+  AND LOWER(LTRIM(RTRIM(a.Status))) IN (${DESK_APPOINTMENT_STATUSES.map((s) => `'${s}'`).join(", ")})
+  AND (@departmentName IS NULL
+       OR UPPER(LTRIM(RTRIM(dept.Name))) = UPPER(LTRIM(RTRIM(@departmentName))))
+`;
+}
+
+async function schedulerTablePresent(tableName: string): Promise<boolean> {
+  const req = await schedulerRequest();
+  const result = await req
+    .input("tableName", sql.NVarChar(128), tableName)
+    .query(`
+SELECT TOP (1) TABLE_NAME AS tableName
+FROM INFORMATION_SCHEMA.TABLES
+WHERE TABLE_SCHEMA = N'dbo' AND TABLE_NAME = @tableName
+`);
+  return Boolean((result.recordset[0] as { tableName?: string } | undefined)?.tableName);
+}
+
+/**
+ * Read-only: today's appointment queue for one ShanScheduler department.
+ * departmentName null = every department (global staff only).
+ * Never writes to ShanScheduler; never returns contact details.
+ */
+export async function findDeskAppointments(input: {
+  departmentName: string | null;
+  date: string;
+}): Promise<SchedulerDeskAppointmentsResult> {
+  const departmentName = normalizeDepartmentName(input.departmentName);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date)) {
+    return { ok: false, reason: "unconfigured" };
+  }
+
+  const examSql = DESK_EXAM_SELECT;
+  assertReadOnlySelect(examSql);
+
+  try {
+    const examTablePresent = await schedulerTablePresent("ExaminationAppointments");
+    const clinicColumnReady = await appointmentPatientHisIdColumnExists();
+    const clinicSql = buildDeskClinicSelect(clinicColumnReady ? configuredPatientHisIdColumn() : null);
+    assertReadOnlySelect(clinicSql);
+
+    const rows: SchedulerDeskAppointment[] = [];
+
+    if (examTablePresent) {
+      const req = await schedulerRequest();
+      req.input("today", sql.Date, input.date);
+      req.input("departmentName", sql.NVarChar(200), departmentName);
+      const result = await req.query(examSql);
+      rows.push(...(result.recordset as Record<string, unknown>[]).map(mapDeskRow));
+    }
+
+    const clinicReq = await schedulerRequest();
+    clinicReq.input("today", sql.Date, input.date);
+    clinicReq.input("departmentName", sql.NVarChar(200), departmentName);
+    const clinicResult = await clinicReq.query(clinicSql);
+    rows.push(...(clinicResult.recordset as Record<string, unknown>[]).map(mapDeskRow));
+
+    rows.sort((a, b) => {
+      const byCreated = String(a.createdAt ?? "").localeCompare(String(b.createdAt ?? ""));
+      if (byCreated !== 0) return byCreated;
+      return a.priorityNumber.localeCompare(b.priorityNumber);
+    });
+
+    return { ok: true, rows, examTablePresent };
+  } catch (err) {
+    if (isSchedulerUnavailableError(err)) return { ok: false, reason: "unavailable" };
+    return { ok: false, reason: "unavailable" };
+  }
+}

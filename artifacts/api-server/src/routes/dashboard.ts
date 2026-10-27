@@ -19,6 +19,8 @@ import {
 } from "../lib/rbac";
 import { formatResult } from "../lib/formatters";
 import { staffDirectoryConstraint } from "../lib/patient-department-access";
+import { resolveStaffDepartment } from "../lib/department-resolver";
+import { buildDeskAppointmentsPayload } from "../lib/desk-appointments";
 
 const router = Router();
 
@@ -363,6 +365,55 @@ router.get("/dashboard/uploads-by-department", requireAuth, async (req, res): Pr
   }
   const counts = await resultsRepo.getUploadsByDepartment(categories);
   res.json(counts);
+});
+
+/**
+ * Today's ShanScheduler appointment queue for the staff member's own department.
+ * Read-only against ShanScheduler; global staff see every department, department
+ * staff see only theirs. Contact details are never returned.
+ */
+router.get("/dashboard/appointments", requireAuth, async (req, res): Promise<void> => {
+  const role = req.user!.role;
+  if (!canViewDashboardDetails(role)) {
+    await denyAccess(req, res, {
+      error: "Forbidden",
+      details: "Unauthorized attempt to view staff desk appointments",
+    });
+    return;
+  }
+
+  const resolved = await resolveStaffDepartment(role);
+  if (!resolved.ok) {
+    await denyAccess(req, res, {
+      error: "Forbidden",
+      details: "Department could not be resolved for staff desk appointments",
+    });
+    return;
+  }
+  if (resolved.kind === "not_department") {
+    await denyAccess(req, res, {
+      error: "Forbidden",
+      details: "Unauthorized attempt to view staff desk appointments",
+    });
+    return;
+  }
+
+  // Departments that own every result category (e.g. Medical Records) are not
+  // ShanScheduler departments — they see the whole queue, like super_admin.
+  const departmentName =
+    resolved.kind === "department" && resolved.department.resultScope !== "all"
+      ? resolved.department.name
+      : null;
+  try {
+    res.json(await buildDeskAppointmentsPayload(departmentName));
+  } catch {
+    res.status(500).json({
+      status: "unavailable",
+      department: departmentName,
+      appointments: [],
+      message: "Appointment schedule is temporarily unavailable.",
+    });
+  }
 });
 
 router.get("/dashboard/recent-activity", requireAuth, async (req, res): Promise<void> => {

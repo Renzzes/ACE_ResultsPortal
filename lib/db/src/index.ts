@@ -56,6 +56,8 @@ export {
   normalizePatientHisIdForLookup,
   type SchedulerAppointmentRow,
   type SchedulerPatientAppointmentsResult,
+  type SchedulerDeskAppointment,
+  type SchedulerDeskAppointmentsResult,
 } from "./repos/scheduler-appointments";
 export type { Department, DepartmentResultScope } from "./repos/departments";
 export {

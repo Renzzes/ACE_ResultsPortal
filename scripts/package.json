@@ -68,6 +68,7 @@
     "test-patient-messaging": "tsx --test ./src/test-patient-messaging.ts",
     "test-portal-profile-security": "tsx --test ./src/test-portal-profile-security.ts",
     "test-portal-appointment-security": "tsx --test ./src/test-portal-appointment-security.ts",
+    "test-staff-desk-appointments": "tsx --test ./src/test-staff-desk-appointments.ts",
     "test-patient-care-history-security": "tsx --test ./src/test-patient-care-history-security.ts",
     "inspect-shanscheduler": "tsx ./src/inspect-shanscheduler-schema.ts",
     "inspect-livedb": "tsx ./src/inspect-livedb-schema.ts",

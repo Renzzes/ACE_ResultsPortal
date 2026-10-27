@@ -2469,6 +2469,77 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /dashboard/appointments:
+    get:
+      operationId: getDashboardAppointments
+      tags: [dashboard]
+      summary: Get today's ShanScheduler appointment queue for the staff department
+      description: >-
+        Requires staff access JWT. Read-only against the external ShanScheduler
+        database. Department staff receive only their own department's
+        appointments; `super_admin` receives every department. Returns patient
+        name, hospital Patient ID when present, and the incremental priority
+        number. Contact details are never returned.
+      responses:
+        "200":
+          description: Appointment queue
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, date, department, appointments]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok, unavailable, unconfigured]
+                  date:
+                    type: string
+                    description: Hospital-local calendar date (YYYY-MM-DD)
+                  department:
+                    type: string
+                    nullable: true
+                  appointments:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, kind, priorityNumber, stage, status, patientName]
+                      properties:
+                        id:
+                          type: string
+                        kind:
+                          type: string
+                          enum: [exam, clinic]
+                        priorityNumber:
+                          type: string
+                          description: ShanScheduler incremental reference (GR-0001, SA-0001, APT-...)
+                        purpose:
+                          type: string
+                          nullable: true
+                        stage:
+                          type: string
+                          enum: [scheduled, in_progress, completed]
+                        status:
+                          type: string
+                        patientName:
+                          type: string
+                        patientId:
+                          type: string
+                          nullable: true
+                          description: HIS Patient ID when the booking was hospital-verified
+                        service:
+                          type: string
+                          nullable: true
+                        department:
+                          type: string
+                          nullable: true
+                        time:
+                          type: string
+                          nullable: true
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /dashboard/recent-activity:
     get:
       operationId: getRecentActivity
