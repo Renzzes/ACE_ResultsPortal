@@ -111,14 +111,24 @@ test("unverified bookings still render with a missing Patient ID", () => {
 
 test("endpoint is staff-authenticated and department-scoped server-side", () => {
   assert.match(routeSource, /router\.get\("\/dashboard\/appointments", requireAuth/);
-  assert.match(routeSource, /canViewDashboardDetails\(role\)/);
   assert.match(routeSource, /resolveStaffDepartment\(role\)/);
   assert.match(routeSource, /buildDeskAppointmentsPayload\(departmentName\)/);
   // result_scope "all" (Medical Records) is not a ShanScheduler department.
   assert.match(routeSource, /resolved\.department\.resultScope !== "all"/);
-  // The department never comes from the request.
   const handler = routeSource.slice(routeSource.indexOf('"/dashboard/appointments"'));
+  // The department never comes from the request.
   assert.doesNotMatch(handler.slice(0, handler.indexOf("router.get", 1)), /req\.query\.department|req\.body\.department/);
+});
+
+test("desk appointments route is not gated on the narrow dashboard-details role list", () => {
+  // canViewDashboardDetails is super_admin|medical_records only. Gating this route on
+  // it 403s laboratory/radiology/endoscopy staff — the departments that own the queues.
+  const handler = routeSource.slice(routeSource.indexOf('"/dashboard/appointments"'));
+  const body = handler.slice(0, handler.indexOf("router.get", 1));
+  assert.doesNotMatch(body, /canViewDashboardDetails/);
+  // Rejection still happens for non-department and unresolvable roles.
+  assert.match(body, /resolved\.kind === "not_department"/);
+  assert.match(body, /if \(!resolved\.ok\)/);
 });
 
 test("payload degrades without breaking the dashboard", async () => {

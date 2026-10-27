@@ -371,17 +371,11 @@ router.get("/dashboard/uploads-by-department", requireAuth, async (req, res): Pr
  * Today's ShanScheduler appointment queue for the staff member's own department.
  * Read-only against ShanScheduler; global staff see every department, department
  * staff see only theirs. Contact details are never returned.
+ * resolveStaffDepartment is the authorization gate: it rejects patients, physicians,
+ * unknown roles and inactive departments, so every active staff department is allowed.
  */
 router.get("/dashboard/appointments", requireAuth, async (req, res): Promise<void> => {
   const role = req.user!.role;
-  if (!canViewDashboardDetails(role)) {
-    await denyAccess(req, res, {
-      error: "Forbidden",
-      details: "Unauthorized attempt to view staff desk appointments",
-    });
-    return;
-  }
-
   const resolved = await resolveStaffDepartment(role);
   if (!resolved.ok) {
     await denyAccess(req, res, {
