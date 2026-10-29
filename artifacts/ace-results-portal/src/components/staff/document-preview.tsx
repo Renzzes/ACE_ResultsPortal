@@ -12,6 +12,7 @@ import {
   downloadBlob,
   fetchPrintReadyBlob,
   openBlobForPrint,
+  staffPdfViewerSrc,
   useStaffDocumentPreview,
 } from "@/components/staff/print-ready";
 import { useToast } from "@/hooks/use-toast";
@@ -411,7 +412,7 @@ export function StaffResultPreviewPane({
             <Button size="sm" variant="outline" onClick={() => void handleDownload()}>Download instead</Button>
           </div>
         ) : previewUrl && isPdf ? (
-          <iframe title={result.originalFileName} src={previewUrl} className="h-full w-full rounded-lg bg-white border border-[hsl(var(--st-border))]" />
+          <iframe title={result.originalFileName} src={staffPdfViewerSrc(previewUrl)} className="h-full w-full rounded-lg bg-white border border-[hsl(var(--st-border))]" />
         ) : previewUrl && isImage ? (
           <div className="h-full overflow-auto flex items-start justify-center">
             <img src={previewUrl} alt={result.originalFileName} className="max-w-full h-auto rounded-lg shadow-sm bg-white" />

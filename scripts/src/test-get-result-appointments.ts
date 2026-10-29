@@ -275,6 +275,15 @@ test("desk row shows the full patient name and a derived result type", () => {
   assert.match(panelSource, /department \? `\$\{department\} Result` : "Result"/);
 });
 
+test("staff PDF viewers hide the browser's own print toolbar", () => {
+  const printReadySource = read("artifacts/ace-results-portal/src/components/staff/print-ready.ts");
+  const previewPaneSource = read("artifacts/ace-results-portal/src/components/staff/document-preview.tsx");
+  const resultDetailSource = read("artifacts/ace-results-portal/src/pages/results/detail.tsx");
+  assert.match(printReadySource, /return `\$\{url\}#toolbar=0&navpanes=0&view=FitH`;/);
+  assert.match(previewPaneSource, /<iframe title=\{result\.originalFileName\} src=\{staffPdfViewerSrc\(previewUrl\)\}/);
+  assert.match(resultDetailSource, /src=\{staffPdfViewerSrc\(previewUrl\)\}/);
+});
+
 test("each desk appointment card links to the appointments page", () => {
   const start = panelSource.indexOf("{visible.map((appointment) =>");
   const card = panelSource.slice(start, panelSource.indexOf("</li>", start));

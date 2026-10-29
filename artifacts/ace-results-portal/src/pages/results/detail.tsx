@@ -49,6 +49,7 @@ import {
   downloadBlob,
   fetchPrintReadyBlob,
   openBlobForPrint,
+  staffPdfViewerSrc,
   useStaffDocumentPreview,
 } from "@/components/staff/print-ready";
 import {
@@ -518,7 +519,7 @@ export default function ResultDetailPage() {
                 ) : previewUrl && isPdf ? (
                   <iframe
                     title={result.originalFileName}
-                    src={previewUrl}
+                    src={staffPdfViewerSrc(previewUrl)}
                     className="absolute inset-0 h-full w-full border-0 bg-white"
                   />
                 ) : previewUrl && isImage ? (

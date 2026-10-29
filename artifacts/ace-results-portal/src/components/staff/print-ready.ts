@@ -150,3 +150,12 @@ export function downloadBlob(blob: Blob, originalFileName: string): void {
   link.remove();
   URL.revokeObjectURL(objectUrl);
 }
+
+/**
+ * The browser's own PDF toolbar prints the file without going through the API, so a
+ * handover made from it never closes the patient's Get Result appointment. Staff
+ * viewers hide that toolbar and keep only the app's Print / Download buttons.
+ */
+export function staffPdfViewerSrc(url: string): string {
+  return `${url}#toolbar=0&navpanes=0&view=FitH`;
+}
