@@ -275,6 +275,16 @@ test("desk row shows the full patient name and a derived result type", () => {
   assert.match(panelSource, /department \? `\$\{department\} Result` : "Result"/);
 });
 
+test("each desk appointment card links to the appointments page", () => {
+  const start = panelSource.indexOf("{visible.map((appointment) =>");
+  const card = panelSource.slice(start, panelSource.indexOf("</li>", start));
+  assert.ok(start > -1 && card.length > 0, "desk card markup is missing");
+  assert.match(card, /<Link\s+href="\/appointments"/);
+  assert.match(card, /\{appointment\.patientName\}/);
+  assert.match(card, /\{appointmentSubtitle\(appointment\)\}/);
+  assert.match(card, /\{appointment\.priorityNumber\}/);
+});
+
 test("View All Appointments is a real link to the page", () => {
   assert.match(panelSource, /href="\/appointments"[\s\S]{0,200}View All Appointments/);
   assert.match(appSource, /path="\/appointments">\{\(\) => <StaffPortalRoute component=\{GetResultAppointmentsPage\} \/>/);

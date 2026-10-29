@@ -760,28 +760,31 @@ export function TodaysAppointmentsPanel() {
         ) : visible.length > 0 ? (
           <ul className="m-0 flex list-none flex-col gap-2 p-0">
             {visible.map((appointment) => (
-              <li
-                key={`${appointment.kind}-${appointment.id}`}
-                className="rounded-xl border border-[hsl(var(--st-border))] bg-white px-3 py-2.5"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="text-xs font-semibold leading-snug break-words text-[hsl(var(--st-text))]">
-                      {appointment.patientName}
-                    </p>
-                    <p className="mt-0.5 text-[11px] st-muted break-words">
-                      {appointmentSubtitle(appointment)}
-                    </p>
+              <li key={`${appointment.kind}-${appointment.id}`}>
+                <Link
+                  href="/appointments"
+                  aria-label={`${appointment.patientName} · open appointment history`}
+                  className="block rounded-xl border border-[hsl(var(--st-border))] bg-white px-3 py-2.5 no-underline transition-colors hover:border-[hsl(var(--st-green))]/40 hover:bg-[hsl(var(--st-cream))]"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold leading-snug break-words text-[hsl(var(--st-text))]">
+                        {appointment.patientName}
+                      </p>
+                      <p className="mt-0.5 text-[11px] st-muted break-words">
+                        {appointmentSubtitle(appointment)}
+                      </p>
+                    </div>
+                    <div className="flex flex-shrink-0 flex-col items-end gap-1">
+                      <span className="rounded-lg bg-[hsl(var(--st-green-soft))] px-2 py-0.5 text-[11px] font-bold text-[hsl(var(--st-green))]">
+                        {appointment.priorityNumber}
+                      </span>
+                      <span className="text-[11px] st-muted">
+                        Patient ID: {appointment.patientId ?? "—"}
+                      </span>
+                    </div>
                   </div>
-                  <div className="flex flex-shrink-0 flex-col items-end gap-1">
-                    <span className="rounded-lg bg-[hsl(var(--st-green-soft))] px-2 py-0.5 text-[11px] font-bold text-[hsl(var(--st-green))]">
-                      {appointment.priorityNumber}
-                    </span>
-                    <span className="text-[11px] st-muted">
-                      Patient ID: {appointment.patientId ?? "—"}
-                    </span>
-                  </div>
-                </div>
+                </Link>
               </li>
             ))}
           </ul>
