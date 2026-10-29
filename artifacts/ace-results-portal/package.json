@@ -75,6 +75,7 @@
     "zod": "catalog:"
   },
   "dependencies": {
-    "jspdf": "^4.2.1"
+    "jspdf": "^4.2.1",
+    "pdfjs-dist": "4.10.38"
   }
 }

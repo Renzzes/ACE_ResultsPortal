@@ -275,13 +275,42 @@ test("desk row shows the full patient name and a derived result type", () => {
   assert.match(panelSource, /department \? `\$\{department\} Result` : "Result"/);
 });
 
-test("staff PDF viewers hide the browser's own print toolbar", () => {
-  const printReadySource = read("artifacts/ace-results-portal/src/components/staff/print-ready.ts");
+test("staff result screens draw the PDF themselves, so no browser print path exists", () => {
+  const viewerSource = read("artifacts/ace-results-portal/src/components/staff/pdf-viewer.tsx");
   const previewPaneSource = read("artifacts/ace-results-portal/src/components/staff/document-preview.tsx");
   const resultDetailSource = read("artifacts/ace-results-portal/src/pages/results/detail.tsx");
+  const printReadySource = read("artifacts/ace-results-portal/src/components/staff/print-ready.ts");
+  const portalPkg = JSON.parse(read("artifacts/ace-results-portal/package.json")) as {
+    dependencies: Record<string, string>;
+  };
+
+  // A browser-plugin embed always carries its own Print button, and clicks inside it
+  // never reach the API, so no iframe may survive on the staff path.
+  assert.doesNotMatch(previewPaneSource, /<iframe/);
+  assert.doesNotMatch(resultDetailSource, /<iframe/);
+  assert.match(
+    previewPaneSource,
+    /<StaffPdfViewer url=\{previewUrl\} title=\{result\.originalFileName\} onRequestPrint=\{\(\) => void handlePrint\(\)\} \/>/,
+  );
+  assert.match(resultDetailSource, /<StaffPdfViewer\b/);
+
+  // pdf.js ships as a lazy chunk so the viewer costs nothing until a result is opened.
+  assert.equal(portalPkg.dependencies["pdfjs-dist"], "4.10.38");
+  assert.match(viewerSource, /await import\("pdfjs-dist"\)/);
+
+  // Navigation and zoom only: the viewer can neither print nor download by itself.
+  for (const control of ["Previous page", "Next page", "Zoom in", "Zoom out", "Fit to width", "Hide page list"]) {
+    assert.ok(viewerSource.includes(`"${control}"`), `missing viewer control: ${control}`);
+  }
+  assert.doesNotMatch(viewerSource, /window\.print|openBlobForPrint|fetchPrintReadyBlob/);
+
+  // Ctrl/Cmd+P is captured and sent to the caller's stamped-print handler.
+  assert.match(viewerSource, /event\.key\.toLowerCase\(\) === "p"/);
+  assert.match(viewerSource, /event\.preventDefault\(\);\s*\n\s*void onRequestPrint\(\);/);
+
+  // If pdf.js cannot draw the document the viewer degrades to a toolbar-less embed.
   assert.match(printReadySource, /return `\$\{url\}#toolbar=0&navpanes=0&view=FitH`;/);
-  assert.match(previewPaneSource, /<iframe title=\{result\.originalFileName\} src=\{staffPdfViewerSrc\(previewUrl\)\}/);
-  assert.match(resultDetailSource, /src=\{staffPdfViewerSrc\(previewUrl\)\}/);
+  assert.match(viewerSource, /src=\{staffPdfViewerSrc\(url\)\}/);
 });
 
 test("each desk appointment card links to the appointments page", () => {

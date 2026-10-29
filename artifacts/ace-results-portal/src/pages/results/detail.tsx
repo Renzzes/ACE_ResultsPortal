@@ -49,9 +49,9 @@ import {
   downloadBlob,
   fetchPrintReadyBlob,
   openBlobForPrint,
-  staffPdfViewerSrc,
   useStaffDocumentPreview,
 } from "@/components/staff/print-ready";
+import { StaffPdfViewer } from "@/components/staff/pdf-viewer";
 import {
   Archive,
   ArrowLeft,
@@ -517,10 +517,11 @@ export default function ResultDetailPage() {
                     </Button>
                   </div>
                 ) : previewUrl && isPdf ? (
-                  <iframe
+                  <StaffPdfViewer
+                    url={previewUrl}
                     title={result.originalFileName}
-                    src={staffPdfViewerSrc(previewUrl)}
-                    className="absolute inset-0 h-full w-full border-0 bg-white"
+                    className="absolute inset-0 rounded-none border-0"
+                    onRequestPrint={() => void handlePrint()}
                   />
                 ) : previewUrl && isImage ? (
                   <div className="absolute inset-0 flex items-center justify-center overflow-auto p-4">
