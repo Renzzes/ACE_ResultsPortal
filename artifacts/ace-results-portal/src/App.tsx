@@ -133,6 +133,7 @@ import SettingsPage from "@/pages/settings/index";
 import StaffMessagesPage from "@/pages/staff/messages";
 import StaffNotificationsPage from "@/pages/staff/notifications";
 import ActiveDoctorsPage from "@/pages/staff/doctors";
+import GetResultAppointmentsPage from "@/pages/staff/get-result-appointments";
 import PortalHomePage from "@/pages/portal/home";
 import PatientPortalPage from "@/pages/portal/index";
 import PortalDashboardPage from "@/pages/portal/dashboard";
@@ -256,6 +257,7 @@ function Router() {
       <Route path="/results/upload">{() => <StaffPortalRoute component={UploadResultPage} />}</Route>
       <Route path="/results/:id">{() => <StaffPortalRoute component={ResultDetailPage} />}</Route>
       <Route path="/results">{() => <StaffPortalRoute component={ResultsPage} />}</Route>
+      <Route path="/appointments">{() => <StaffPortalRoute component={GetResultAppointmentsPage} />}</Route>
       <Route path="/users/new">{() => <RoleRoute component={NewUserPage} roles={["super_admin"]} />}</Route>
       <Route path="/users">{() => <RoleRoute component={UsersPage} roles={["super_admin"]} />}</Route>
       <Route path="/audit-logs">{() => <RoleRoute component={AuditLogsPage} roles={["super_admin", "medical_records"]} />}</Route>

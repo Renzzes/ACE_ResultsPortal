@@ -1,4 +1,9 @@
 import { schedulerAppointmentsRepo, type SchedulerDeskAppointment } from "@workspace/db";
+import {
+  getResultServeWindow,
+  loadServedAppointmentKeys,
+  servedAppointmentKey,
+} from "./appointment-serve";
 import { hospitalTodayIso } from "./portal-appointments";
 
 export type DeskAppointmentStage = "scheduled" | "in_progress" | "completed";
@@ -51,6 +56,28 @@ export function toDeskAppointmentView(row: SchedulerDeskAppointment): DeskAppoin
 }
 
 /**
+ * A Get Result booking stops being "today's work" once the desk has handed the
+ * result over, so served rows leave the live queue and only appear in history.
+ * Non-Get-Result rows are never filtered: the Portal records no serve for them.
+ */
+async function withoutServedAppointments(
+  rows: SchedulerDeskAppointment[],
+  now: Date,
+): Promise<SchedulerDeskAppointment[]> {
+  const getResults = rows.filter((row) => row.purpose === "get_result");
+  if (getResults.length === 0) return rows;
+
+  const window = getResultServeWindow(now);
+  const served = await loadServedAppointmentKeys(window.fromDate, window.toDate);
+  if (served.size === 0) return rows;
+
+  return rows.filter(
+    (row) =>
+      row.purpose !== "get_result" || !served.has(servedAppointmentKey(row.kind, row.id)),
+  );
+}
+
+/**
  * Read-only staff desk queue. departmentName null means every department
  * and is only reachable by global (super_admin) staff.
  */
@@ -71,10 +98,12 @@ export async function buildDeskAppointmentsPayload(
     };
   }
 
+  const visible = await withoutServedAppointments(result.rows, now);
+
   return {
     status: "ok",
     date,
     department: departmentName,
-    appointments: result.rows.map(toDeskAppointmentView),
+    appointments: visible.map(toDeskAppointmentView),
   };
 }

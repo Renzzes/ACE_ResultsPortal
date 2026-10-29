@@ -56,6 +56,7 @@ import {
   revealResultAccessCodeForPrint,
 } from "../lib/result-access-code";
 import { resolveStaffDocumentHeaderLabel } from "../lib/staff-document-label";
+import { recordGetResultServe } from "../lib/appointment-serve";
 import { notifyResultAssigned } from "../lib/notify-result-assigned";
 import { notifyPatientResultReleased } from "../lib/notify-result-released";
 import { notifyStaffOfPhysicianReview } from "../lib/notify-result-reviewed";
@@ -1324,6 +1325,17 @@ router.get("/results/:id/print-ready", requireAuth, async (req, res): Promise<vo
       resultId: result.id,
       details: asPreview ? "result_print_ready_preview" : "result_print_ready_generated",
     });
+    // Staff handover (print or download, never a preview) closes the patient's
+    // Get Result appointment and moves it to the appointment history.
+    if (!asPreview && req.user!.role !== "physician" && req.user!.role !== "patient") {
+      await recordGetResultServe({
+        req,
+        resultId: result.id,
+        category: result.category,
+        patient,
+        action: asDownloadRequest ? "download" : "print",
+      });
+    }
     const asDownload = String(req.query.download ?? "") === "1";
     const safeBase = result.originalFileName.replace(/\.pdf$/i, "").replace(/[^\w.\-() ]+/g, "_");
     res.setHeader("Content-Type", "application/pdf");

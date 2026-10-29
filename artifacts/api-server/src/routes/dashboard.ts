@@ -1,5 +1,6 @@
 import { Router } from "express";
 import {
+  appointmentServesRepo,
   auditLogsRepo,
   patientsRepo,
   resultReviewsRepo,
@@ -21,6 +22,14 @@ import { formatResult } from "../lib/formatters";
 import { staffDirectoryConstraint } from "../lib/patient-department-access";
 import { resolveStaffDepartment } from "../lib/department-resolver";
 import { buildDeskAppointmentsPayload } from "../lib/desk-appointments";
+import {
+  APPOINTMENT_SERVE_SCHEMA_MESSAGE,
+  buildGetResultAppointmentsCsv,
+  buildGetResultAppointmentsPayload,
+} from "../lib/get-result-appointments";
+import { hospitalTodayIso } from "../lib/portal-appointments";
+
+const GET_RESULT_APPOINTMENTS_MESSAGE = "Get Result appointments are temporarily unavailable.";
 
 const router = Router();
 
@@ -407,6 +416,69 @@ router.get("/dashboard/appointments", requireAuth, async (req, res): Promise<voi
       appointments: [],
       message: "Appointment schedule is temporarily unavailable.",
     });
+  }
+});
+
+/**
+ * Get Result appointment list for the staff member's department: every GR- booking
+ * in the range plus what the desk released. Serves "View All Appointments" and its
+ * Export button. ShanScheduler is read-only and the merge with the Portal's own
+ * handover rows happens in the API.
+ */
+router.get("/dashboard/appointments/get-result", requireAuth, async (req, res): Promise<void> => {
+  const role = req.user!.role;
+  const resolved = await resolveStaffDepartment(role);
+  if (!resolved.ok || resolved.kind === "not_department") {
+    await denyAccess(req, res, {
+      error: "Forbidden",
+      details: "Unauthorized attempt to view Get Result appointments",
+    });
+    return;
+  }
+
+  if (!(await appointmentServesRepo.appointmentServeSchemaReady())) {
+    res.status(503).json({
+      status: "unavailable",
+      error: APPOINTMENT_SERVE_SCHEMA_MESSAGE,
+      message: APPOINTMENT_SERVE_SCHEMA_MESSAGE,
+    });
+    return;
+  }
+
+  const scoped = resolved.kind === "department" && resolved.department.resultScope !== "all";
+  const filters = {
+    departmentName: scoped ? resolved.department.name : null,
+    departmentCode: scoped ? resolved.department.code : null,
+    from: typeof req.query.from === "string" ? req.query.from : null,
+    to: typeof req.query.to === "string" ? req.query.to : null,
+    search: typeof req.query.search === "string" ? req.query.search : null,
+    requestType: typeof req.query.requestType === "string" ? req.query.requestType : null,
+    status: typeof req.query.status === "string" ? req.query.status : null,
+    page: Number(req.query.page),
+    pageSize: Number(req.query.pageSize),
+  };
+
+  try {
+    if (String(req.query.format ?? "") === "csv") {
+      const csv = await buildGetResultAppointmentsCsv(filters);
+      if (csv === null) {
+        res
+          .status(503)
+          .json({ status: "unavailable", error: GET_RESULT_APPOINTMENTS_MESSAGE });
+        return;
+      }
+      const stamp = hospitalTodayIso();
+      res.setHeader("Content-Type", "text/csv; charset=utf-8");
+      res.setHeader("Content-Disposition", `attachment; filename="get-result-appointments-${stamp}.csv"`);
+      res.setHeader("Cache-Control", "private, no-store");
+      res.send(csv);
+      return;
+    }
+    res.json(await buildGetResultAppointmentsPayload(filters));
+  } catch {
+    res
+      .status(503)
+      .json({ status: "unavailable", error: GET_RESULT_APPOINTMENTS_MESSAGE });
   }
 });
 

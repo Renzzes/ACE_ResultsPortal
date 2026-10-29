@@ -37,6 +37,12 @@ export type {
 } from "./repos/prescriptions";
 export * as resultsRepo from "./repos/results";
 export * as auditLogsRepo from "./repos/audit-logs";
+export * as appointmentServesRepo from "./repos/appointment-serves";
+export type {
+  AppointmentServeAction,
+  AppointmentServeInput,
+  AppointmentServeRow,
+} from "./repos/appointment-serves";
 export * as authSessionsRepo from "./repos/auth-sessions";
 export * as adminOverviewRepo from "./repos/admin-overview";
 export * as portalStorageRepo from "./repos/portal-storage";
@@ -50,11 +56,14 @@ export * as messagesRepo from "./repos/messages";
 export * as schedulerAppointmentsRepo from "./repos/scheduler-appointments";
 export {
   EXCLUDED_APPOINTMENT_STATUSES,
+  GET_RESULT_PURPOSE,
   PATIENT_HIS_ID_COLUMN,
   SchedulerQueryError,
   configuredPatientHisIdColumn,
   normalizePatientHisIdForLookup,
   type SchedulerAppointmentRow,
+  type SchedulerGetResultAppointment,
+  type SchedulerGetResultLookupResult,
   type SchedulerPatientAppointmentsResult,
   type SchedulerDeskAppointment,
   type SchedulerDeskAppointmentsResult,

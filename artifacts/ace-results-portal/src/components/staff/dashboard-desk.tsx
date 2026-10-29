@@ -16,6 +16,7 @@ import {
   UserPlus,
 } from "lucide-react";
 import type {
+  StaffDeskAppointment,
   StaffDeskOverview,
   StaffDeskPatient,
   StaffDeskResult,
@@ -609,6 +610,22 @@ function purposeLabel(purpose: string | null) {
 }
 
 /**
+ * ShanScheduler stores the exam type as free-text master data, so a booking can
+ * carry a junk name there. A Get Result row is about the result family, so it is
+ * labelled from the department that owns it instead.
+ */
+function appointmentSubtitle(appointment: StaffDeskAppointment): string {
+  const purpose = purposeLabel(appointment.purpose);
+  if (appointment.purpose === "get_result") {
+    const department = appointment.department?.trim();
+    return [department ? `${department} Result` : "Result", purpose]
+      .filter(Boolean)
+      .join(" · ");
+  }
+  return [appointment.service, purpose].filter(Boolean).join(" · ") || "Appointment";
+}
+
+/**
  * Today's ShanScheduler appointment queue, scoped server-side to the signed-in
  * staff member's department. Read-only: ShanScheduler is never written from here.
  */
@@ -749,16 +766,14 @@ export function TodaysAppointmentsPanel() {
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="truncate text-xs font-semibold text-[hsl(var(--st-text))]">
+                    <p className="text-xs font-semibold leading-snug break-words text-[hsl(var(--st-text))]">
                       {appointment.patientName}
                     </p>
-                    <p className="mt-0.5 truncate text-[11px] st-muted">
-                      {[appointment.service, purposeLabel(appointment.purpose)]
-                        .filter(Boolean)
-                        .join(" · ") || "Appointment"}
+                    <p className="mt-0.5 text-[11px] st-muted break-words">
+                      {appointmentSubtitle(appointment)}
                     </p>
                   </div>
-                  <div className="flex flex-col items-end gap-1">
+                  <div className="flex flex-shrink-0 flex-col items-end gap-1">
                     <span className="rounded-lg bg-[hsl(var(--st-green-soft))] px-2 py-0.5 text-[11px] font-bold text-[hsl(var(--st-green))]">
                       {appointment.priorityNumber}
                     </span>
@@ -788,13 +803,13 @@ export function TodaysAppointmentsPanel() {
       </div>
 
       <div className="mt-3 flex-shrink-0 border-t border-[hsl(var(--st-border))] pt-3">
-        <button
-          type="button"
-          disabled
-          className="w-full text-left text-xs font-semibold text-[hsl(var(--st-green))] opacity-60"
+        <Link
+          href="/appointments"
+          className="inline-flex w-full items-center gap-1.5 text-xs font-semibold text-[hsl(var(--st-green))] no-underline hover:underline"
         >
-          View All Appointments →
-        </button>
+          View All Appointments
+          <ArrowRight className="h-3.5 w-3.5" />
+        </Link>
       </div>
     </aside>
   );

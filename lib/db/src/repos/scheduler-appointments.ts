@@ -482,3 +482,130 @@ export async function findDeskAppointments(input: {
     return { ok: false, reason: "unavailable" };
   }
 }
+
+/** ShanScheduler's ExaminationTypes purpose for collecting a printed result. */
+export const GET_RESULT_PURPOSE = "get_result";
+
+export type SchedulerGetResultAppointment = {
+  id: string;
+  appointmentReference: string;
+  status: string;
+  patientName: string;
+  patientHisId: string | null;
+  departmentName: string | null;
+  createdAt: string | null;
+};
+
+export type SchedulerGetResultLookupResult =
+  | { ok: true; rows: SchedulerGetResultAppointment[] }
+  | { ok: false; reason: "unconfigured" | "unavailable" };
+
+function buildGetResultSelect(patientScoped: boolean): string {
+  const patientPredicate = patientScoped
+    ? "e.PatientHisId = @patientHisId"
+    : "(@departmentName IS NULL\n       OR UPPER(LTRIM(RTRIM(dept.Name))) = UPPER(LTRIM(RTRIM(@departmentName))))";
+  return `
+SELECT TOP (2000)
+  e.ID AS id,
+  e.AppointmentReference AS appointmentReference,
+  e.Status AS status,
+  e.PatientFirstName AS firstName,
+  e.PatientMiddleName AS middleName,
+  e.PatientLastName AS lastName,
+  e.PatientHisId AS patientHisId,
+  dept.Name AS departmentName,
+  CONVERT(varchar(19), e.CreatedAt, 120) AS createdAt
+FROM dbo.ExaminationAppointments e
+LEFT JOIN dbo.ExaminationTypes t ON t.ID = e.ExaminationTypeID
+LEFT JOIN dbo.ExaminationDepartments dept ON dept.ID = t.DepartmentID
+WHERE ${patientPredicate}
+  AND LOWER(LTRIM(RTRIM(e.Purpose))) = @purpose
+  AND CONVERT(date, e.CreatedAt) BETWEEN @fromDate AND @toDate
+  AND LOWER(LTRIM(RTRIM(e.Status))) IN (${DESK_APPOINTMENT_STATUSES.map((s) => `'${s}'`).join(", ")})
+ORDER BY e.CreatedAt DESC, e.ID DESC
+`;
+}
+
+function mapGetResultRow(row: Record<string, unknown>): SchedulerGetResultAppointment {
+  return {
+    id: String(row.id),
+    appointmentReference: String(row.appointmentReference ?? ""),
+    status: String(row.status ?? "").trim().toLowerCase(),
+    patientName: buildDeskPatientName(row),
+    patientHisId: normalizePatientHisIdForLookup(
+      row.patientHisId != null ? String(row.patientHisId) : null,
+    ),
+    departmentName: row.departmentName != null ? String(row.departmentName).trim() : null,
+    createdAt: row.createdAt != null ? String(row.createdAt) : null,
+  };
+}
+
+async function queryGetResultAppointments(
+  selectSql: string,
+  bind: (req: Awaited<ReturnType<typeof schedulerRequest>>) => unknown,
+): Promise<SchedulerGetResultLookupResult> {
+  assertReadOnlySelect(selectSql);
+  try {
+    if (!(await schedulerTablePresent("ExaminationAppointments"))) {
+      return { ok: true, rows: [] };
+    }
+    const req = await schedulerRequest();
+    bind(req);
+    req.input("purpose", sql.NVarChar(32), GET_RESULT_PURPOSE);
+    const result = await req.query(selectSql);
+    return {
+      ok: true,
+      rows: (result.recordset as Record<string, unknown>[]).map(mapGetResultRow),
+    };
+  } catch (err) {
+    if (isSchedulerUnavailableError(err)) return { ok: false, reason: "unavailable" };
+    return { ok: false, reason: "unavailable" };
+  }
+}
+
+/**
+ * Read-only: Get Result appointments booked for one HIS id inside a hospital-date
+ * window — the booking the staff desk is handing a result over for.
+ * Never writes to ShanScheduler.
+ */
+export async function findGetResultAppointments(input: {
+  patientHisId: string | null | undefined;
+  fromDate: string;
+  toDate: string;
+}): Promise<SchedulerGetResultLookupResult> {
+  const hisId = normalizePatientHisIdForLookup(input.patientHisId);
+  if (!hisId) return { ok: false, reason: "unconfigured" };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.fromDate) || !/^\d{4}-\d{2}-\d{2}$/.test(input.toDate)) {
+    return { ok: false, reason: "unconfigured" };
+  }
+
+  return queryGetResultAppointments(buildGetResultSelect(true), (req) =>
+    req
+      .input("patientHisId", sql.NVarChar(64), hisId)
+      .input("fromDate", sql.Date, input.fromDate)
+      .input("toDate", sql.Date, input.toDate),
+  );
+}
+
+/**
+ * Read-only: every Get Result appointment booked in a hospital-date window,
+ * newest first. departmentName null = every department (global staff only).
+ * Never writes to ShanScheduler and never returns contact details.
+ */
+export async function findGetResultAppointmentsInRange(input: {
+  departmentName: string | null;
+  fromDate: string;
+  toDate: string;
+}): Promise<SchedulerGetResultLookupResult> {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.fromDate) || !/^\d{4}-\d{2}-\d{2}$/.test(input.toDate)) {
+    return { ok: false, reason: "unconfigured" };
+  }
+  const departmentName = normalizeDepartmentName(input.departmentName);
+
+  return queryGetResultAppointments(buildGetResultSelect(false), (req) =>
+    req
+      .input("departmentName", sql.NVarChar(200), departmentName)
+      .input("fromDate", sql.Date, input.fromDate)
+      .input("toDate", sql.Date, input.toDate),
+  );
+}
