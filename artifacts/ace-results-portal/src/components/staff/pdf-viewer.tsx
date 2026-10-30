@@ -33,7 +33,11 @@ async function loadPdfjs(): Promise<Pdfjs> {
 }
 
 const PAGE_PADDING = 24;
-const THUMB_WIDTH = 92;
+/** Fallback before the strip is measured; the strip re-sizes thumbnails to fit its own box. */
+const THUMB_WIDTH = 84;
+const THUMB_STRIP_PADDING = 16;
+const THUMB_RING = 2;
+const THUMB_MAX_WIDTH = 92;
 const ZOOM_STEPS = [50, 67, 80, 100, 125, 150, 200, 300, 400];
 
 type CanvasPageProps = {
@@ -201,7 +205,9 @@ export function StaffPdfViewer({ url, title, className, onRequestPrint }: StaffP
   const [zoom, setZoom] = useState<number | null>(null);
   const [showThumbs, setShowThumbs] = useState(true);
   const [availableWidth, setAvailableWidth] = useState(0);
+  const [thumbWidth, setThumbWidth] = useState(THUMB_WIDTH);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const thumbsRef = useRef<HTMLDivElement>(null);
   const scrollToPageRef = useRef<number | null>(null);
 
   // Stable identity: PdfCanvasPage keeps it in its render effect dependencies.
@@ -254,6 +260,21 @@ export function StaffPdfViewer({ url, title, className, onRequestPrint }: StaffP
     observer.observe(scroller);
     return () => observer.disconnect();
   }, [mode]);
+
+  // Thumbnails are sized from the strip's own content box, so its scrollbar can never
+  // cover a page preview or the selection outline.
+  useEffect(() => {
+    const strip = thumbsRef.current;
+    if (!strip || !showThumbs) return;
+    const measure = () => {
+      const inner = strip.clientWidth - THUMB_STRIP_PADDING - THUMB_RING * 2;
+      setThumbWidth(Math.max(Math.min(inner, THUMB_MAX_WIDTH), 48));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(strip);
+    return () => observer.disconnect();
+  }, [showThumbs, numPages]);
 
   useEffect(() => {
     if (!onRequestPrint) return;
@@ -345,7 +366,7 @@ export function StaffPdfViewer({ url, title, className, onRequestPrint }: StaffP
           key={index + 1}
           doc={doc}
           pageNumber={index + 1}
-          fixedWidth={THUMB_WIDTH}
+          fixedWidth={thumbWidth}
           eager={index < 6}
           active={index + 1 === currentPage}
           onSelect={scrollToPage}
@@ -405,7 +426,11 @@ export function StaffPdfViewer({ url, title, className, onRequestPrint }: StaffP
 
       <div className="flex min-h-0 flex-1">
         {showThumbs && numPages > 1 ? (
-          <div className="w-[108px] shrink-0 space-y-2 overflow-y-auto border-r border-[#dadce0] bg-[#f1f3f4] p-2">
+          <div
+            ref={thumbsRef}
+            className="w-[120px] shrink-0 space-y-2 overflow-y-auto border-r border-[#dadce0] bg-[#f1f3f4] p-2"
+            style={{ scrollbarWidth: "thin", scrollbarGutter: "stable" }}
+          >
             {thumbs}
           </div>
         ) : null}

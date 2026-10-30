@@ -308,6 +308,11 @@ test("staff result screens draw the PDF themselves, so no browser print path exi
   assert.match(viewerSource, /event\.key\.toLowerCase\(\) === "p"/);
   assert.match(viewerSource, /event\.preventDefault\(\);\s*\n\s*void onRequestPrint\(\);/);
 
+  // The page strip measures its own content box, so its scrollbar can never cover a
+  // thumbnail or the selection outline.
+  assert.match(viewerSource, /strip\.clientWidth - THUMB_STRIP_PADDING - THUMB_RING \* 2/);
+  assert.match(viewerSource, /scrollbarGutter: "stable"/);
+
   // If pdf.js cannot draw the document the viewer degrades to a toolbar-less embed.
   assert.match(printReadySource, /return `\$\{url\}#toolbar=0&navpanes=0&view=FitH`;/);
   assert.match(viewerSource, /src=\{staffPdfViewerSrc\(url\)\}/);
