@@ -8,6 +8,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
+import { SchedulerDoctorPicker } from "@/components/admin/scheduler-doctor-picker";
 
 export type AccountForm = {
   firstName: string;
@@ -57,8 +58,12 @@ export function AccountFormDialog({
   onSubmit: (form: AccountForm) => void;
 }) {
   const [form, setForm] = useState(initial);
+  const [showManualId, setShowManualId] = useState(false);
   useEffect(() => {
-    if (open) setForm(initial);
+    if (open) {
+      setForm(initial);
+      setShowManualId(Boolean(initial.schedulerDoctorId.trim()));
+    }
   }, [open, initial]);
 
   function update<K extends keyof AccountForm>(key: K, value: AccountForm[K]) {
@@ -93,17 +98,28 @@ export function AccountFormDialog({
             disabled={mode === "edit"}
           />
           <Field label="Email" type="email" value={form.email} onChange={(value) => update("email", value)} />
-          {kind === "doctor" && mode === "edit" ? (
-            <div>
-              <Field
-                label="Scheduler Doctor ID"
+          {kind === "doctor" ? (
+            <div className="space-y-2">
+              <SchedulerDoctorPicker
                 value={form.schedulerDoctorId}
+                currentUsername={form.username}
                 onChange={(value) => update("schedulerDoctorId", value)}
               />
-              <p className="mt-1 text-[11px] text-[#64706A]">
-                This doctor&apos;s ID in ShanScheduler, for example DOC-3001. Clinic appointments booked
-                with that ID appear in this doctor&apos;s Today&apos;s Appointments. Clear it to unlink.
-              </p>
+              {showManualId ? (
+                <Field
+                  label="Scheduler Doctor ID (manual)"
+                  value={form.schedulerDoctorId}
+                  onChange={(value) => update("schedulerDoctorId", value)}
+                />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setShowManualId(true)}
+                  className="text-[11px] text-[#64706A] underline"
+                >
+                  Enter a ShanScheduler ID manually
+                </button>
+              )}
             </div>
           ) : null}
           {kind === "staff" ? (

@@ -392,6 +392,60 @@ export async function findSchedulerDoctorIdsByIds(userIds: number[]): Promise<Ma
   return map;
 }
 
+export type SchedulerDoctorOwner = {
+  userId: number;
+  username: string;
+  displayName: string;
+};
+
+/**
+ * Reverse of findSchedulerDoctorIdsByIds: which active doctor account already
+ * claims each ShanScheduler doctor ID. The admin picker uses it so two Portal
+ * logins never receive the same clinic appointments.
+ */
+export async function findSchedulerDoctorOwners(
+  doctorIds: string[],
+): Promise<Map<string, SchedulerDoctorOwner>> {
+  const map = new Map<string, SchedulerDoctorOwner>();
+  const ids = [
+    ...new Set(
+      doctorIds
+        .map((doctorId) => normalizeSchedulerDoctorId(doctorId))
+        .filter((doctorId): doctorId is string => doctorId !== null),
+    ),
+  ];
+  if (ids.length === 0) return map;
+  if (!(await schedulerDoctorIdColumnExists())) return map;
+  await getPool();
+  const req = request();
+  const list = ids
+    .map((doctorId, index) => {
+      const name = `did${index}`;
+      req.input(name, sql.NVarChar(50), doctorId);
+      return `@${name}`;
+    })
+    .join(", ");
+  const result = await req.query(
+    `SELECT id, username, first_name, last_name, scheduler_doctor_id
+     FROM dbo.users
+     WHERE role = 'physician' AND is_active = 1
+       AND scheduler_doctor_id IN (${list})
+     ORDER BY id ASC`,
+  );
+  for (const row of result.recordset as Record<string, unknown>[]) {
+    const doctorId = normalizeSchedulerDoctorId(row.scheduler_doctor_id);
+    if (!doctorId || map.has(doctorId)) continue;
+    const firstName = String(row.first_name ?? "").trim();
+    const lastName = String(row.last_name ?? "").trim();
+    map.set(doctorId, {
+      userId: Number(row.id),
+      username: String(row.username ?? ""),
+      displayName: `${firstName} ${lastName}`.trim(),
+    });
+  }
+  return map;
+}
+
 export async function setUserSchedulerDoctorId(
   id: number,
   schedulerDoctorId: string | null,

@@ -53,6 +53,28 @@ function parseSchedulerDoctorIdInput(value: unknown):
   return { ok: true, value: normalized };
 }
 
+/**
+ * Shared by POST and PATCH: the link column must exist, and no other active
+ * doctor account may already claim the same ShanScheduler doctor.
+ */
+async function schedulerDoctorLinkProblem(
+  doctorId: string,
+  keepUserId: number | null,
+): Promise<{ status: number; error: string } | null> {
+  if (!(await usersRepo.schedulerDoctorIdColumnExists())) {
+    return { status: 503, error: SCHEDULER_DOCTOR_ID_SCHEMA_MSG };
+  }
+  const owners = await usersRepo.findSchedulerDoctorOwners([doctorId]);
+  const owner = owners.get(doctorId);
+  if (owner && owner.userId !== keepUserId) {
+    return {
+      status: 409,
+      error: `${doctorId} is already linked to ${owner.username}. Unlink that account first.`,
+    };
+  }
+  return null;
+}
+
 function statusAuditDetails(input: {
   targetUserId: number;
   targetUsername: string;
@@ -129,6 +151,23 @@ router.post("/users", requireAuth, requireRole("super_admin"), async (req, res):
     return;
   }
 
+  const schedulerDoctor = parseSchedulerDoctorIdInput(parsed.data.schedulerDoctorId);
+  if (!schedulerDoctor.ok) {
+    res.status(400).json({ error: schedulerDoctor.error });
+    return;
+  }
+  if (schedulerDoctor.value !== null) {
+    if (parsed.data.role !== "physician") {
+      res.status(400).json({ error: "Only doctor accounts can be linked to a ShanScheduler doctor." });
+      return;
+    }
+    const problem = await schedulerDoctorLinkProblem(schedulerDoctor.value, null);
+    if (problem) {
+      res.status(problem.status).json({ error: problem.error });
+      return;
+    }
+  }
+
   const passwordHash = await hashPassword(parsed.data.password);
   let user;
   try {
@@ -152,12 +191,18 @@ router.post("/users", requireAuth, requireRole("super_admin"), async (req, res):
     throw err;
   }
 
+  if (schedulerDoctor.value !== null) {
+    await usersRepo.setUserSchedulerDoctorId(user.id, schedulerDoctor.value);
+  }
+
   await logAudit({
     action: "upload",
     req,
     userId: req.user!.userId,
     userName: req.user!.username,
-    details: `Created user: ${user.username}`,
+    details:
+      `Created user: ${user.username}` +
+      (schedulerDoctor.value !== null ? ` schedulerDoctorId=${schedulerDoctor.value}` : ""),
   });
 
   res.status(201).json(formatUser(user));
@@ -229,9 +274,12 @@ router.patch("/users/:id", requireAuth, requireRole("super_admin"), async (req, 
     res.status(400).json({ error: "Only doctor accounts can be linked to a ShanScheduler doctor." });
     return;
   }
-  if (linksSchedulerDoctor && !(await usersRepo.schedulerDoctorIdColumnExists())) {
-    res.status(503).json({ error: SCHEDULER_DOCTOR_ID_SCHEMA_MSG });
-    return;
+  if (linksSchedulerDoctor && schedulerDoctor.value !== null) {
+    const problem = await schedulerDoctorLinkProblem(schedulerDoctor.value, existing.id);
+    if (problem) {
+      res.status(problem.status).json({ error: problem.error });
+      return;
+    }
   }
 
   const user = await usersRepo.updateUser(params.data.id, {

@@ -206,3 +206,35 @@ export function updateDepartment(
     body: JSON.stringify(patch),
   });
 }
+
+export type SchedulerDoctorLink = {
+  id: string;
+  fullName: string;
+  departmentName: string | null;
+  specialtyName: string | null;
+  linkedTo: { userId: number; username: string; displayName: string } | null;
+};
+
+export type SchedulerDoctorSearchResponse = {
+  status: "ok" | "unconfigured" | "unavailable";
+  query: string;
+  doctors: SchedulerDoctorLink[];
+  truncated: boolean;
+  message?: string;
+};
+
+/** Read-only ShanScheduler doctor directory. `q` searches name or ID. */
+export function searchSchedulerDoctors(q: string) {
+  const params = new URLSearchParams({ q });
+  return customFetch<SchedulerDoctorSearchResponse>(
+    `/api/admin/scheduler-doctors?${params.toString()}`,
+  );
+}
+
+/** Resolve one stored ShanScheduler doctor ID back to its current name. */
+export function lookupSchedulerDoctor(id: string) {
+  const params = new URLSearchParams({ id });
+  return customFetch<SchedulerDoctorSearchResponse>(
+    `/api/admin/scheduler-doctors?${params.toString()}`,
+  );
+}

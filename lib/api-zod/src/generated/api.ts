@@ -218,7 +218,8 @@ export const CreateUserBody = zod.object({
   "firstName": zod.string(),
   "lastName": zod.string(),
   "email": zod.string().optional(),
-  "role": zod.enum(['super_admin', 'medical_records', 'laboratory', 'radiology', 'endoscopy', 'physician'])
+  "role": zod.enum(['super_admin', 'medical_records', 'laboratory', 'radiology', 'endoscopy', 'physician']),
+  "schedulerDoctorId": zod.string().nullish()
 })
 
 

@@ -187,6 +187,9 @@ export function AccountsManager({ kind }: { kind: Kind }) {
             lastName: next.lastName.trim(),
             email: next.email.trim() || undefined,
             role: (kind === "doctor" ? "physician" : next.role) as import("@workspace/api-client-react").UserInput["role"],
+            ...(kind === "doctor" && next.schedulerDoctorId.trim()
+              ? { schedulerDoctorId: next.schedulerDoctorId.trim() }
+              : {}),
           },
         },
         {

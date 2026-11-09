@@ -54,6 +54,8 @@ export * as notificationsRepo from "./repos/notifications";
 export * as announcementsRepo from "./repos/announcements";
 export * as messagesRepo from "./repos/messages";
 export * as schedulerAppointmentsRepo from "./repos/scheduler-appointments";
+export * as schedulerDoctorsRepo from "./repos/scheduler-doctors";
+export type { SchedulerDoctor, SchedulerDoctorSearchResult } from "./repos/scheduler-doctors";
 export {
   EXCLUDED_APPOINTMENT_STATUSES,
   GET_RESULT_PURPOSE,

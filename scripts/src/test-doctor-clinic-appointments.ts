@@ -8,6 +8,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { DOCTOR_RECOVERY_ACK_MESSAGE } from "../../artifacts/api-server/src/lib/doctor-recovery.ts";
+import {
+  SCHEDULER_DOCTOR_SEARCH_LIMIT,
+  normalizeSchedulerDoctorQuery,
+} from "../../lib/db/src/repos/scheduler-doctors.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "../..");
@@ -33,11 +37,21 @@ const clinicUi = read("artifacts/ace-results-portal/src/components/doctor/clinic
 const doctorLayout = read("artifacts/ace-results-portal/src/components/layout/doctor-layout.tsx");
 const accountDialog = read("artifacts/ace-results-portal/src/components/admin/account-dialog.tsx");
 const accountsManager = read("artifacts/ace-results-portal/src/components/admin/accounts-manager.tsx");
+const adminRoute = read("artifacts/api-server/src/routes/admin.ts");
+const doctorRepoSource = read("lib/db/src/repos/scheduler-doctors.ts");
+const adminApi = read("artifacts/ace-results-portal/src/lib/admin-api.ts");
+const picker = read("artifacts/ace-results-portal/src/components/admin/scheduler-doctor-picker.tsx");
 
 function section(source: string, marker: string): string {
   const start = source.indexOf(marker);
   assert.notEqual(start, -1, `${marker} is missing`);
   return source.slice(start);
+}
+
+function templateLiteral(source: string, name: string): string {
+  const match = source.match(new RegExp(`const ${name} = \`([\\s\\S]*?)\`;`));
+  assert.ok(match, `${name} template literal is missing`);
+  return match[1]!;
 }
 
 test("doctor recovery keeps the existing acknowledgement wording", () => {
@@ -99,7 +113,7 @@ test("reading the link degrades when the column is missing", () => {
   assert.match(usersRepoSource, /export async function findSchedulerDoctorId\b/);
   assert.match(usersRepoSource, /export async function findSchedulerDoctorIdsByIds/);
   assert.match(usersRepoSource, /export async function setUserSchedulerDoctorId/);
-  assert.match(usersRoute, /res\.status\(503\)\.json\(\{ error: SCHEDULER_DOCTOR_ID_SCHEMA_MSG \}\)/);
+  assert.match(usersRoute, /return \{ status: 503, error: SCHEDULER_DOCTOR_ID_SCHEMA_MSG \};/);
 });
 
 test("link format is validated server-side and restricted to physicians", () => {
@@ -194,10 +208,81 @@ test("temporary doctor password forces a change before the portal is usable", ()
   assert.match(gate, /mustChangePassword: false/);
 });
 
-test("scheduler link is edited on the doctor account dialog only", () => {
-  assert.match(accountDialog, /kind === "doctor" && mode === "edit"/);
-  assert.match(accountDialog, /label="Scheduler Doctor ID"/);
+test("the ShanScheduler link is chosen on the doctor account dialog, create and edit", () => {
+  assert.match(accountDialog, /kind === "doctor" \?\s*\(/);
+  assert.doesNotMatch(accountDialog, /kind === "doctor" && mode === "edit"/);
+  assert.match(accountDialog, /<SchedulerDoctorPicker/);
   assert.match(accountDialog, /schedulerDoctorId: ""/);
   assert.match(accountsManager, /schedulerDoctorId: account\.schedulerDoctorId \?\? ""/);
   assert.match(accountsManager, /kind === "doctor" \? \{ schedulerDoctorId: schedulerDoctorId \|\| null \} : \{\}/);
+});
+
+test("the link can be chosen while creating the account, not only afterwards", () => {
+  assert.match(
+    accountsManager,
+    /kind === "doctor" && next\.schedulerDoctorId\.trim\(\)[\s\S]{0,120}schedulerDoctorId: next\.schedulerDoctorId\.trim\(\)/,
+  );
+  const createUserBody = read("lib/api-zod/src/generated/api.ts");
+  assert.match(createUserBody, /"role": zod\.enum\(\[[^\]]*'physician'\]\),\s*"schedulerDoctorId": zod\.string\(\)\.nullish\(\)/);
+  assert.match(read("lib/api-client-react/src/generated/api.schemas.ts"), /schedulerDoctorId\?: string \| null;/);
+  assert.match(specSource, /    UserInput:[\s\S]{0,700}schedulerDoctorId:/);
+});
+
+test("admin doctor search is super_admin only, SELECT-only and cannot be steered by the caller", () => {
+  const route = section(adminRoute, '"/admin/scheduler-doctors"');
+  assert.match(route, /requireAuth, requireRole\("super_admin"\)/);
+  assert.match(route, /schedulerDoctorsRepo\.searchSchedulerDoctors\(term\)/);
+  assert.match(route, /schedulerDoctorsRepo\.findSchedulerDoctorById\(exactId\)/);
+  assert.doesNotMatch(route, /req\.query\.(database|table|server|schema|sql)/);
+  assert.match(route, /Enter at least 2 characters to search ShanScheduler doctors\./);
+});
+
+test("the ShanScheduler doctor directory reads only identity columns", () => {
+  const select = templateLiteral(doctorRepoSource, "DOCTOR_SELECT");
+  assert.match(select, /^\s*SELECT TOP \(@limit\)/);
+  assert.match(select, /FROM dbo\.Doctors d/);
+  assert.match(select, /LIKE @pattern ESCAPE/);
+  assert.doesNotMatch(select, /\b(INSERT|UPDATE|DELETE|MERGE|DROP|ALTER|EXEC|EXECUTE)\b/);
+  assert.doesNotMatch(select, /(Email|Mobile|Phone|ContactNumber|Password|Notes)\b/);
+  const byId = templateLiteral(doctorRepoSource, "DOCTOR_BY_ID_SELECT");
+  assert.match(byId, /WHERE d\.ID = @doctorId/);
+  assert.doesNotMatch(byId, /\b(INSERT|UPDATE|DELETE|MERGE|DROP|ALTER)\b/);
+});
+
+test("doctor search terms are normalized before they reach ShanScheduler", () => {
+  assert.equal(normalizeSchedulerDoctorQuery("  ariel   abad  "), "ariel abad");
+  assert.equal(normalizeSchedulerDoctorQuery("a"), null);
+  assert.equal(normalizeSchedulerDoctorQuery(`${"x".repeat(61)}`), null);
+  assert.equal(SCHEDULER_DOCTOR_SEARCH_LIMIT, 50);
+  assert.match(doctorRepoSource, /likeContains\(term\)/);
+  assert.match(doctorRepoSource, /Math\.min\(Math\.max\(/);
+});
+
+test("one ShanScheduler doctor cannot be claimed by two portal logins", () => {
+  assert.match(usersRoute, /async function schedulerDoctorLinkProblem\(/);
+  assert.equal(usersRoute.match(/await schedulerDoctorLinkProblem\(/g)?.length, 2);
+  const guard = section(usersRoute, "async function schedulerDoctorLinkProblem(");
+  assert.match(guard, /schedulerDoctorIdColumnExists\(\)/);
+  assert.match(guard, /findSchedulerDoctorOwners\(\[doctorId\]\)/);
+  assert.match(guard, /status: 409/);
+  assert.match(usersRepoSource, /WHERE role = 'physician' AND is_active = 1/);
+  const createUser = section(usersRoute, 'router.post("/users"');
+  assert.ok(
+    createUser.indexOf("schedulerDoctorLinkProblem(") < createUser.indexOf("insertUser("),
+    "the duplicate link must be rejected before any account is created",
+  );
+});
+
+test("the picker tells the admin what it found, what it did not, and why", () => {
+  assert.match(adminApi, /`\/api\/admin\/scheduler-doctors\?\$\{params\.toString\(\)\}`/);
+  assert.match(picker, /searchSchedulerDoctors\(trimmed\)/);
+  assert.match(picker, /lookupSchedulerDoctor\(doctorId\)/);
+  assert.match(picker, /DEBOUNCE_MS = 350/);
+  assert.match(picker, /Searching ShanScheduler…/);
+  assert.match(picker, /has no doctor matching/);
+  assert.match(picker, /ShanScheduler could not be searched right now/);
+  assert.match(picker, /unlink that account first/);
+  assert.match(picker, /stay unlinked and still use the Doctor Portal/);
+  assert.match(picker, /onChange\(""\)/);
+  assert.doesNotMatch(picker, /dangerouslySetInnerHTML/);
 });

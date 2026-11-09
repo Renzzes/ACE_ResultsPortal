@@ -176,6 +176,11 @@ export interface UserInput {
   lastName: string;
   email?: string;
   role: UserInputRole;
+  /**
+   * ShanScheduler dbo.Doctors.ID for a new doctor account (max 50 chars).
+   * Omit for a portal-only doctor; rejected for roles other than physician.
+   */
+  schedulerDoctorId?: string | null;
 }
 
 export type UserUpdateRole = typeof UserUpdateRole[keyof typeof UserUpdateRole];

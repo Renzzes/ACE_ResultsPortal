@@ -2979,6 +2979,71 @@ paths:
         "503":
           description: Access code expiry schema not installed (migration 022)
 
+  /admin/scheduler-doctors:
+    get:
+      operationId: listSchedulerDoctors
+      tags: [admin]
+      summary: Search ShanScheduler doctors for the account link picker
+      description: >-
+        Requires staff access JWT. Role `super_admin` only. ShanScheduler owns
+        dbo.Doctors and is read with SELECT only; this endpoint cannot write
+        there and takes no database or table name from the client. Use `q` for a
+        name or ID search (2 characters minimum) or `id` to resolve one stored
+        link back to a name. Each result carries the Portal account that already
+        claims that doctor, so two logins never receive the same clinic bookings.
+        When ShanScheduler is unconfigured or unreachable the answer is an empty
+        list plus a message, never an error page — the account can still be saved
+        and linked later.
+      security:
+        - staffBearer: []
+      parameters:
+        - name: q
+          in: query
+          schema:
+            type: string
+            description: Name or ID fragment, 2 to 60 characters
+        - name: id
+          in: query
+          schema:
+            type: string
+            description: Exact ShanScheduler dbo.Doctors.ID, for example DOC-3001
+      responses:
+        "200":
+          description: Matching ShanScheduler doctors
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, query, doctors, truncated]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok, unconfigured, unavailable]
+                  query:
+                    type: string
+                  truncated:
+                    type: boolean
+                  message:
+                    type: string
+                    description: Present when status is not ok
+                  doctors:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/SchedulerDoctor"
+        "400":
+          description: Search term shorter than 2 characters
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /admin/overview:
     get:
       operationId: getAdminOverview
@@ -3643,6 +3708,14 @@ components:
         role:
           type: string
           enum: [super_admin, medical_records, laboratory, radiology, endoscopy, physician]
+        schedulerDoctorId:
+          type: ["string", "null"]
+          maxLength: 50
+          description: >-
+            ShanScheduler dbo.Doctors.ID for a new doctor account, taken from the
+            admin picker. Rejected for roles other than physician, and rejected
+            when another active doctor account already claims the same ID. Omit it
+            for a doctor who only needs the Doctor Portal.
 
     UserUpdate:
       type: object
@@ -3664,6 +3737,32 @@ components:
           description: >-
             ShanScheduler dbo.Doctors.ID for a doctor account. Send null to unlink.
             Rejected for roles other than physician.
+
+    SchedulerDoctor:
+      type: object
+      required: [id, fullName, departmentName, specialtyName, linkedTo]
+      properties:
+        id:
+          type: string
+          description: >-
+            ShanScheduler dbo.Doctors.ID. This is what the Portal stores as
+            schedulerDoctorId; nothing else identifies the doctor across systems.
+        fullName:
+          type: string
+        departmentName:
+          type: ["string", "null"]
+        specialtyName:
+          type: ["string", "null"]
+        linkedTo:
+          type: ["object", "null"]
+          description: Portal doctor account that already claims this ShanScheduler doctor.
+          properties:
+            userId:
+              type: integer
+            username:
+              type: string
+            displayName:
+              type: string
 
     UserListResponse:
       type: object

@@ -6,10 +6,13 @@ import {
   departmentsRepo,
   patientsRepo,
   resultsRepo,
+  schedulerDoctorsRepo,
+  usersRepo,
   resultAccessCodeExpiryRepo,
   listRbacRoles,
   seedPermissionsForDepartment,
   type RolePermissionRow,
+  type SchedulerDoctor,
   ROLE_PERMISSION_KEYS,
 } from "@workspace/db";
 import { ListPatientsQueryParams } from "@workspace/api-zod";
@@ -77,6 +80,74 @@ router.get("/admin/patient-accounts", requireAuth, requireRole("super_admin"), a
     res.status(500).json({ error: "Unable to load patient portal accounts." });
   }
 });
+
+/**
+ * ShanScheduler doctor directory for the admin picker. Read-only: ShanScheduler
+ * owns dbo.Doctors and nothing here can write to it. Pass ?q= to search by name
+ * or ID, or ?id=DOC-3001 to resolve one stored link back to a name.
+ */
+router.get(
+  "/admin/scheduler-doctors",
+  requireAuth,
+  requireRole("super_admin"),
+  async (req, res): Promise<void> => {
+    const exactId = typeof req.query.id === "string" ? req.query.id.trim() : "";
+    const term = typeof req.query.q === "string" ? req.query.q : "";
+
+    const failure = (
+      reason: "invalid_query" | "unconfigured" | "unavailable",
+    ): void => {
+      if (reason === "invalid_query") {
+        res.status(400).json({
+          error: "Enter at least 2 characters to search ShanScheduler doctors.",
+        });
+        return;
+      }
+      res.json({
+        status: reason,
+        query: exactId || term.trim(),
+        doctors: [],
+        truncated: false,
+        message:
+          reason === "unconfigured"
+            ? "ShanScheduler is not configured on this Portal, so doctor search is unavailable."
+            : "ShanScheduler could not be reached. Save the account anyway and link it later.",
+      });
+    };
+
+    try {
+      let doctors: SchedulerDoctor[];
+      let truncated = false;
+
+      if (exactId) {
+        const lookup = await schedulerDoctorsRepo.findSchedulerDoctorById(exactId);
+        if (lookup.ok === false) {
+          failure(lookup.reason);
+          return;
+        }
+        doctors = lookup.doctor ? [lookup.doctor] : [];
+      } else {
+        const search = await schedulerDoctorsRepo.searchSchedulerDoctors(term);
+        if (search.ok === false) {
+          failure(search.reason);
+          return;
+        }
+        doctors = search.rows;
+        truncated = search.truncated;
+      }
+
+      const owners = await usersRepo.findSchedulerDoctorOwners(doctors.map((d) => d.id));
+      res.json({
+        status: "ok",
+        query: exactId || term.trim(),
+        doctors: doctors.map((d) => ({ ...d, linkedTo: owners.get(d.id) ?? null })),
+        truncated,
+      });
+    } catch {
+      res.status(500).json({ error: "Unable to search ShanScheduler doctors." });
+    }
+  },
+);
 
 /** Public: active departments for staff login / create forms. */
 router.get("/departments", async (_req, res): Promise<void> => {
