@@ -13,6 +13,7 @@ import {
   addMonths,
   buildMonthGrid,
   datesWithAppointments,
+  DOCTOR_APPOINTMENTS_POLL_INTERVAL_MS,
   fetchDoctorAppointments,
   filterAppointments,
   formatLongDate,
@@ -133,6 +134,8 @@ export default function PhysicianAppointmentsPage() {
     queryKey: ["doctor-appointments", windowFrom, windowTo],
     queryFn: () => fetchDoctorAppointments({ from: windowFrom, to: windowTo }),
     staleTime: 30_000,
+    refetchInterval: DOCTOR_APPOINTMENTS_POLL_INTERVAL_MS,
+    refetchOnWindowFocus: true,
     retry: 1,
   });
 
@@ -382,7 +385,7 @@ export default function PhysicianAppointmentsPage() {
                       className={`relative flex h-9 flex-col items-center justify-center rounded-lg text-xs font-semibold transition ${
                         selected
                           ? "bg-[hsl(var(--doc-green))] text-white shadow-sm"
-                          : cell.isToday
+                          : hasAppt || cell.isToday
                             ? "bg-[hsl(var(--doc-green-soft))] text-[hsl(var(--doc-green))]"
                             : cell.inCurrentMonth
                               ? "text-[hsl(var(--doc-text))] hover:bg-[hsl(var(--doc-elevated))]"
@@ -394,7 +397,7 @@ export default function PhysicianAppointmentsPage() {
                       {cell.date.getDate()}
                       {hasAppt ? (
                         <span
-                          className={`absolute bottom-1 h-1 w-1 rounded-full ${
+                          className={`absolute bottom-1 h-1.5 w-1.5 rounded-full ${
                             selected ? "bg-white" : "bg-[hsl(var(--doc-green))]"
                           }`}
                         />

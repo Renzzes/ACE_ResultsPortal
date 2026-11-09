@@ -296,6 +296,12 @@ function toDoctorAppointment(row: ClinicAppointmentRow): DoctorAppointment {
 export type DoctorAppointmentWindow = { from: string; to: string };
 
 /**
+ * ShanScheduler (the secretary desk) creates bookings while the doctor is
+ * watching, so the queue polls instead of waiting for a page reload.
+ */
+export const DOCTOR_APPOINTMENTS_POLL_INTERVAL_MS = 20_000;
+
+/**
  * Read-only clinic appointments for the signed-in doctor over a hospital-date
  * window. A doctor with no linked Scheduler Doctor ID gets an empty schedule,
  * which is a success — never an error and never a fabricated row.

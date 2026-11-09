@@ -12,6 +12,7 @@ import {
   SCHEDULER_DOCTOR_SEARCH_LIMIT,
   normalizeSchedulerDoctorQuery,
 } from "../../lib/db/src/repos/scheduler-doctors.ts";
+import { datesWithAppointments } from "../../artifacts/ace-results-portal/src/lib/doctor-appointments";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "../..");
@@ -131,7 +132,7 @@ test("clinic appointment SQL is read-only and scoped to one doctor and window", 
   assert.match(body, /LEFT JOIN dbo\.Doctors d ON d\.ID = a\.DoctorID/);
   assert.match(body, /WHERE a\.DoctorID = @doctorId/);
   assert.match(body, /a\.AppointmentDate BETWEEN @fromDate AND @toDate/);
-  assert.match(body, /DESK_APPOINTMENT_STATUSES\.map/);
+  assert.match(body, /DOCTOR_CLINIC_EXCLUDED_STATUSES\.map/);
   assert.match(section(clinicRepoSource, "export async function findDoctorClinicAppointments"), /assertReadOnlySelect\(selectSql\)/);
   assert.match(section(clinicRepoSource, "export async function findDoctorClinicAppointments"), /\.input\("doctorId", sql\.VarChar\(50\), doctorId\)/);
 });
@@ -285,4 +286,56 @@ test("the picker tells the admin what it found, what it did not, and why", () =>
   assert.match(picker, /stay unlinked and still use the Doctor Portal/);
   assert.match(picker, /onChange\(""\)/);
   assert.doesNotMatch(picker, /dangerouslySetInnerHTML/);
+});
+
+test("every live booking for the doctor is returned, including several on one date", () => {
+  const builder = section(clinicRepoSource, "function buildDoctorClinicSelect");
+  const body = builder.slice(0, builder.indexOf("function mapDoctorClinicRow"));
+  // ShanScheduler owns the status vocabulary, so voided rows are excluded
+  // instead of known rows being whitelisted.
+  assert.match(body, /ISNULL\(LOWER\(LTRIM\(RTRIM\(a\.Status\)\)\), N''\) NOT IN/);
+  assert.doesNotMatch(body, /DESK_APPOINTMENT_STATUSES\.map/);
+  assert.match(
+    clinicRepoSource,
+    /DOCTOR_CLINIC_EXCLUDED_STATUSES = \[[^\]]*"cancelled"[^\]]*"no_show"[^\]]*\]/,
+  );
+  // One row per booking: nothing groups, collapses or dedupes the result set.
+  assert.doesNotMatch(body, /\b(GROUP BY|DISTINCT|ROW_NUMBER)\b/);
+  assert.match(body, /ORDER BY a\.AppointmentDate ASC, a\.AppointmentTime ASC, a\.AppointmentReference ASC/);
+  assert.match(section(physicianRoute, '"/physician/appointments"'), /appointments: lookup\.rows\.map\(\(row\) =>/);
+});
+
+test("the doctor queue refreshes itself instead of waiting for a page reload", () => {
+  assert.match(doctorLib, /export const DOCTOR_APPOINTMENTS_POLL_INTERVAL_MS = 20_000;/);
+  for (const [source, name] of [
+    [overviewSource, "physician overview"],
+    [appointmentsPage, "physician appointments"],
+  ] as const) {
+    const blocks = source.split('queryKey: ["doctor-appointments"').slice(1);
+    assert.ok(blocks.length > 0, `${name} must load the clinic queue`);
+    for (const block of blocks) {
+      const options = block.slice(0, block.indexOf("});"));
+      assert.match(options, /refetchInterval: DOCTOR_APPOINTMENTS_POLL_INTERVAL_MS/);
+      assert.match(options, /refetchOnWindowFocus: true/);
+    }
+  }
+});
+
+test("calendar days holding any booking are greened, not only dotted", () => {
+  const grid = section(appointmentsPage, "monthCells.map((cell) =>");
+  const beforeAria = grid.slice(0, grid.indexOf("aria-label="));
+  assert.match(beforeAria, /hasAppt \|\| cell\.isToday/);
+  assert.match(beforeAria, /bg-\[hsl\(var\(--doc-green-soft\)\)\] text-\[hsl\(var\(--doc-green\)\)\]/);
+  // The selected day keeps solid green so the highlight never loses its meaning.
+  assert.match(beforeAria, /selected\s*\?\s*"bg-\[hsl\(var\(--doc-green\)\)\] text-white shadow-sm"/);
+  assert.match(grid, /h-1\.5 w-1\.5 rounded-full/);
+  // Marking comes from the whole loaded window, so other months' bookings count too.
+  assert.match(appointmentsPage, /datesWithAppointments\(appointments\)/);
+  const marked = datesWithAppointments([
+    { date: "2026-11-09" },
+    { date: "2026-11-09" },
+    { date: "2026-11-12" },
+    { date: "" },
+  ] as never);
+  assert.deepEqual([...marked], ["2026-11-09", "2026-11-12"]);
 });

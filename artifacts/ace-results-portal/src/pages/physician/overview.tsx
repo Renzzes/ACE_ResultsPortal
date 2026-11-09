@@ -16,6 +16,7 @@ import { ageFromDob, CategoryBadge, EmptyState, Skeleton } from "@/components/do
 import { Button } from "@/components/ui/button";
 import { fetchMessageUnreadCount } from "@/lib/comms-api";
 import {
+  DOCTOR_APPOINTMENTS_POLL_INTERVAL_MS,
   fetchDoctorAppointments,
   normalizeStatus,
   summarizeDay,
@@ -169,12 +170,16 @@ export default function PhysicianOverview() {
     queryKey: ["doctor-appointments", selectedApptIso, selectedApptIso],
     queryFn: () => fetchDoctorAppointments({ from: selectedApptIso, to: selectedApptIso }),
     staleTime: 30_000,
+    refetchInterval: DOCTOR_APPOINTMENTS_POLL_INTERVAL_MS,
+    refetchOnWindowFocus: true,
     retry: 1,
   });
   const todayAppointmentsQuery = useQuery({
     queryKey: ["doctor-appointments", todayApptIso, todayApptIso],
     queryFn: () => fetchDoctorAppointments({ from: todayApptIso, to: todayApptIso }),
     staleTime: 30_000,
+    refetchInterval: DOCTOR_APPOINTMENTS_POLL_INTERVAL_MS,
+    refetchOnWindowFocus: true,
     retry: 1,
   });
 

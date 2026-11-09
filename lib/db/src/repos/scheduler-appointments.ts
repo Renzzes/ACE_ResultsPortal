@@ -502,6 +502,24 @@ export type SchedulerDoctorAppointmentsResult =
   | { ok: true; rows: SchedulerDoctorClinicAppointment[] }
   | { ok: false; reason: "unconfigured" | "unavailable" };
 
+/**
+ * ShanScheduler owns the status vocabulary, so the doctor view excludes voided
+ * bookings instead of whitelisting known ones — a status this repo has never
+ * seen must still reach the doctor, and a doctor may hold any number of
+ * bookings for the same date. Cancelled and no-show rows stay hidden, matching
+ * the staff desk queue.
+ */
+const DOCTOR_CLINIC_EXCLUDED_STATUSES = [
+  "cancelled",
+  "canceled",
+  "no_show",
+  "no-show",
+  "deleted",
+  "rejected",
+  "void",
+  "voided",
+];
+
 function buildDoctorClinicSelect(patientColumn: string | null): string {
   const hisIdExpression = patientColumn ? `a.${bracketId(patientColumn)}` : "NULL";
   return `
@@ -525,7 +543,7 @@ LEFT JOIN dbo.Departments dept ON dept.ID = d.DepartmentID
 LEFT JOIN dbo.Specialties sp ON sp.ID = d.SpecialtyID
 WHERE a.DoctorID = @doctorId
   AND a.AppointmentDate BETWEEN @fromDate AND @toDate
-  AND LOWER(LTRIM(RTRIM(a.Status))) IN (${DESK_APPOINTMENT_STATUSES.map((s) => `'${s}'`).join(", ")})
+  AND ISNULL(LOWER(LTRIM(RTRIM(a.Status))), N'') NOT IN (${DOCTOR_CLINIC_EXCLUDED_STATUSES.map((s) => `'${s}'`).join(", ")})
 ORDER BY a.AppointmentDate ASC, a.AppointmentTime ASC, a.AppointmentReference ASC
 `;
 }
