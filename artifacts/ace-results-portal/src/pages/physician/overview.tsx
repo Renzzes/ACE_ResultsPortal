@@ -16,6 +16,17 @@ import { ageFromDob, CategoryBadge, EmptyState, Skeleton } from "@/components/do
 import { Button } from "@/components/ui/button";
 import { fetchMessageUnreadCount } from "@/lib/comms-api";
 import {
+  fetchDoctorAppointments,
+  normalizeStatus,
+  summarizeDay,
+  toIsoDate,
+  type DoctorAppointment,
+} from "@/lib/doctor-appointments";
+import {
+  ClinicAppointmentCard,
+  ClinicAppointmentDetailDialog,
+} from "@/components/doctor/clinic-appointments";
+import {
   Calendar,
   CalendarDays,
   ChevronLeft,
@@ -142,6 +153,7 @@ export default function PhysicianOverview() {
   const [resultFilter, setResultFilter] = useState<ResultCategoryFilter>("all");
   const [appointmentDate, setAppointmentDate] = useState(() => new Date());
   const [appointmentTab, setAppointmentTab] = useState<"all" | "scheduled" | "in_progress" | "completed">("all");
+  const [openAppointment, setOpenAppointment] = useState<DoctorAppointment | null>(null);
 
   const unreadMessagesQuery = useQuery({
     queryKey: ["message-unread-count"],
@@ -150,6 +162,42 @@ export default function PhysicianOverview() {
     refetchOnWindowFocus: true,
   });
   const messageUnread = unreadMessagesQuery.data?.count ?? 0;
+
+  const selectedApptIso = toIsoDate(appointmentDate);
+  const todayApptIso = toIsoDate(new Date());
+  const appointmentsQuery = useQuery({
+    queryKey: ["doctor-appointments", selectedApptIso, selectedApptIso],
+    queryFn: () => fetchDoctorAppointments({ from: selectedApptIso, to: selectedApptIso }),
+    staleTime: 30_000,
+    retry: 1,
+  });
+  const todayAppointmentsQuery = useQuery({
+    queryKey: ["doctor-appointments", todayApptIso, todayApptIso],
+    queryFn: () => fetchDoctorAppointments({ from: todayApptIso, to: todayApptIso }),
+    staleTime: 30_000,
+    retry: 1,
+  });
+
+  const appointmentsLoad = appointmentsQuery.data;
+  const dayAppointments =
+    appointmentsLoad && appointmentsLoad.status === "ready" ? appointmentsLoad.appointments : [];
+  const appointmentsLoading = appointmentsQuery.isLoading;
+  const appointmentsUnavailable =
+    appointmentsLoad?.status === "unavailable" || appointmentsLoad?.status === "error";
+
+  const todayLoad = todayAppointmentsQuery.data;
+  const todayCount =
+    todayLoad && todayLoad.status === "ready" ? todayLoad.appointments.length : 0;
+
+  const daySummary = useMemo(
+    () => summarizeDay(dayAppointments, selectedApptIso),
+    [dayAppointments, selectedApptIso],
+  );
+
+  const visibleAppointments = useMemo(() => {
+    if (appointmentTab === "all") return dayAppointments;
+    return dayAppointments.filter((row) => normalizeStatus(row.status) === appointmentTab);
+  }, [dayAppointments, appointmentTab]);
 
   const patientsQuery = useListPatients(
     { page: 1, limit: 8 },
@@ -291,7 +339,7 @@ export default function PhysicianOverview() {
           <MetricCard
             tone="red"
             icon={CalendarDays}
-            value="0"
+            value={todayAppointmentsQuery.isLoading ? "…" : String(todayCount)}
             label="Today's Appointments"
             subtitle="Scheduled for today"
             href="/physician/appointments"
@@ -607,12 +655,12 @@ export default function PhysicianOverview() {
             <div className="flex flex-shrink-0 gap-1 overflow-x-auto border-b border-[hsl(var(--doc-border))] px-2">
               {(
                 [
-                  ["all", "All"],
-                  ["scheduled", "Scheduled"],
-                  ["in_progress", "In Progress"],
-                  ["completed", "Completed"],
+                  ["all", "All", daySummary.total],
+                  ["scheduled", "Scheduled", daySummary.scheduled],
+                  ["in_progress", "In Progress", daySummary.inProgress],
+                  ["completed", "Completed", daySummary.completed],
                 ] as const
-              ).map(([key, label]) => {
+              ).map(([key, label, count]) => {
                 const active = appointmentTab === key;
                 return (
                   <button
@@ -625,30 +673,68 @@ export default function PhysicianOverview() {
                         : "text-[hsl(var(--doc-muted))]"
                     }`}
                   >
-                    {label} 0
+                    {label} {appointmentsLoading ? "…" : count}
                   </button>
                 );
               })}
             </div>
 
-            <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-5 py-6 text-center">
-              <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-[hsl(var(--doc-elevated))] text-[hsl(var(--doc-muted))]">
-                <CalendarDays className="h-7 w-7" />
+            {appointmentsLoading ? (
+              <div className="flex min-h-0 flex-1 items-center justify-center px-5 py-6 text-center text-sm doc-muted">
+                Loading appointments…
               </div>
-              <p className="font-semibold text-[hsl(var(--doc-text))]">
-                {isToday ? "No appointments today" : "No appointments for this date"}
-              </p>
-              <p className="mt-1 max-w-xs text-sm doc-muted">
-                {isToday
-                  ? "You have no scheduled appointments for this date."
-                  : "Scheduling is not available in ACE Results Portal yet. No appointment records are shown."}
-              </p>
-            </div>
+            ) : appointmentsUnavailable ? (
+              <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-5 py-6 text-center">
+                <p className="font-semibold text-[hsl(var(--doc-text))]">Appointments unavailable</p>
+                <p className="mt-1 max-w-xs text-sm doc-muted">
+                  {appointmentsLoad && "message" in appointmentsLoad
+                    ? appointmentsLoad.message
+                    : "Unable to load appointments."}
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="mt-4 rounded-xl"
+                  onClick={() => void appointmentsQuery.refetch()}
+                >
+                  Retry
+                </Button>
+              </div>
+            ) : visibleAppointments.length === 0 ? (
+              <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-5 py-6 text-center">
+                <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-[hsl(var(--doc-elevated))] text-[hsl(var(--doc-muted))]">
+                  <CalendarDays className="h-7 w-7" />
+                </div>
+                <p className="font-semibold text-[hsl(var(--doc-text))]">
+                  {isToday ? "No appointments today" : "No appointments for this date"}
+                </p>
+                <p className="mt-1 max-w-xs text-sm doc-muted">
+                  Clinic appointments booked with you in ShanScheduler appear here.
+                </p>
+              </div>
+            ) : (
+              <div className="doc-scroll min-h-0 flex-1 space-y-2 overflow-y-auto px-3 py-3 sm:px-4">
+                {visibleAppointments.map((row) => (
+                  <ClinicAppointmentCard
+                    key={row.id}
+                    appointment={row}
+                    onSelect={(appointment) => setOpenAppointment(appointment)}
+                  />
+                ))}
+              </div>
+            )}
           </section>
         </div>
       </div>
 
       <PhysicianSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
+      <ClinicAppointmentDetailDialog
+        appointment={openAppointment}
+        open={openAppointment !== null}
+        onOpenChange={(next) => {
+          if (!next) setOpenAppointment(null);
+        }}
+      />
     </DoctorLayout>
   );
 }

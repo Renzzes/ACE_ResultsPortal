@@ -69,7 +69,9 @@ export const LoginResponse = zod.object({
   "role": zod.enum(['super_admin', 'medical_records', 'laboratory', 'radiology', 'endoscopy', 'physician']),
   "isActive": zod.boolean(),
   "createdAt": zod.string(),
-  "lastLoginAt": zod.string().nullish()
+  "lastLoginAt": zod.string().nullish(),
+  "schedulerDoctorId": zod.string().nullish(),
+  "mustChangePassword": zod.boolean().optional()
 })
 })
 
@@ -141,7 +143,9 @@ export const GetCurrentUserResponse = zod.object({
   "role": zod.enum(['super_admin', 'medical_records', 'laboratory', 'radiology', 'endoscopy', 'physician']),
   "isActive": zod.boolean(),
   "createdAt": zod.string(),
-  "lastLoginAt": zod.string().nullish()
+  "lastLoginAt": zod.string().nullish(),
+  "schedulerDoctorId": zod.string().nullish(),
+  "mustChangePassword": zod.boolean().optional()
 })
 
 
@@ -188,7 +192,9 @@ export const ListUsersResponse = zod.object({
   "role": zod.enum(['super_admin', 'medical_records', 'laboratory', 'radiology', 'endoscopy', 'physician']),
   "isActive": zod.boolean(),
   "createdAt": zod.string(),
-  "lastLoginAt": zod.string().nullish()
+  "lastLoginAt": zod.string().nullish(),
+  "schedulerDoctorId": zod.string().nullish(),
+  "mustChangePassword": zod.boolean().optional()
 })),
   "total": zod.number(),
   "page": zod.number(),
@@ -233,7 +239,9 @@ export const GetUserResponse = zod.object({
   "role": zod.enum(['super_admin', 'medical_records', 'laboratory', 'radiology', 'endoscopy', 'physician']),
   "isActive": zod.boolean(),
   "createdAt": zod.string(),
-  "lastLoginAt": zod.string().nullish()
+  "lastLoginAt": zod.string().nullish(),
+  "schedulerDoctorId": zod.string().nullish(),
+  "mustChangePassword": zod.boolean().optional()
 })
 
 
@@ -250,7 +258,8 @@ export const UpdateUserBody = zod.object({
   "lastName": zod.string().optional(),
   "email": zod.string().nullish(),
   "role": zod.enum(['super_admin', 'medical_records', 'laboratory', 'radiology', 'endoscopy', 'physician']).optional(),
-  "isActive": zod.boolean().optional()
+  "isActive": zod.boolean().optional(),
+  "schedulerDoctorId": zod.string().nullish()
 })
 
 export const UpdateUserResponse = zod.object({
@@ -262,7 +271,9 @@ export const UpdateUserResponse = zod.object({
   "role": zod.enum(['super_admin', 'medical_records', 'laboratory', 'radiology', 'endoscopy', 'physician']),
   "isActive": zod.boolean(),
   "createdAt": zod.string(),
-  "lastLoginAt": zod.string().nullish()
+  "lastLoginAt": zod.string().nullish(),
+  "schedulerDoctorId": zod.string().nullish(),
+  "mustChangePassword": zod.boolean().optional()
 })
 
 

@@ -3,6 +3,7 @@ import rateLimit from "express-rate-limit";
 import { patientsRepo, patientSupportRequestsRepo } from "@workspace/db";
 import { requireAuth, requireRole } from "../middlewares/auth";
 import { logAudit, logAuditBestEffort } from "../lib/audit";
+import { DOCTOR_RECOVERY_ACK_MESSAGE, issueDoctorTemporaryPassword } from "../lib/doctor-recovery";
 import {
   SUPPORT_ACK_MESSAGE,
   SUPPORT_SCHEMA_MESSAGE,
@@ -311,7 +312,7 @@ router.post(
   },
 );
 
-/** Reject staff recovery submissions; doctor recovery stays acknowledgement-only. */
+/** Staff recovery is rejected here; doctor recovery emails a temporary password. */
 router.post("/auth/account-recovery", supportSubmitLimiter, async (req, res): Promise<void> => {
   const role = typeof req.body?.role === "string" ? req.body.role.trim().toLowerCase() : "";
   if (role === "staff") {
@@ -326,10 +327,19 @@ router.post("/auth/account-recovery", supportSubmitLimiter, async (req, res): Pr
     return;
   }
   if (role === "doctor") {
-    res.status(202).json({
-      message:
-        "If these details match a physician account, the appropriate support team will process the request.",
+    const outcome = await issueDoctorTemporaryPassword(req.body);
+    await logAuditBestEffort({
+      action: "access_code_regen",
+      req,
+      userId: outcome.kind === "no_match" ? undefined : outcome.userId,
+      details:
+        outcome.kind === "emailed"
+          ? `doctor_recovery_password_emailed username=${outcome.username} to=${outcome.maskedEmail}`
+          : outcome.kind === "email_unavailable"
+            ? "doctor_recovery_password_not_emailed email_unavailable"
+            : "doctor_recovery_request_unmatched",
     });
+    res.status(202).json({ message: DOCTOR_RECOVERY_ACK_MESSAGE });
     return;
   }
   if (role === "patient") {

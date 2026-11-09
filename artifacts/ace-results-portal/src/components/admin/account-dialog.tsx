@@ -16,12 +16,21 @@ export type AccountForm = {
   email: string;
   role: string;
   password: string;
+  schedulerDoctorId: string;
 };
 
 export type DepartmentOption = { value: string; label: string };
 
 export function emptyAccountForm(role: string): AccountForm {
-  return { firstName: "", lastName: "", username: "", email: "", role, password: "" };
+  return {
+    firstName: "",
+    lastName: "",
+    username: "",
+    email: "",
+    role,
+    password: "",
+    schedulerDoctorId: "",
+  };
 }
 
 export function AccountFormDialog({
@@ -84,6 +93,19 @@ export function AccountFormDialog({
             disabled={mode === "edit"}
           />
           <Field label="Email" type="email" value={form.email} onChange={(value) => update("email", value)} />
+          {kind === "doctor" && mode === "edit" ? (
+            <div>
+              <Field
+                label="Scheduler Doctor ID"
+                value={form.schedulerDoctorId}
+                onChange={(value) => update("schedulerDoctorId", value)}
+              />
+              <p className="mt-1 text-[11px] text-[#64706A]">
+                This doctor&apos;s ID in ShanScheduler, for example DOC-3001. Clinic appointments booked
+                with that ID appear in this doctor&apos;s Today&apos;s Appointments. Clear it to unlink.
+              </p>
+            </div>
+          ) : null}
           {kind === "staff" ? (
             <label className="block">
               <span className="mb-1 block text-[12px] font-medium text-[#17221D]">Department</span>

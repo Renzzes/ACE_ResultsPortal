@@ -2071,6 +2071,88 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /physician/appointments:
+    get:
+      operationId: listPhysicianAppointments
+      tags: [physician-portal]
+      summary: Doctor's own ShanScheduler clinic appointments in a date window
+      description: >-
+        Requires staff access JWT. Role `physician` only, and always for the
+        signed-in doctor — there is no doctor identifier a client can send.
+        The account's `schedulerDoctorId` (ShanScheduler dbo.Doctors.ID) is the
+        only key used, and ShanScheduler is read with SELECT only. An account
+        without that link, or a doctor with no ShanScheduler bookings, receives
+        an empty list rather than an error. Patient contact details are never
+        returned.
+      security:
+        - staffBearer: []
+      parameters:
+        - name: from
+          in: query
+          schema:
+            type: string
+            description: Hospital calendar date (YYYY-MM-DD), defaults to today
+        - name: to
+          in: query
+          schema:
+            type: string
+            description: Hospital calendar date (YYYY-MM-DD), defaults to from
+      responses:
+        "200":
+          description: Appointments booked with this doctor
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, from, to, appointments]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok, unmapped, unavailable]
+                    description: >-
+                      unmapped means this login has no schedulerDoctorId, so the
+                      list is legitimately empty.
+                  from:
+                    type: string
+                  to:
+                    type: string
+                  appointments:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, appointmentReference, date, status, patientName, reasonForVisit]
+                      properties:
+                        id:
+                          type: string
+                        appointmentReference:
+                          type: string
+                          description: ShanScheduler booking reference, for example APT-20261109-7B5EB6BD
+                        date:
+                          type: string
+                        time:
+                          type: ["string", "null"]
+                        status:
+                          type: string
+                        patientName:
+                          type: string
+                        patientId:
+                          type: ["string", "null"]
+                          description: HIS Patient ID when the booking carries one
+                        reasonForVisit:
+                          type: string
+                        doctorName:
+                          type: ["string", "null"]
+                        department:
+                          type: ["string", "null"]
+                        specialty:
+                          type: ["string", "null"]
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /physician/patients/{id}/results:
     get:
       operationId: listPatientResultsPhysician
@@ -3532,6 +3614,15 @@ components:
           type: string
         lastLoginAt:
           type: ["string", "null"]
+        schedulerDoctorId:
+          type: ["string", "null"]
+          description: >-
+            ShanScheduler dbo.Doctors.ID linked to a doctor account, for example
+            DOC-3001. Null for staff, patient and administrator accounts and for
+            doctors that are not linked yet.
+        mustChangePassword:
+          type: boolean
+          description: True while a temporary password is still in use.
 
     UserInput:
       type: object
@@ -3567,6 +3658,12 @@ components:
           enum: [super_admin, medical_records, laboratory, radiology, endoscopy, physician]
         isActive:
           type: boolean
+        schedulerDoctorId:
+          type: ["string", "null"]
+          maxLength: 50
+          description: >-
+            ShanScheduler dbo.Doctors.ID for a doctor account. Send null to unlink.
+            Rejected for roles other than physician.
 
     UserListResponse:
       type: object

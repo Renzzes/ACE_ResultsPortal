@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { revokeCurrentTabSession, useAuth } from "@/lib/auth";
 import { publicAsset } from "@/components/layout/auth-split-layout";
 import { PhysicianSettingsDialog } from "@/components/doctor/settings-dialog";
+import { ForcedPasswordChangeDialog } from "@/components/doctor/forced-password-dialog";
 import { NotificationsMenu } from "@/components/doctor/notifications-menu";
 import { doctorInitials, useDoctorPhoto } from "@/lib/doctor-photo";
 import { fetchMessageUnreadCount } from "@/lib/comms-api";
@@ -315,6 +316,7 @@ function DoctorLayoutInner({
       </div>
 
       <PhysicianSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
+      <ForcedPasswordChangeDialog />
     </div>
   );
 }

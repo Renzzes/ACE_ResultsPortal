@@ -1,8 +1,10 @@
 /**
  * Doctor Portal appointments — presentation-ready data layer.
- * No physician appointment API exists yet. This module keeps the UI typed and
- * ready for ShanScheduler (or another service) without inventing records.
+ * Rows come only from ShanScheduler clinic bookings that match this doctor's
+ * linked Scheduler Doctor ID; nothing here fabricates appointments.
  */
+
+import { customFetch } from "@workspace/api-client-react";
 
 export type DoctorAppointmentStatus =
   | "scheduled"
@@ -27,6 +29,11 @@ export type DoctorAppointment = {
   departmentName: string | null;
   appointmentType: DoctorAppointmentType | string | null;
   status: DoctorAppointmentStatus | string;
+  /** ShanScheduler booking reference, e.g. APT-20261109-7B5EB6BD */
+  appointmentReference: string;
+  reasonForVisit: string;
+  specialtyName: string | null;
+  doctorName: string | null;
 };
 
 export type DoctorAppointmentsLoadState =
@@ -248,18 +255,79 @@ export function datesWithAppointments(appointments: readonly DoctorAppointment[]
   return set;
 }
 
-/**
- * Future integration point. Today there is no physician appointment endpoint.
- * Returns a deterministic unavailable state — never fabricates rows.
- */
-export async function fetchDoctorAppointments(): Promise<DoctorAppointmentsLoadState> {
+type ClinicAppointmentRow = {
+  id: string;
+  appointmentReference: string;
+  date: string;
+  time: string | null;
+  status: string;
+  patientName: string;
+  patientId: string | null;
+  reasonForVisit: string;
+  doctorName: string | null;
+  department: string | null;
+  specialty: string | null;
+};
+
+type ClinicAppointmentsResponse = {
+  status: "ok" | "unmapped" | "unavailable";
+  from: string;
+  to: string;
+  appointments: ClinicAppointmentRow[];
+};
+
+function toDoctorAppointment(row: ClinicAppointmentRow): DoctorAppointment {
   return {
-    status: "unavailable",
-    message:
-      "Physician appointment scheduling is not connected yet. ShanScheduler integration for doctors will populate this page.",
-    appointments: [],
+    id: row.id,
+    date: row.date,
+    time: row.time,
+    patientName: row.patientName,
+    patientHisId: row.patientId,
+    departmentName: row.department,
+    appointmentType: null,
+    status: row.status,
+    appointmentReference: row.appointmentReference,
+    reasonForVisit: row.reasonForVisit,
+    specialtyName: row.specialty,
+    doctorName: row.doctorName,
   };
 }
+
+export type DoctorAppointmentWindow = { from: string; to: string };
+
+/**
+ * Read-only clinic appointments for the signed-in doctor over a hospital-date
+ * window. A doctor with no linked Scheduler Doctor ID gets an empty schedule,
+ * which is a success — never an error and never a fabricated row.
+ */
+export async function fetchDoctorAppointments(
+  window: DoctorAppointmentWindow,
+): Promise<DoctorAppointmentsLoadState> {
+  try {
+    const q = new URLSearchParams({ from: window.from, to: window.to });
+    const response = await customFetch<ClinicAppointmentsResponse>(
+      `/api/physician/appointments?${q.toString()}`,
+    );
+    if (response.status === "unavailable") {
+      return {
+        status: "unavailable",
+        message:
+          "The appointment schedule is temporarily unavailable. ShanScheduler could not be reached.",
+        appointments: [],
+      };
+    }
+    return { status: "ready", appointments: response.appointments.map(toDoctorAppointment) };
+  } catch {
+    return {
+      status: "error",
+      message: "Unable to load appointments. Please try again.",
+      appointments: [],
+    };
+  }
+}
+
+/** ShanScheduler clinic bookings carry no appointment type, so this filter is not offered. */
+export const APPOINTMENT_TYPE_FILTER_AVAILABLE = false;
 
 /** Doctors never create appointments here — ShanScheduler (secretary) is the source. */
 export const APPOINTMENT_CREATE_AVAILABLE = false;

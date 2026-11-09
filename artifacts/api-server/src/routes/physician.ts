@@ -7,6 +7,7 @@ import {
   prescriptionsRepo,
   resultPhysiciansRepo,
   resultsRepo,
+  schedulerAppointmentsRepo,
   usersRepo,
   withTransaction,
 } from "@workspace/db";
@@ -31,6 +32,7 @@ import { formatPrescription } from "../lib/format-prescription";
 import { notifyPatientPrescriptionCreated } from "../lib/notify-prescription-created";
 import { parseNoteBody } from "../lib/note-html";
 import { resolvePhysicianPatientAccess } from "../lib/physician-patient-access";
+import { hospitalTodayIso } from "../lib/portal-appointments";
 import type { PhysicianNoteRow } from "@workspace/db";
 import type { Request, Response } from "express";
 
@@ -139,6 +141,61 @@ router.get("/physician/search", requireAuth, requireRole(...physicianRoles), asy
 
   res.json(patients.map((p) => format(p)));
 });
+
+const CLINIC_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Today's clinic queue for the signed-in doctor, keyed only by their ShanScheduler doctor ID. */
+router.get(
+  "/physician/appointments",
+  requireAuth,
+  requireRole("physician"),
+  async (req, res): Promise<void> => {
+    const today = hospitalTodayIso();
+    const from = typeof req.query.from === "string" ? req.query.from.trim() : today;
+    const to = typeof req.query.to === "string" ? req.query.to.trim() : from;
+    if (!CLINIC_DATE_RE.test(from) || !CLINIC_DATE_RE.test(to) || to < from) {
+      res.status(400).json({
+        error: "from and to must be YYYY-MM-DD dates, and to must not be before from",
+      });
+      return;
+    }
+
+    const doctorId = await usersRepo.findSchedulerDoctorId(req.user!.userId);
+    if (!doctorId) {
+      res.json({ status: "unmapped", from, to, appointments: [] });
+      return;
+    }
+
+    const lookup = await schedulerAppointmentsRepo.findDoctorClinicAppointments({
+      doctorId,
+      fromDate: from,
+      toDate: to,
+    });
+    if (!lookup.ok) {
+      res.json({ status: "unavailable", from, to, appointments: [] });
+      return;
+    }
+
+    res.json({
+      status: "ok",
+      from,
+      to,
+      appointments: lookup.rows.map((row) => ({
+        id: row.id,
+        appointmentReference: row.appointmentReference,
+        date: row.appointmentDate,
+        time: row.appointmentTime,
+        status: row.status,
+        patientName: row.patientName,
+        patientId: row.patientHisId,
+        reasonForVisit: row.reasonForVisit,
+        doctorName: row.doctorName,
+        department: row.departmentName,
+        specialty: row.specialtyName,
+      })),
+    });
+  },
+);
 
 router.get(
   "/physician/patients/:id/results",

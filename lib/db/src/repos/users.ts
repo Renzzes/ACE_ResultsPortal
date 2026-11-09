@@ -339,6 +339,76 @@ export async function findUsersByIds(ids: number[]): Promise<User[]> {
   return (result.recordset as Record<string, unknown>[]).map(mapUser);
 }
 
+/**
+ * ShanScheduler dbo.Doctors.ID (for example DOC-3001) linked to a doctor account.
+ * Lives in its own statements rather than USER_COLUMNS so that every existing user
+ * query keeps working before docs/migration/sql/024_user_scheduler_doctor_id.sql runs.
+ */
+export function normalizeSchedulerDoctorId(value: unknown): string | null {
+  const trimmed = typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "";
+  if (!trimmed) return null;
+  if (trimmed.length > 50) return null;
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(trimmed)) return null;
+  return trimmed.toUpperCase();
+}
+
+let schedulerDoctorIdColumn: boolean | null = null;
+
+export async function schedulerDoctorIdColumnExists(): Promise<boolean> {
+  if (schedulerDoctorIdColumn !== null) return schedulerDoctorIdColumn;
+  try {
+    await getPool();
+    const result = await request().query(
+      `SELECT CASE WHEN COL_LENGTH(N'dbo.users', N'scheduler_doctor_id') IS NULL THEN 0 ELSE 1 END AS present`,
+    );
+    schedulerDoctorIdColumn =
+      Number((result.recordset[0] as { present: number } | undefined)?.present ?? 0) === 1;
+  } catch {
+    schedulerDoctorIdColumn = false;
+  }
+  return schedulerDoctorIdColumn;
+}
+
+export async function findSchedulerDoctorId(userId: number): Promise<string | null> {
+  const map = await findSchedulerDoctorIdsByIds([userId]);
+  return map.get(userId) ?? null;
+}
+
+export async function findSchedulerDoctorIdsByIds(userIds: number[]): Promise<Map<number, string>> {
+  const map = new Map<number, string>();
+  const ids = [...new Set(userIds.filter((id) => Number.isFinite(id) && id > 0))];
+  if (ids.length === 0) return map;
+  if (!(await schedulerDoctorIdColumnExists())) return map;
+  await getPool();
+  const req = request();
+  const list = bindInInts(req, "uid", ids);
+  const result = await req.query(
+    `SELECT id, scheduler_doctor_id FROM dbo.users WHERE id IN (${list})`,
+  );
+  for (const row of result.recordset as Record<string, unknown>[]) {
+    const value = normalizeSchedulerDoctorId(row.scheduler_doctor_id);
+    if (value) map.set(Number(row.id), value);
+  }
+  return map;
+}
+
+export async function setUserSchedulerDoctorId(
+  id: number,
+  schedulerDoctorId: string | null,
+): Promise<boolean> {
+  if (!(await schedulerDoctorIdColumnExists())) return false;
+  await getPool();
+  const result = await request()
+    .input("id", sql.Int, id)
+    .input("schedulerDoctorId", sql.NVarChar(50), schedulerDoctorId)
+    .query(
+      `UPDATE dbo.users
+       SET scheduler_doctor_id = @schedulerDoctorId, updated_at = SYSDATETIMEOFFSET()
+       WHERE id = @id`,
+    );
+  return result.rowsAffected[0]! > 0;
+}
+
 export async function findUserByIdTx(tx: Transaction, id: number): Promise<User | undefined> {
   const result = await request(tx)
     .input("id", sql.Int, id)

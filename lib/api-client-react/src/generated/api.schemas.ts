@@ -126,6 +126,10 @@ export interface User {
   createdAt: string;
   /** @nullable */
   lastLoginAt?: string | null;
+  /** ShanScheduler dbo.Doctors.ID for a doctor account, for example DOC-3001. */
+  schedulerDoctorId?: string | null;
+  /** True while a temporary password is still in use. */
+  mustChangePassword?: boolean;
 }
 
 export interface AuthResponse {
@@ -193,6 +197,8 @@ export interface UserUpdate {
   email?: string | null;
   role?: UserUpdateRole;
   isActive?: boolean;
+  /** ShanScheduler dbo.Doctors.ID for a doctor account. Send null to unlink. @nullable */
+  schedulerDoctorId?: string | null;
 }
 
 export interface UserListResponse {

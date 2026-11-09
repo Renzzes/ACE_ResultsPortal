@@ -405,7 +405,7 @@ router.post("/auth/change-password", requireAuth, async (req, res): Promise<void
   }
 
   const newHash = await hashPassword(parsed.data.newPassword);
-  await usersRepo.setUserPassword(user.id, newHash, false);
+  await usersRepo.setUserPassword(user.id, newHash, false, { clearForcedChange: true });
   await logAudit({ action: "edit", req, userId: user.id, userName: user.username, details: "Changed password" });
   res.json({ message: "Password changed successfully" });
 });

@@ -69,6 +69,7 @@
     "test-portal-profile-security": "tsx --test ./src/test-portal-profile-security.ts",
     "test-portal-appointment-security": "tsx --test ./src/test-portal-appointment-security.ts",
     "test-staff-desk-appointments": "tsx --test ./src/test-staff-desk-appointments.ts",
+    "test-doctor-clinic-appointments": "tsx --test ./src/test-doctor-clinic-appointments.ts",
     "test-get-result-appointments": "tsx --test ./src/test-get-result-appointments.ts",
     "test-patient-care-history-security": "tsx --test ./src/test-patient-care-history-security.ts",
     "inspect-shanscheduler": "tsx ./src/inspect-shanscheduler-schema.ts",

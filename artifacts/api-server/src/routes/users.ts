@@ -34,6 +34,25 @@ async function assertAssignableRole(role: string): Promise<string | null> {
   return null;
 }
 
+const SCHEDULER_DOCTOR_ID_SCHEMA_MSG =
+  "Doctor accounts need docs/migration/sql/024_user_scheduler_doctor_id.sql before a ShanScheduler doctor ID can be stored.";
+
+function parseSchedulerDoctorIdInput(value: unknown):
+  | { ok: true; value: string | null }
+  | { ok: false; error: string } {
+  const raw = value == null ? "" : String(value).trim();
+  if (!raw) return { ok: true, value: null };
+  const normalized = usersRepo.normalizeSchedulerDoctorId(raw);
+  if (!normalized) {
+    return {
+      ok: false,
+      error:
+        "Scheduler Doctor ID must be 50 characters or fewer, using letters, numbers, dots, dashes or underscores (for example DOC-3001).",
+    };
+  }
+  return { ok: true, value: normalized };
+}
+
 function statusAuditDetails(input: {
   targetUserId: number;
   targetUsername: string;
@@ -69,8 +88,14 @@ router.get("/users", requireAuth, requireRole("super_admin"), async (req, res): 
     limit,
     excludeRoles: role ? undefined : [PORTAL_USER_ROLE],
   });
+  const schedulerDoctorIds = await usersRepo.findSchedulerDoctorIdsByIds(
+    result.data.map((user) => user.id),
+  );
   res.json({
-    data: result.data.map(formatUser),
+    data: result.data.map((user) => ({
+      ...formatUser(user),
+      schedulerDoctorId: schedulerDoctorIds.get(user.id) ?? null,
+    })),
     total: result.total,
     page,
     limit,
@@ -149,7 +174,10 @@ router.get("/users/:id", requireAuth, requireRole("super_admin"), async (req, re
     res.status(404).json({ error: "User not found" });
     return;
   }
-  res.json(formatUser(user));
+  res.json({
+    ...formatUser(user),
+    schedulerDoctorId: await usersRepo.findSchedulerDoctorId(user.id),
+  });
 });
 
 router.patch("/users/:id", requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {
@@ -188,6 +216,24 @@ router.patch("/users/:id", requireAuth, requireRole("super_admin"), async (req, 
     return;
   }
 
+  const linksSchedulerDoctor = parsed.data.schedulerDoctorId !== undefined;
+  const schedulerDoctor = linksSchedulerDoctor
+    ? parseSchedulerDoctorIdInput(parsed.data.schedulerDoctorId)
+    : { ok: true as const, value: null };
+  if (!schedulerDoctor.ok) {
+    res.status(400).json({ error: schedulerDoctor.error });
+    return;
+  }
+  const nextRole = parsed.data.role ?? existing.role;
+  if (linksSchedulerDoctor && schedulerDoctor.value !== null && nextRole !== "physician") {
+    res.status(400).json({ error: "Only doctor accounts can be linked to a ShanScheduler doctor." });
+    return;
+  }
+  if (linksSchedulerDoctor && !(await usersRepo.schedulerDoctorIdColumnExists())) {
+    res.status(503).json({ error: SCHEDULER_DOCTOR_ID_SCHEMA_MSG });
+    return;
+  }
+
   const user = await usersRepo.updateUser(params.data.id, {
     firstName: parsed.data.firstName,
     lastName: parsed.data.lastName,
@@ -204,22 +250,35 @@ router.patch("/users/:id", requireAuth, requireRole("super_admin"), async (req, 
     await authSessionsRepo.revokeAllForUser(existing.id);
   }
 
+  const unlinkFromRoleChange =
+    !linksSchedulerDoctor && existing.role === "physician" && user.role !== "physician";
+  if (linksSchedulerDoctor || unlinkFromRoleChange) {
+    await usersRepo.setUserSchedulerDoctorId(
+      user.id,
+      linksSchedulerDoctor ? schedulerDoctor.value : null,
+    );
+  }
+  const schedulerDoctorId = await usersRepo.findSchedulerDoctorId(user.id);
+
   await logAudit({
     action: "edit",
     req,
     userId: req.user!.userId,
     userName: req.user!.username,
     details:
-      parsed.data.isActive === undefined
+      (parsed.data.isActive === undefined
         ? `Updated user: ${user.username}`
         : statusAuditDetails({
             targetUserId: user.id,
             targetUsername: user.username,
             previousActive: existing.isActive,
             nextActive: user.isActive,
-          }),
+          })) +
+      (linksSchedulerDoctor || unlinkFromRoleChange
+        ? ` schedulerDoctorId=${schedulerDoctorId ?? "none"}`
+        : ""),
   });
-  res.json(formatUser(user));
+  res.json({ ...formatUser(user), schedulerDoctorId });
 });
 
 router.delete("/users/:id", requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {

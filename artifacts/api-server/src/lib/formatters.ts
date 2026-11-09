@@ -23,6 +23,7 @@ export function formatUser(u: User) {
     isActive: u.isActive,
     createdAt: u.createdAt.toISOString(),
     lastLoginAt: u.lastLoginAt ? u.lastLoginAt.toISOString() : null,
+    mustChangePassword: u.mustChangePassword === true,
     permissions: {
       uploadResults:
         u.role !== "physician" &&

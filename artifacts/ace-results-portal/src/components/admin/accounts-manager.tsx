@@ -53,6 +53,7 @@ function toAccount(user: {
   isActive: boolean;
   lastLoginAt?: string | null;
   createdAt: string;
+  schedulerDoctorId?: string | null;
 }): AdminAccount {
   return {
     id: user.id,
@@ -64,6 +65,7 @@ function toAccount(user: {
     isActive: user.isActive,
     lastLoginAt: user.lastLoginAt ?? null,
     createdAt: user.createdAt,
+    schedulerDoctorId: user.schedulerDoctorId ?? null,
   };
 }
 
@@ -150,6 +152,7 @@ export function AccountsManager({ kind }: { kind: Kind }) {
       email: account.email,
       role: account.role,
       password: "",
+      schedulerDoctorId: account.schedulerDoctorId ?? "",
     });
     setFormOpen(true);
   }
@@ -202,6 +205,7 @@ export function AccountsManager({ kind }: { kind: Kind }) {
       return;
     }
     if (editingId == null) return;
+    const schedulerDoctorId = next.schedulerDoctorId.trim();
     updateUser.mutate(
       {
         id: editingId,
@@ -210,6 +214,7 @@ export function AccountsManager({ kind }: { kind: Kind }) {
           lastName: next.lastName,
           email: next.email || null,
           role: (kind === "doctor" ? "physician" : next.role) as import("@workspace/api-client-react").UserUpdate["role"],
+          ...(kind === "doctor" ? { schedulerDoctorId: schedulerDoctorId || null } : {}),
         },
       },
       {
@@ -218,7 +223,11 @@ export function AccountsManager({ kind }: { kind: Kind }) {
           setFormOpen(false);
           void refetch();
         },
-        onError: () => toast({ title: "Could not update account", variant: "destructive" }),
+        onError: (err) =>
+          toast({
+            title: apiErrorMessage(err, "Could not update account"),
+            variant: "destructive",
+          }),
       },
     );
   }

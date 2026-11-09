@@ -10,6 +10,7 @@ export type AdminAccount = {
   isActive: boolean;
   lastLoginAt: string | null;
   createdAt: string;
+  schedulerDoctorId?: string | null;
 };
 
 export type AdminPatientAccount = {

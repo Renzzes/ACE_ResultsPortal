@@ -483,6 +483,110 @@ export async function findDeskAppointments(input: {
   }
 }
 
+/** One clinic appointment booked with one ShanScheduler doctor. */
+export type SchedulerDoctorClinicAppointment = {
+  id: string;
+  appointmentReference: string;
+  appointmentDate: string;
+  appointmentTime: string | null;
+  status: string;
+  reasonForVisit: string;
+  patientName: string;
+  patientHisId: string | null;
+  departmentName: string | null;
+  specialtyName: string | null;
+  doctorName: string | null;
+};
+
+export type SchedulerDoctorAppointmentsResult =
+  | { ok: true; rows: SchedulerDoctorClinicAppointment[] }
+  | { ok: false; reason: "unconfigured" | "unavailable" };
+
+function buildDoctorClinicSelect(patientColumn: string | null): string {
+  const hisIdExpression = patientColumn ? `a.${bracketId(patientColumn)}` : "NULL";
+  return `
+SELECT TOP (2000)
+  a.ID AS id,
+  a.AppointmentReference AS appointmentReference,
+  CONVERT(varchar(10), a.AppointmentDate, 23) AS appointmentDate,
+  a.AppointmentTime AS appointmentTime,
+  a.Status AS status,
+  a.ReasonForVisit AS reasonForVisit,
+  a.PatientFirstName AS firstName,
+  a.PatientMiddleName AS middleName,
+  a.PatientLastName AS lastName,
+  ${hisIdExpression} AS patientHisId,
+  d.FullName AS doctorName,
+  dept.Name AS departmentName,
+  sp.Name AS specialtyName
+FROM dbo.Appointments a
+LEFT JOIN dbo.Doctors d ON d.ID = a.DoctorID
+LEFT JOIN dbo.Departments dept ON dept.ID = d.DepartmentID
+LEFT JOIN dbo.Specialties sp ON sp.ID = d.SpecialtyID
+WHERE a.DoctorID = @doctorId
+  AND a.AppointmentDate BETWEEN @fromDate AND @toDate
+  AND LOWER(LTRIM(RTRIM(a.Status))) IN (${DESK_APPOINTMENT_STATUSES.map((s) => `'${s}'`).join(", ")})
+ORDER BY a.AppointmentDate ASC, a.AppointmentTime ASC, a.AppointmentReference ASC
+`;
+}
+
+function mapDoctorClinicRow(row: Record<string, unknown>): SchedulerDoctorClinicAppointment {
+  return {
+    id: String(row.id),
+    appointmentReference: String(row.appointmentReference ?? ""),
+    appointmentDate: String(row.appointmentDate),
+    appointmentTime: row.appointmentTime != null ? String(row.appointmentTime).trim() : null,
+    status: String(row.status ?? "").trim().toLowerCase(),
+    reasonForVisit: String(row.reasonForVisit ?? "").trim(),
+    patientName: buildDeskPatientName(row),
+    patientHisId: normalizePatientHisIdForLookup(
+      row.patientHisId != null ? String(row.patientHisId) : null,
+    ),
+    departmentName: row.departmentName != null ? String(row.departmentName).trim() : null,
+    specialtyName: row.specialtyName != null ? String(row.specialtyName).trim() : null,
+    doctorName: row.doctorName != null ? String(row.doctorName).trim() : null,
+  };
+}
+
+/**
+ * Read-only: clinic appointments booked with one ShanScheduler doctor in a
+ * hospital-date window. ShanScheduler owns these rows; the Portal never writes
+ * them and never returns patient contact details.
+ */
+export async function findDoctorClinicAppointments(input: {
+  doctorId: string;
+  fromDate: string;
+  toDate: string;
+}): Promise<SchedulerDoctorAppointmentsResult> {
+  const doctorId = input.doctorId.trim();
+  if (!doctorId || doctorId.length > 50) return { ok: false, reason: "unconfigured" };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.fromDate) || !/^\d{4}-\d{2}-\d{2}$/.test(input.toDate)) {
+    return { ok: false, reason: "unconfigured" };
+  }
+
+  const patientColumn = (await appointmentPatientHisIdColumnExists())
+    ? configuredPatientHisIdColumn()
+    : null;
+  const selectSql = buildDoctorClinicSelect(patientColumn);
+  assertReadOnlySelect(selectSql);
+
+  try {
+    const req = await schedulerRequest();
+    req
+      .input("doctorId", sql.VarChar(50), doctorId)
+      .input("fromDate", sql.Date, input.fromDate)
+      .input("toDate", sql.Date, input.toDate);
+    const result = await req.query(selectSql);
+    return {
+      ok: true,
+      rows: (result.recordset as Record<string, unknown>[]).map(mapDoctorClinicRow),
+    };
+  } catch (err) {
+    if (isSchedulerUnavailableError(err)) return { ok: false, reason: "unavailable" };
+    return { ok: false, reason: "unavailable" };
+  }
+}
+
 /** ShanScheduler's ExaminationTypes purpose for collecting a printed result. */
 export const GET_RESULT_PURPOSE = "get_result";
 

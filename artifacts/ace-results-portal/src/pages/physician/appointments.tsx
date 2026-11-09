@@ -9,7 +9,6 @@ import { Button } from "@/components/ui/button";
 import { fetchMessageUnreadCount } from "@/lib/comms-api";
 import {
   APPOINTMENT_STATUS_OPTIONS,
-  APPOINTMENT_TYPE_OPTIONS,
   addDays,
   addMonths,
   buildMonthGrid,
@@ -24,9 +23,10 @@ import {
   summarizeDay,
   summarizePeriod,
   toIsoDate,
+  type DoctorAppointment,
   type DoctorAppointmentStatus,
-  type DoctorAppointmentType,
 } from "@/lib/doctor-appointments";
+import { ClinicAppointmentDetailDialog } from "@/components/doctor/clinic-appointments";
 import {
   CalendarDays,
   CheckCircle2,
@@ -112,7 +112,7 @@ export default function PhysicianAppointmentsPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | DoctorAppointmentStatus>("all");
   const [departmentFilter, setDepartmentFilter] = useState("all");
-  const [typeFilter, setTypeFilter] = useState<"all" | DoctorAppointmentType | string>("all");
+  const [openAppointment, setOpenAppointment] = useState<DoctorAppointment | null>(null);
 
   const unreadMessagesQuery = useQuery({
     queryKey: ["message-unread-count"],
@@ -122,9 +122,16 @@ export default function PhysicianAppointmentsPage() {
   });
   const messageUnread = unreadMessagesQuery.data?.count ?? 0;
 
+  const today = startOfDay(new Date());
+  const todayIso = toIsoDate(today);
+  const selectedIso = toIsoDate(selectedDate);
+  const monthCells = useMemo(() => buildMonthGrid(viewMonth, today), [viewMonth, today]);
+  const windowFrom = monthCells[0]?.iso ?? todayIso;
+  const windowTo = monthCells[monthCells.length - 1]?.iso ?? todayIso;
+
   const appointmentsQuery = useQuery({
-    queryKey: ["doctor-appointments"],
-    queryFn: fetchDoctorAppointments,
+    queryKey: ["doctor-appointments", windowFrom, windowTo],
+    queryFn: () => fetchDoctorAppointments({ from: windowFrom, to: windowTo }),
     staleTime: 30_000,
     retry: 1,
   });
@@ -140,14 +147,9 @@ export default function PhysicianAppointmentsPage() {
       ? load.message
       : "Unable to load appointments. Please try again.";
 
-  const today = startOfDay(new Date());
-  const todayIso = toIsoDate(today);
-  const selectedIso = toIsoDate(selectedDate);
-
   const period = useMemo(() => summarizePeriod(appointments, todayIso), [appointments, todayIso]);
   const daySummary = useMemo(() => summarizeDay(appointments, selectedIso), [appointments, selectedIso]);
   const markedDates = useMemo(() => datesWithAppointments(appointments), [appointments]);
-  const monthCells = useMemo(() => buildMonthGrid(viewMonth, today), [viewMonth, today]);
 
   const filtered = useMemo(
     () =>
@@ -155,10 +157,10 @@ export default function PhysicianAppointmentsPage() {
         search,
         status: statusFilter,
         department: departmentFilter,
-        appointmentType: typeFilter,
+        appointmentType: "all",
         selectedIso,
       }),
-    [appointments, search, statusFilter, departmentFilter, typeFilter, selectedIso],
+    [appointments, search, statusFilter, departmentFilter, selectedIso],
   );
 
   const departmentOptions = useMemo(() => {
@@ -292,18 +294,6 @@ export default function PhysicianAppointmentsPage() {
             {departmentOptions.map((name) => (
               <option key={name} value={name}>
                 {name}
-              </option>
-            ))}
-          </select>
-          <select
-            value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value)}
-            className="h-10 rounded-xl border border-[hsl(var(--doc-border))] bg-white px-3 text-sm"
-            aria-label="Appointment type filter"
-          >
-            {APPOINTMENT_TYPE_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
               </option>
             ))}
           </select>
@@ -455,7 +445,7 @@ export default function PhysicianAppointmentsPage() {
                   <tr className="border-b border-[hsl(var(--doc-border))] text-left text-[11px] uppercase tracking-wide doc-muted">
                     <th className="px-4 py-2.5 font-semibold">Time</th>
                     <th className="px-3 py-2.5 font-semibold">Patient</th>
-                    <th className="px-3 py-2.5 font-semibold">Department / Type</th>
+                    <th className="px-3 py-2.5 font-semibold">Department / Reference</th>
                     <th className="px-3 py-2.5 font-semibold">Status</th>
                     <th className="px-4 py-2.5 font-semibold text-right">Action</th>
                   </tr>
@@ -481,8 +471,8 @@ export default function PhysicianAppointmentsPage() {
                         </td>
                         <td className="px-3 py-3">
                           <p className="text-[hsl(var(--doc-text))]">{row.departmentName ?? "—"}</p>
-                          <p className="text-xs capitalize doc-muted">
-                            {String(row.appointmentType ?? "—").replace(/_/g, " ")}
+                          <p className="font-mono text-xs doc-muted">
+                            {row.appointmentReference || "—"}
                           </p>
                         </td>
                         <td className="px-3 py-3">
@@ -494,8 +484,7 @@ export default function PhysicianAppointmentsPage() {
                             size="sm"
                             variant="outline"
                             className="h-8 rounded-lg"
-                            disabled
-                            title="Appointment details are not available yet"
+                            onClick={() => setOpenAppointment(row)}
                           >
                             View
                           </Button>
@@ -548,6 +537,13 @@ export default function PhysicianAppointmentsPage() {
       </div>
 
       <PhysicianSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
+      <ClinicAppointmentDetailDialog
+        appointment={openAppointment}
+        open={openAppointment !== null}
+        onOpenChange={(next) => {
+          if (!next) setOpenAppointment(null);
+        }}
+      />
     </DoctorLayout>
   );
 }
