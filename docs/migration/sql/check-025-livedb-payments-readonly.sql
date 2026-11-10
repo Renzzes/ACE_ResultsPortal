@@ -14,15 +14,17 @@
 USE [LiveDB_ACE];
 GO
 
-/* 1. Does the view exist, and what is it actually called column-for-column? */
+/* 1. Does the view exist? (INFORMATION_SCHEMA.VIEWS has no TABLE_TYPE column,
+      so the object kind is read from sys.views instead.) */
 SELECT
-    TABLE_CATALOG   AS database_name,
-    TABLE_SCHEMA    AS schema_name,
-    TABLE_NAME      AS view_name,
-    TABLE_TYPE      AS object_type
-FROM INFORMATION_SCHEMA.VIEWS
-WHERE TABLE_SCHEMA = N'dbo'
-  AND TABLE_NAME = N'vwVouchersPayableMstrList';
+    DB_NAME()               AS database_name,
+    SCHEMA_NAME(v.schema_id) AS schema_name,
+    v.name                  AS view_name,
+    N'view'                 AS object_type,
+    CASE WHEN v.is_published = 1 THEN N'yes' ELSE N'no' END AS is_schema_binding_published
+FROM sys.views v
+WHERE SCHEMA_NAME(v.schema_id) = N'dbo'
+  AND v.name = N'vwVouchersPayableMstrList';
 GO
 
 /* 2. Column inventory. The portal orders vouchers by "docno" when the view has
@@ -256,4 +258,65 @@ WHERE FK_psDatacenter = 9938
   AND docdate <  DATEADD(DAY, 1, '2026-11-10')
 GROUP BY ISNULL(postflag, 0), ISNULL(cancelflag, 0), ISNULL(deleteflag, 0)
 ORDER BY vouchers DESC;
+GO
+
+/* 11. The whole rollout decision in ONE vertical grid, so it can be read off a
+      single screenshot. Change @DoctorId, @From and @To for the doctor you are
+      checking, then run this batch on its own.
+      Still SELECT-only against LiveDB_ACE. */
+DECLARE @DoctorId int = 9938, @From date = '2026-01-01', @To date = '2026-11-10';
+
+WITH v AS (
+    SELECT amount, discamount, ewtamount, netamount, balance, cvamount, cramount,
+           dmamount, docdate, docnum, fullname
+    FROM dbo.vwVouchersPayableMstrList
+    WHERE FK_psDatacenter = @DoctorId
+      AND UPPER(LTRIM(RTRIM(description))) = N'DOCTORS'
+      AND docdate >= @From
+      AND docdate <  DATEADD(DAY, 1, @To)
+      AND ISNULL(postflag, 0) = 1
+      AND ISNULL(cancelflag, 0) = 0
+      AND ISNULL(deleteflag, 0) = 0
+)
+SELECT CAST(1 AS int) AS n, CAST(N'doctor_name' AS nvarchar(40)) AS metric,
+       CAST(ISNULL((SELECT MAX(fullname) FROM dbo.vwVouchersPayableMstrList
+                    WHERE FK_psDatacenter = @DoctorId
+                      AND UPPER(LTRIM(RTRIM(description))) = N'DOCTORS'),
+                   N'NO VOUCHER ROWS FOR THIS FK_psDatacenter') AS nvarchar(4000)) AS value
+UNION ALL SELECT 2,  N'vouchers_in_window',   CAST(COUNT(*) AS nvarchar(4000)) FROM v
+UNION ALL SELECT 3,  N'first_voucher_date',   CONVERT(nvarchar(40), MIN(docdate), 23) FROM v
+UNION ALL SELECT 4,  N'last_voucher_date',    CONVERT(nvarchar(40), MAX(docdate), 23) FROM v
+UNION ALL SELECT 5,  N'total_professional_fees', CONVERT(nvarchar(40), CAST(COALESCE(SUM(amount), 0) AS decimal(19,4)), 2) FROM v
+UNION ALL SELECT 6,  N'total_discounts',         CONVERT(nvarchar(40), CAST(COALESCE(SUM(discamount), 0) AS decimal(19,4)), 2) FROM v
+UNION ALL SELECT 7,  N'total_ewt',               CONVERT(nvarchar(40), CAST(COALESCE(SUM(ewtamount), 0) AS decimal(19,4)), 2) FROM v
+UNION ALL SELECT 8,  N'total_deductions',        CONVERT(nvarchar(40), CAST(COALESCE(SUM(discamount), 0) + COALESCE(SUM(ewtamount), 0) AS decimal(19,4)), 2) FROM v
+UNION ALL SELECT 9,  N'total_net_payable',       CONVERT(nvarchar(40), CAST(COALESCE(SUM(netamount), 0) AS decimal(19,4)), 2) FROM v
+UNION ALL SELECT 10, N'total_applied_inferred',  CONVERT(nvarchar(40), CAST(COALESCE(SUM(CASE
+        WHEN netamount IS NULL OR balance IS NULL THEN 0
+        WHEN netamount - balance < 0 THEN 0
+        ELSE netamount - balance
+    END), 0) AS decimal(19,4)), 2) FROM v
+UNION ALL SELECT 11, N'outstanding_balance',     CONVERT(nvarchar(40), CAST(COALESCE(SUM(balance), 0) AS decimal(19,4)), 2) FROM v
+UNION ALL SELECT 12, N'total_check_voucher',     CONVERT(nvarchar(40), CAST(COALESCE(SUM(cvamount), 0) AS decimal(19,4)), 2) FROM v
+UNION ALL SELECT 13, N'total_cash_receipt',      CONVERT(nvarchar(40), CAST(COALESCE(SUM(cramount), 0) AS decimal(19,4)), 2) FROM v
+UNION ALL SELECT 14, N'total_debit_memo',        CONVERT(nvarchar(40), CAST(COALESCE(SUM(dmamount), 0) AS decimal(19,4)), 2) FROM v
+UNION ALL SELECT 15, N'paid_vouchers',        CAST(COUNT(*) AS nvarchar(4000)) FROM v WHERE ISNULL(balance, 0) <= 0
+UNION ALL SELECT 16, N'partially_paid_vouchers', CAST(COUNT(*) AS nvarchar(4000)) FROM v WHERE ISNULL(balance, 0) > 0 AND balance < netamount
+UNION ALL SELECT 17, N'unpaid_vouchers',      CAST(COUNT(*) AS nvarchar(4000)) FROM v WHERE ISNULL(balance, 0) > 0 AND (netamount IS NULL OR balance >= netamount)
+UNION ALL SELECT 18, N'has_docno_column',     CASE WHEN COL_LENGTH(N'dbo.vwVouchersPayableMstrList', N'docno')  IS NULL THEN N'NO'  ELSE N'YES' END
+UNION ALL SELECT 19, N'has_docnum_column',    CASE WHEN COL_LENGTH(N'dbo.vwVouchersPayableMstrList', N'docnum') IS NULL THEN N'NO'  ELSE N'YES' END
+UNION ALL SELECT 20, N'has_pk_trxno_column',  CASE WHEN COL_LENGTH(N'dbo.vwVouchersPayableMstrList', N'PK_TRXNO') IS NULL THEN N'NO' ELSE N'YES' END
+UNION ALL SELECT 21, N'view_column_count',    CAST(COUNT(*) AS nvarchar(4000))
+    FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = N'dbo' AND TABLE_NAME = N'vwVouchersPayableMstrList'
+UNION ALL SELECT 22, N'missing_required_columns',
+    CAST(COALESCE((SELECT STRING_AGG(r.col, N', ')
+                   FROM (VALUES (N'PK_TRXNO'), (N'docnum'), (N'docdate'), (N'fullname'),
+                                (N'FK_psDatacenter'), (N'description'), (N'amount'),
+                                (N'discrate'), (N'discamount'), (N'ewtrate'), (N'ewtamount'),
+                                (N'netamount'), (N'balance'), (N'vatamount'), (N'cvamount'),
+                                (N'cramount'), (N'dmamount'), (N'postflag'), (N'cancelflag'),
+                                (N'deleteflag'), (N'terms'), (N'remarks')) AS r(col)
+                   WHERE COL_LENGTH(N'dbo.vwVouchersPayableMstrList', r.col) IS NULL),
+                  N'none') AS nvarchar(4000))
+ORDER BY n;
 GO
