@@ -48,6 +48,7 @@
     "test-phase-h53-tab-sessions": "tsx --test ./src/test-phase-h53-tab-sessions.ts",
     "test-phase-h54-legacy-cutover": "tsx --test ./src/test-phase-h54-legacy-cutover.ts",
     "test-messaging-rbac": "tsx --test ./src/test-messaging-rbac.ts",
+    "test-announcement-login-prompt": "tsx --test ./src/test-announcement-login-prompt.ts",
     "test-direct-conversation": "tsx --test ./src/test-direct-conversation.ts",
     "test-message-live": "tsx --test ./src/test-message-live.ts",
     "test-message-delete": "tsx --test ./src/test-message-delete.ts",

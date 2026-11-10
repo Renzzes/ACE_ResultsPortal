@@ -2,6 +2,7 @@ import { Switch, Route, Router as WouterRouter, Redirect } from "wouter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { AnnouncementPrompt } from "@/components/comms/announcement-prompt";
 import { AuthProvider, normalizeUser, noteStaffRefreshOutcome, useAuth, useAuthoritativeRole } from "@/lib/auth";
 import {
   ACCESS_TOKEN_KEY,
@@ -323,6 +324,7 @@ function App() {
           <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
             <Router />
           </WouterRouter>
+          <AnnouncementPrompt />
           <Toaster />
         </TooltipProvider>
       </AuthProvider>

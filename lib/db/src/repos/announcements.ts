@@ -84,6 +84,59 @@ export async function listAnnouncementTargetTypes(): Promise<string[] | null> {
   }
 }
 
+export type PendingAnnouncement = {
+  announcementId: number;
+  /** The unread notification that carries it; marking it read is the dismissal. */
+  notificationId: number;
+  title: string;
+  body: string;
+  priority: NotificationPriority;
+  publishedAt: string | null;
+  expiresAt: string | null;
+};
+
+/**
+ * Announcements this recipient was addressed in and has not closed yet.
+ * Membership comes from the publish-time fan-out in dbo.notifications, so the
+ * audience rules are never re-implemented here and a user can only ever see
+ * their own rows.
+ */
+export async function listPendingAnnouncements(
+  recipientUserId: number,
+): Promise<PendingAnnouncement[]> {
+  await getPool();
+  const result = await request()
+    .input("recipientUserId", sql.Int, recipientUserId)
+    .query(`
+      SELECT TOP (10)
+        n.id AS notificationId,
+        a.id AS announcementId,
+        a.title AS title,
+        a.body AS body,
+        a.priority AS priority,
+        CONVERT(varchar(30), a.published_at, 127) AS publishedAt,
+        CONVERT(varchar(30), a.expires_at, 127) AS expiresAt
+      FROM dbo.notifications n
+      INNER JOIN dbo.announcements a ON a.id = n.entity_id
+      WHERE n.recipient_user_id = @recipientUserId
+        AND n.type = N'announcement'
+        AND n.entity_type = N'announcement'
+        AND n.is_read = 0
+        AND a.is_published = 1
+        AND (a.expires_at IS NULL OR a.expires_at > SYSDATETIMEOFFSET())
+      ORDER BY COALESCE(a.published_at, a.created_at) DESC, n.id DESC
+    `);
+  return (result.recordset as Record<string, unknown>[]).map((row) => ({
+    announcementId: Number(row.announcementId),
+    notificationId: Number(row.notificationId),
+    title: String(row.title ?? ""),
+    body: String(row.body ?? ""),
+    priority: String(row.priority ?? "normal") as NotificationPriority,
+    publishedAt: row.publishedAt == null ? null : String(row.publishedAt),
+    expiresAt: row.expiresAt == null ? null : String(row.expiresAt),
+  }));
+}
+
 export async function findAnnouncementById(id: number): Promise<AnnouncementRow | undefined> {
   await getPool();
   const result = await request()

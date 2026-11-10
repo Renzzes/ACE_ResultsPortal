@@ -82,6 +82,21 @@ router.get("/announcements", requireAuth, async (req, res): Promise<void> => {
   res.json({ data, total: result.total, page, limit });
 });
 
+/**
+ * The signed-in user's own announcements that they have not closed yet, newest
+ * first. An empty list is a normal answer, including on a database without the
+ * messaging schema, because this feeds a background prompt.
+ */
+router.get("/announcements/pending", requireAuth, async (req, res): Promise<void> => {
+  if (!(await notificationsRepo.messagingSchemaReady())) {
+    res.json({ announcements: [] });
+    return;
+  }
+  res.json({
+    announcements: await announcementsRepo.listPendingAnnouncements(req.user!.userId),
+  });
+});
+
 router.post("/announcements", requireAuth, async (req, res): Promise<void> => {
   if (!canManageAnnouncements(req.user!.role)) {
     await denyAccess(req, res, {

@@ -2,6 +2,7 @@ import { Router } from "express";
 import fs from "fs";
 import rateLimit from "express-rate-limit";
 import {
+  announcementsRepo,
   authSessionsRepo,
   hospitalPatientsRepo,
   notificationsRepo,
@@ -650,6 +651,28 @@ async function resolvePortalNotificationRecipient(
   if (!account.ok) return { ok: false };
   return { ok: true, recipientUserId: account.user.id };
 }
+
+/**
+ * This patient's own announcements that they have not closed yet. The
+ * recipient is resolved from the portal session, never from the request.
+ */
+router.get("/portal/announcements/pending", requirePortalAuth, async (req, res): Promise<void> => {
+  const resolved = await resolvePortalNotificationRecipient(
+    Number(req.portalUser!.patientId),
+    req.portalUser!.patientHisId,
+  );
+  if (!resolved.ok) {
+    res.status(401).json({ error: "Invalid or expired portal session" });
+    return;
+  }
+  if (!(await notificationsRepo.messagingSchemaReady())) {
+    res.json({ announcements: [] });
+    return;
+  }
+  res.json({
+    announcements: await announcementsRepo.listPendingAnnouncements(resolved.recipientUserId),
+  });
+});
 
 router.get("/portal/notifications", requirePortalAuth, async (req, res): Promise<void> => {
   if (!(await notificationsRepo.messagingSchemaReady())) {

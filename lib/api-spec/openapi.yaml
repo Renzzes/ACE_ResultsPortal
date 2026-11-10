@@ -1436,6 +1436,42 @@ paths:
         "429":
           $ref: "#/components/responses/TooManyRequests"
 
+  /portal/announcements/pending:
+    get:
+      operationId: listPortalPendingAnnouncements
+      tags: [patient-portal]
+      summary: Announcements for the signed-in patient that they have not closed yet
+      description: |
+        Requires portal JWT. Recipient is resolved server-side from the portal session and the
+        rows come from the publish-time notification fan-out. Never accepts a recipient from the
+        client. Closing the login prompt marks the returned notification read.
+      security:
+        - portalBearer: []
+      responses:
+        "200":
+          description: Pending announcements, newest first; empty when there are none
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [announcements]
+                properties:
+                  announcements:
+                    type: array
+                    items:
+                      type: object
+                      required: [announcementId, notificationId, title, body, priority]
+                      properties:
+                        announcementId: { type: integer }
+                        notificationId: { type: integer }
+                        title: { type: string }
+                        body: { type: string }
+                        priority: { type: string, enum: [normal, important, urgent] }
+                        publishedAt: { type: string, format: date-time, nullable: true }
+                        expiresAt: { type: string, format: date-time, nullable: true }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
   /portal/notifications:
     get:
       operationId: listPortalNotifications
@@ -3280,6 +3316,42 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+
+  /announcements/pending:
+    get:
+      operationId: listPendingAnnouncements
+      tags: [announcements]
+      summary: Announcements addressed to the caller that they have not closed yet
+      description: |
+        Membership comes from the publish-time notification fan-out, so a caller can only ever
+        receive announcements aimed at them; the recipient is taken from the session.
+        Closing the login prompt marks the returned notification read.
+      security:
+        - staffBearer: []
+      responses:
+        "200":
+          description: Pending announcements, newest first; empty when there are none
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [announcements]
+                properties:
+                  announcements:
+                    type: array
+                    items:
+                      type: object
+                      required: [announcementId, notificationId, title, body, priority]
+                      properties:
+                        announcementId: { type: integer }
+                        notificationId: { type: integer }
+                        title: { type: string }
+                        body: { type: string }
+                        priority: { type: string, enum: [normal, important, urgent] }
+                        publishedAt: { type: string, format: date-time, nullable: true }
+                        expiresAt: { type: string, format: date-time, nullable: true }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
 
   /announcements/{id}:
     patch:

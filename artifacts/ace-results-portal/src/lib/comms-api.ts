@@ -320,3 +320,21 @@ export async function createAnnouncement(body: {
 export async function publishAnnouncement(id: number) {
   return customFetch<Announcement>(`/api/announcements/${id}/publish`, { method: "POST" });
 }
+
+/** An announcement addressed to this user that they have not closed yet. */
+export type PendingAnnouncement = {
+  announcementId: number;
+  notificationId: number;
+  title: string;
+  body: string;
+  priority: "normal" | "important" | "urgent";
+  publishedAt: string | null;
+  expiresAt: string | null;
+};
+
+/** `portal` picks the patient endpoint, because patients authenticate separately. */
+export async function fetchPendingAnnouncements(portal: boolean) {
+  return customFetch<{ announcements: PendingAnnouncement[] }>(
+    portal ? "/api/portal/announcements/pending" : "/api/announcements/pending",
+  );
+}
