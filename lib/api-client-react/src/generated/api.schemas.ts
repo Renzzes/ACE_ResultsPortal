@@ -128,6 +128,8 @@ export interface User {
   lastLoginAt?: string | null;
   /** ShanScheduler dbo.Doctors.ID for a doctor account, for example DOC-3001. */
   schedulerDoctorId?: string | null;
+  /** LiveDB_ACE FK_psDatacenter for a doctor account, for example 9938. */
+  hisDatacenterId?: number | null;
   /** True while a temporary password is still in use. */
   mustChangePassword?: boolean;
 }
@@ -181,6 +183,11 @@ export interface UserInput {
    * Omit for a portal-only doctor; rejected for roles other than physician.
    */
   schedulerDoctorId?: string | null;
+  /**
+   * LiveDB_ACE FK_psDatacenter for a new doctor account.
+   * Omit for a portal-only doctor; rejected for roles other than physician.
+   */
+  hisDatacenterId?: number | null;
 }
 
 export type UserUpdateRole = typeof UserUpdateRole[keyof typeof UserUpdateRole];
@@ -204,6 +211,8 @@ export interface UserUpdate {
   isActive?: boolean;
   /** ShanScheduler dbo.Doctors.ID for a doctor account. Send null to unlink. @nullable */
   schedulerDoctorId?: string | null;
+  /** LiveDB_ACE FK_psDatacenter for a doctor account. Send null to unlink. @nullable */
+  hisDatacenterId?: number | null;
 }
 
 export interface UserListResponse {

@@ -463,6 +463,79 @@ export async function setUserSchedulerDoctorId(
   return result.rowsAffected[0]! > 0;
 }
 
+/**
+ * LiveDB_ACE FK_psDatacenter linked to a doctor account — the only key the Payments
+ * page may query by. Kept out of USER_COLUMNS so every existing user query keeps
+ * working before docs/migration/sql/025_user_his_datacenter_id.sql runs.
+ */
+export function normalizeHisDatacenterId(value: unknown): number | null {
+  const id = typeof value === "number" ? value : Number(String(value ?? "").trim());
+  if (!Number.isInteger(id) || id <= 0 || id > 2147483647) return null;
+  return id;
+}
+
+let hisDatacenterIdColumn: boolean | null = null;
+
+export async function hisDatacenterIdColumnExists(): Promise<boolean> {
+  if (hisDatacenterIdColumn !== null) return hisDatacenterIdColumn;
+  try {
+    await getPool();
+    const result = await request().query(
+      `SELECT CASE WHEN COL_LENGTH(N'dbo.users', N'his_datacenter_id') IS NULL THEN 0 ELSE 1 END AS present`,
+    );
+    hisDatacenterIdColumn =
+      Number((result.recordset[0] as { present: number } | undefined)?.present ?? 0) === 1;
+  } catch {
+    hisDatacenterIdColumn = false;
+  }
+  return hisDatacenterIdColumn;
+}
+
+export async function findHisDatacenterId(userId: number): Promise<number | null> {
+  if (!(await hisDatacenterIdColumnExists())) return null;
+  await getPool();
+  const result = await request()
+    .input("id", sql.Int, userId)
+    .query(`SELECT his_datacenter_id FROM dbo.users WHERE id = @id`);
+  const row = result.recordset[0] as { his_datacenter_id?: unknown } | undefined;
+  return normalizeHisDatacenterId(row?.his_datacenter_id);
+}
+
+export async function findHisDatacenterIdsByIds(userIds: number[]): Promise<Map<number, number>> {
+  const map = new Map<number, number>();
+  const ids = [...new Set(userIds.filter((id) => Number.isFinite(id) && id > 0))];
+  if (ids.length === 0) return map;
+  if (!(await hisDatacenterIdColumnExists())) return map;
+  await getPool();
+  const req = request();
+  const list = bindInInts(req, "uid", ids);
+  const result = await req.query(
+    `SELECT id, his_datacenter_id FROM dbo.users WHERE id IN (${list})`,
+  );
+  for (const row of result.recordset as Record<string, unknown>[]) {
+    const value = normalizeHisDatacenterId(row.his_datacenter_id);
+    if (value !== null) map.set(Number(row.id), value);
+  }
+  return map;
+}
+
+export async function setHisDatacenterId(
+  id: number,
+  hisDatacenterId: number | null,
+): Promise<boolean> {
+  if (!(await hisDatacenterIdColumnExists())) return false;
+  await getPool();
+  const result = await request()
+    .input("id", sql.Int, id)
+    .input("hisDatacenterId", sql.Int, hisDatacenterId)
+    .query(
+      `UPDATE dbo.users
+       SET his_datacenter_id = @hisDatacenterId, updated_at = SYSDATETIMEOFFSET()
+       WHERE id = @id`,
+    );
+  return result.rowsAffected[0]! > 0;
+}
+
 export async function findUserByIdTx(tx: Transaction, id: number): Promise<User | undefined> {
   const result = await request(tx)
     .input("id", sql.Int, id)

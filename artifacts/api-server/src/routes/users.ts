@@ -75,6 +75,32 @@ async function schedulerDoctorLinkProblem(
   return null;
 }
 
+const HIS_DATACENTER_ID_SCHEMA_MSG =
+  "Doctor payment records need docs/migration/sql/025_user_his_datacenter_id.sql run against ACE_ResultsPortal before an account can be linked to the hospital payroll record.";
+
+function parseHisDatacenterIdInput(value: unknown):
+  | { ok: true; value: number | null }
+  | { ok: false; error: string } {
+  if (value === null) return { ok: true, value: null };
+  const normalized = usersRepo.normalizeHisDatacenterId(value);
+  if (normalized === null) {
+    return {
+      ok: false,
+      error:
+        "HIS Datacenter ID must be a whole number greater than zero, taken from the doctor's FK_psDatacenter in LiveDB_ACE.",
+    };
+  }
+  return { ok: true, value: normalized };
+}
+
+/** The link column has to exist before any account can claim a payroll identity. */
+async function hisDatacenterLinkProblem(): Promise<{ status: number; error: string } | null> {
+  if (!(await usersRepo.hisDatacenterIdColumnExists())) {
+    return { status: 503, error: HIS_DATACENTER_ID_SCHEMA_MSG };
+  }
+  return null;
+}
+
 function statusAuditDetails(input: {
   targetUserId: number;
   targetUsername: string;
@@ -113,10 +139,14 @@ router.get("/users", requireAuth, requireRole("super_admin"), async (req, res): 
   const schedulerDoctorIds = await usersRepo.findSchedulerDoctorIdsByIds(
     result.data.map((user) => user.id),
   );
+  const hisDatacenterIds = await usersRepo.findHisDatacenterIdsByIds(
+    result.data.map((user) => user.id),
+  );
   res.json({
     data: result.data.map((user) => ({
       ...formatUser(user),
       schedulerDoctorId: schedulerDoctorIds.get(user.id) ?? null,
+      hisDatacenterId: hisDatacenterIds.get(user.id) ?? null,
     })),
     total: result.total,
     page,
@@ -168,6 +198,23 @@ router.post("/users", requireAuth, requireRole("super_admin"), async (req, res):
     }
   }
 
+  const hisDatacenter = parseHisDatacenterIdInput(parsed.data.hisDatacenterId);
+  if (!hisDatacenter.ok) {
+    res.status(400).json({ error: hisDatacenter.error });
+    return;
+  }
+  if (hisDatacenter.value !== null) {
+    if (parsed.data.role !== "physician") {
+      res.status(400).json({ error: "Only doctor accounts can be linked to a hospital payroll record." });
+      return;
+    }
+    const hisProblem = await hisDatacenterLinkProblem();
+    if (hisProblem) {
+      res.status(hisProblem.status).json({ error: hisProblem.error });
+      return;
+    }
+  }
+
   const passwordHash = await hashPassword(parsed.data.password);
   let user;
   try {
@@ -194,6 +241,9 @@ router.post("/users", requireAuth, requireRole("super_admin"), async (req, res):
   if (schedulerDoctor.value !== null) {
     await usersRepo.setUserSchedulerDoctorId(user.id, schedulerDoctor.value);
   }
+  if (hisDatacenter.value !== null) {
+    await usersRepo.setHisDatacenterId(user.id, hisDatacenter.value);
+  }
 
   await logAudit({
     action: "upload",
@@ -202,10 +252,15 @@ router.post("/users", requireAuth, requireRole("super_admin"), async (req, res):
     userName: req.user!.username,
     details:
       `Created user: ${user.username}` +
-      (schedulerDoctor.value !== null ? ` schedulerDoctorId=${schedulerDoctor.value}` : ""),
+      (schedulerDoctor.value !== null ? ` schedulerDoctorId=${schedulerDoctor.value}` : "") +
+      (hisDatacenter.value !== null ? ` hisDatacenterId=${hisDatacenter.value}` : ""),
   });
 
-  res.status(201).json(formatUser(user));
+  res.status(201).json({
+    ...formatUser(user),
+    schedulerDoctorId: schedulerDoctor.value,
+    hisDatacenterId: hisDatacenter.value,
+  });
 });
 
 router.get("/users/:id", requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {
@@ -222,6 +277,7 @@ router.get("/users/:id", requireAuth, requireRole("super_admin"), async (req, re
   res.json({
     ...formatUser(user),
     schedulerDoctorId: await usersRepo.findSchedulerDoctorId(user.id),
+    hisDatacenterId: await usersRepo.findHisDatacenterId(user.id),
   });
 });
 
@@ -269,15 +325,34 @@ router.patch("/users/:id", requireAuth, requireRole("super_admin"), async (req, 
     res.status(400).json({ error: schedulerDoctor.error });
     return;
   }
+  const linksHisDatacenter = parsed.data.hisDatacenterId !== undefined;
+  const hisDatacenter = linksHisDatacenter
+    ? parseHisDatacenterIdInput(parsed.data.hisDatacenterId)
+    : { ok: true as const, value: null };
+  if (!hisDatacenter.ok) {
+    res.status(400).json({ error: hisDatacenter.error });
+    return;
+  }
   const nextRole = parsed.data.role ?? existing.role;
   if (linksSchedulerDoctor && schedulerDoctor.value !== null && nextRole !== "physician") {
     res.status(400).json({ error: "Only doctor accounts can be linked to a ShanScheduler doctor." });
+    return;
+  }
+  if (linksHisDatacenter && hisDatacenter.value !== null && nextRole !== "physician") {
+    res.status(400).json({ error: "Only doctor accounts can be linked to a hospital payroll record." });
     return;
   }
   if (linksSchedulerDoctor && schedulerDoctor.value !== null) {
     const problem = await schedulerDoctorLinkProblem(schedulerDoctor.value, existing.id);
     if (problem) {
       res.status(problem.status).json({ error: problem.error });
+      return;
+    }
+  }
+  if (linksHisDatacenter && hisDatacenter.value !== null) {
+    const hisProblem = await hisDatacenterLinkProblem();
+    if (hisProblem) {
+      res.status(hisProblem.status).json({ error: hisProblem.error });
       return;
     }
   }
@@ -306,7 +381,16 @@ router.patch("/users/:id", requireAuth, requireRole("super_admin"), async (req, 
       linksSchedulerDoctor ? schedulerDoctor.value : null,
     );
   }
+  const unlinkHisFromRoleChange =
+    !linksHisDatacenter && existing.role === "physician" && user.role !== "physician";
+  if (linksHisDatacenter || unlinkHisFromRoleChange) {
+    await usersRepo.setHisDatacenterId(
+      user.id,
+      linksHisDatacenter ? hisDatacenter.value : null,
+    );
+  }
   const schedulerDoctorId = await usersRepo.findSchedulerDoctorId(user.id);
+  const hisDatacenterId = await usersRepo.findHisDatacenterId(user.id);
 
   await logAudit({
     action: "edit",
@@ -324,9 +408,12 @@ router.patch("/users/:id", requireAuth, requireRole("super_admin"), async (req, 
           })) +
       (linksSchedulerDoctor || unlinkFromRoleChange
         ? ` schedulerDoctorId=${schedulerDoctorId ?? "none"}`
+        : "") +
+      (linksHisDatacenter || unlinkHisFromRoleChange
+        ? ` hisDatacenterId=${hisDatacenterId ?? "none"}`
         : ""),
   });
-  res.json({ ...formatUser(user), schedulerDoctorId });
+  res.json({ ...formatUser(user), schedulerDoctorId, hisDatacenterId });
 });
 
 router.delete("/users/:id", requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {

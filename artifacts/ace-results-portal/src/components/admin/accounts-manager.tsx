@@ -43,6 +43,14 @@ const ACCOUNT_STATUS_ROLES = new Set([
   "physician",
 ]);
 
+function parseDoctorHisId(raw: string): { ok: true; value: number | null } | { ok: false } {
+  const trimmed = raw.trim();
+  if (!trimmed) return { ok: true, value: null };
+  const value = Number(trimmed);
+  if (!Number.isInteger(value) || value <= 0) return { ok: false };
+  return { ok: true, value };
+}
+
 function toAccount(user: {
   id: number;
   username: string;
@@ -54,6 +62,7 @@ function toAccount(user: {
   lastLoginAt?: string | null;
   createdAt: string;
   schedulerDoctorId?: string | null;
+  hisDatacenterId?: number | null;
 }): AdminAccount {
   return {
     id: user.id,
@@ -66,6 +75,7 @@ function toAccount(user: {
     lastLoginAt: user.lastLoginAt ?? null,
     createdAt: user.createdAt,
     schedulerDoctorId: user.schedulerDoctorId ?? null,
+    hisDatacenterId: user.hisDatacenterId ?? null,
   };
 }
 
@@ -153,6 +163,7 @@ export function AccountsManager({ kind }: { kind: Kind }) {
       role: account.role,
       password: "",
       schedulerDoctorId: account.schedulerDoctorId ?? "",
+      hisDatacenterId: account.hisDatacenterId == null ? "" : String(account.hisDatacenterId),
     });
     setFormOpen(true);
   }
@@ -178,6 +189,11 @@ export function AccountsManager({ kind }: { kind: Kind }) {
         toast({ title: "Password must be at least 8 characters", variant: "destructive" });
         return;
       }
+      const hisId = parseDoctorHisId(next.hisDatacenterId);
+      if (!hisId.ok) {
+        toast({ title: "HIS Datacenter ID must be a whole number, for example 9938", variant: "destructive" });
+        return;
+      }
       createUser.mutate(
         {
           data: {
@@ -189,6 +205,9 @@ export function AccountsManager({ kind }: { kind: Kind }) {
             role: (kind === "doctor" ? "physician" : next.role) as import("@workspace/api-client-react").UserInput["role"],
             ...(kind === "doctor" && next.schedulerDoctorId.trim()
               ? { schedulerDoctorId: next.schedulerDoctorId.trim() }
+              : {}),
+            ...(kind === "doctor" && hisId.value !== null
+              ? { hisDatacenterId: hisId.value }
               : {}),
           },
         },
@@ -209,6 +228,11 @@ export function AccountsManager({ kind }: { kind: Kind }) {
     }
     if (editingId == null) return;
     const schedulerDoctorId = next.schedulerDoctorId.trim();
+    const hisId = parseDoctorHisId(next.hisDatacenterId);
+    if (!hisId.ok) {
+      toast({ title: "HIS Datacenter ID must be a whole number, for example 9938", variant: "destructive" });
+      return;
+    }
     updateUser.mutate(
       {
         id: editingId,
@@ -218,6 +242,7 @@ export function AccountsManager({ kind }: { kind: Kind }) {
           email: next.email || null,
           role: (kind === "doctor" ? "physician" : next.role) as import("@workspace/api-client-react").UserUpdate["role"],
           ...(kind === "doctor" ? { schedulerDoctorId: schedulerDoctorId || null } : {}),
+          ...(kind === "doctor" ? { hisDatacenterId: hisId.value } : {}),
         },
       },
       {

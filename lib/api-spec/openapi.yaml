@@ -2189,6 +2189,166 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /physician/payments:
+    get:
+      operationId: listPhysicianPayments
+      tags: [physician-portal]
+      summary: Doctor's own professional-fee vouchers from LiveDB_ACE
+      description: >-
+        Requires staff access JWT. Role `physician` only, and always for the
+        signed-in doctor. LiveDB_ACE is read with SELECT only against
+        dbo.vwVouchersPayableMstrList, filtered by the account's
+        `hisDatacenterId` (FK_psDatacenter); there is no doctor identifier a
+        client can send. Fees, discounts, EWT, net payable, applied amount and
+        outstanding balance are all summed in SQL so the cards, the monthly
+        breakdown and the table can never disagree. `status` filters all three
+        at once. Amounts are inferred from the voucher columns; an Applied
+        Amount is NetAmount minus Balance and is not proof of a disbursement.
+      security:
+        - staffBearer: []
+      parameters:
+        - name: from
+          in: query
+          schema:
+            type: string
+            description: Hospital calendar date (YYYY-MM-DD), defaults to January 1 of the current year
+        - name: to
+          in: query
+          schema:
+            type: string
+            description: Hospital calendar date (YYYY-MM-DD), defaults to today
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [ALL, PAID, "PARTIALLY PAID", UNPAID]
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
+        - name: format
+          in: query
+          schema:
+            type: string
+            enum: [csv]
+          description: csv streams every voucher in the window as an attachment instead of JSON
+      responses:
+        "200":
+          description: >-
+            Vouchers plus the totals for the same row set. status is unmapped
+            when this login has no hisDatacenterId, and unavailable when
+            LiveDB_ACE could not be reached; both return empty lists and zeroed
+            totals so the page never shows a partial figure.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, from, to, page, limit, total, transactions, monthly]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok, unmapped, unavailable]
+                  error:
+                    type: string
+                  from:
+                    type: string
+                  to:
+                    type: string
+                  page:
+                    type: integer
+                  limit:
+                    type: integer
+                  total:
+                    type: integer
+                  transactions:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/DoctorPaymentTransaction"
+                  summary:
+                    oneOf:
+                      - $ref: "#/components/schemas/DoctorPaymentSummary"
+                      - type: "null"
+                  monthly:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/DoctorPaymentMonth"
+            text/csv:
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          description: The account link column from migration 025 is not present yet
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /physician/payments/{transactionId}:
+    get:
+      operationId: getPhysicianPaymentVoucher
+      tags: [physician-portal]
+      summary: One of the doctor's own professional-fee vouchers
+      description: >-
+        Requires staff access JWT. Role `physician` only. The lookup still
+        filters on the signed-in account's FK_psDatacenter, so another doctor's
+        voucher number returns 404 rather than someone else's amounts.
+      security:
+        - staffBearer: []
+      parameters:
+        - name: transactionId
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+          description: LiveDB_ACE PK_TRXNO of the voucher
+      responses:
+        "200":
+          description: The voucher, scoped to the caller
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok, unmapped]
+                  error:
+                    type: string
+                  transaction:
+                    oneOf:
+                      - $ref: "#/components/schemas/DoctorPaymentTransaction"
+                      - type: "null"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          description: LiveDB_ACE is unreachable or the migration 025 column is absent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /physician/patients/{id}/results:
     get:
       operationId: listPatientResultsPhysician
@@ -3815,6 +3975,15 @@ components:
             ShanScheduler dbo.Doctors.ID linked to a doctor account, for example
             DOC-3001. Null for staff, patient and administrator accounts and for
             doctors that are not linked yet.
+        hisDatacenterId:
+          type: ["integer", "null"]
+          minimum: 1
+          description: >-
+            LiveDB_ACE FK_psDatacenter linked to a doctor account, for example
+            9938. It is the only key the Payments page uses, and it is read from
+            the signed-in account, never from a client-supplied doctor. Null
+            until docs/migration/sql/025_user_his_datacenter_id.sql has run and
+            an administrator has set the value.
         mustChangePassword:
           type: boolean
           description: True while a temporary password is still in use.
@@ -3846,6 +4015,15 @@ components:
             admin picker. Rejected for roles other than physician, and rejected
             when another active doctor account already claims the same ID. Omit it
             for a doctor who only needs the Doctor Portal.
+        hisDatacenterId:
+          type: ["integer", "null"]
+          minimum: 1
+          maximum: 2147483647
+          description: >-
+            LiveDB_ACE FK_psDatacenter for a new doctor account, entered by a
+            super_admin. Rejected for roles other than physician and rejected
+            with 503 until the account column from migration 025 exists. Omit it
+            for a doctor who does not need the Payments page.
 
     UserUpdate:
       type: object
@@ -3867,6 +4045,177 @@ components:
           description: >-
             ShanScheduler dbo.Doctors.ID for a doctor account. Send null to unlink.
             Rejected for roles other than physician.
+        hisDatacenterId:
+          type: ["integer", "null"]
+          minimum: 1
+          maximum: 2147483647
+          description: >-
+            LiveDB_ACE FK_psDatacenter for a doctor account. Send null to unlink.
+            Rejected for roles other than physician, and rejected with 503 until
+            the account column from migration 025 exists.
+
+    DoctorPaymentTransaction:
+      type: object
+      description: >-
+        One row of dbo.vwVouchersPayableMstrList. Every amount is the view's own
+        column, or a CASE expression evaluated in SQL; none is recomputed in the
+        Portal.
+      required:
+        [
+          transactionId,
+          voucherNo,
+          voucherDate,
+          grossAmount,
+          discountAmount,
+          ewtAmount,
+          netAmount,
+          outstandingBalance,
+          appliedAmount,
+          paymentStatus,
+        ]
+      properties:
+        transactionId:
+          type: integer
+          description: PK_TRXNO
+        voucherNo:
+          type: string
+          description: docnum of the payable voucher
+        voucherDate:
+          type: string
+          description: docdate, ISO calendar date
+        doctorName:
+          type: string
+        grossAmount:
+          type: number
+          description: amount, professional fees before deductions
+        discountRate:
+          type: ["number", "null"]
+          description: discrate
+        discountAmount:
+          type: number
+          description: discamount
+        ewtRate:
+          type: ["number", "null"]
+          description: ewtrate
+        ewtAmount:
+          type: number
+          description: ewtamount
+        netAmount:
+          type: number
+          description: netamount, after discounts and EWT
+        outstandingBalance:
+          type: number
+          description: balance still unsettled on the voucher
+        appliedAmount:
+          type: number
+          description: >-
+            netamount minus balance, floored at zero, computed in SQL. An
+            inference of what has been applied, not a disbursement record.
+        transactionType:
+          type: string
+          description: description column, DOCTORS for professional fees
+        remarks:
+          type: string
+        terms:
+          type: string
+        inputTax:
+          type: number
+          description: vatamount
+        checkVoucherAmount:
+          type: number
+        cashReceiptAmount:
+          type: number
+        debitMemoAmount:
+          type: number
+        paymentStatus:
+          type: string
+          enum: [PAID, "PARTIALLY PAID", UNPAID]
+          description: >-
+            Derived in SQL from balance against netamount. PAID means the
+            voucher carries no balance; it does not by itself prove a
+            disbursement was received.
+
+    DoctorPaymentSummary:
+      type: object
+      description: >-
+        Totals for the same filtered row set as the table, each one a SQL
+        COALESCE(SUM(...)) of the view's column.
+      required:
+        [
+          totalVouchers,
+          totalProfessionalFees,
+          totalDiscounts,
+          totalEwt,
+          totalDeductions,
+          totalNetPayable,
+          totalAppliedAmount,
+          outstandingBalance,
+        ]
+      properties:
+        totalVouchers:
+          type: integer
+        totalProfessionalFees:
+          type: number
+        totalDiscounts:
+          type: number
+        totalEwt:
+          type: number
+        totalDeductions:
+          type: number
+          description: totalDiscounts plus totalEwt, summed in SQL
+        totalNetPayable:
+          type: number
+        totalAppliedAmount:
+          type: number
+        outstandingBalance:
+          type: number
+        totalCheckVoucher:
+          type: number
+        totalCashReceipt:
+          type: number
+        totalDebitMemo:
+          type: number
+
+    DoctorPaymentMonth:
+      type: object
+      description: >-
+        Monthly totals grouped by voucher docdate, never by disbursement date.
+      required:
+        [
+          paymentYear,
+          paymentMonth,
+          monthName,
+          totalVouchers,
+          grossAmount,
+          totalDiscount,
+          totalEwt,
+          netPayable,
+          appliedAmount,
+          outstandingBalance,
+        ]
+      properties:
+        paymentYear:
+          type: integer
+        paymentMonth:
+          type: integer
+          minimum: 1
+          maximum: 12
+        monthName:
+          type: string
+        totalVouchers:
+          type: integer
+        grossAmount:
+          type: number
+        totalDiscount:
+          type: number
+        totalEwt:
+          type: number
+        netPayable:
+          type: number
+        appliedAmount:
+          type: number
+        outstandingBalance:
+          type: number
 
     SchedulerDoctor:
       type: object

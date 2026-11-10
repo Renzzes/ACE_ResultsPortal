@@ -11,6 +11,7 @@ export type AdminAccount = {
   lastLoginAt: string | null;
   createdAt: string;
   schedulerDoctorId?: string | null;
+  hisDatacenterId?: number | null;
 };
 
 export type AdminPatientAccount = {

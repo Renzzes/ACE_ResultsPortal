@@ -18,6 +18,7 @@ export type AccountForm = {
   role: string;
   password: string;
   schedulerDoctorId: string;
+  hisDatacenterId: string;
 };
 
 export type DepartmentOption = { value: string; label: string };
@@ -31,6 +32,7 @@ export function emptyAccountForm(role: string): AccountForm {
     role,
     password: "",
     schedulerDoctorId: "",
+    hisDatacenterId: "",
   };
 }
 
@@ -120,6 +122,19 @@ export function AccountFormDialog({
                   Enter a ShanScheduler ID manually
                 </button>
               )}
+            </div>
+          ) : null}
+          {kind === "doctor" ? (
+            <div className="space-y-1">
+              <Field
+                label="HIS Datacenter ID (FK_psDatacenter)"
+                value={form.hisDatacenterId}
+                onChange={(value) => update("hisDatacenterId", value.replace(/[^\d]/g, ""))}
+              />
+              <p className="text-[11px] text-[#64706A]">
+                Whole number from this doctor&apos;s hospital payroll record, for example 9938.
+                It is the only key the Payments page reads. Leave empty for portal-only access.
+              </p>
             </div>
           ) : null}
           {kind === "staff" ? (

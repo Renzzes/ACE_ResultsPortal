@@ -71,6 +71,7 @@ export const LoginResponse = zod.object({
   "createdAt": zod.string(),
   "lastLoginAt": zod.string().nullish(),
   "schedulerDoctorId": zod.string().nullish(),
+  "hisDatacenterId": zod.number().nullish(),
   "mustChangePassword": zod.boolean().optional()
 })
 })
@@ -145,6 +146,7 @@ export const GetCurrentUserResponse = zod.object({
   "createdAt": zod.string(),
   "lastLoginAt": zod.string().nullish(),
   "schedulerDoctorId": zod.string().nullish(),
+  "hisDatacenterId": zod.number().nullish(),
   "mustChangePassword": zod.boolean().optional()
 })
 
@@ -194,6 +196,7 @@ export const ListUsersResponse = zod.object({
   "createdAt": zod.string(),
   "lastLoginAt": zod.string().nullish(),
   "schedulerDoctorId": zod.string().nullish(),
+  "hisDatacenterId": zod.number().nullish(),
   "mustChangePassword": zod.boolean().optional()
 })),
   "total": zod.number(),
@@ -219,7 +222,8 @@ export const CreateUserBody = zod.object({
   "lastName": zod.string(),
   "email": zod.string().optional(),
   "role": zod.enum(['super_admin', 'medical_records', 'laboratory', 'radiology', 'endoscopy', 'physician']),
-  "schedulerDoctorId": zod.string().nullish()
+  "schedulerDoctorId": zod.string().nullish(),
+  "hisDatacenterId": zod.number().nullish()
 })
 
 
@@ -242,6 +246,7 @@ export const GetUserResponse = zod.object({
   "createdAt": zod.string(),
   "lastLoginAt": zod.string().nullish(),
   "schedulerDoctorId": zod.string().nullish(),
+  "hisDatacenterId": zod.number().nullish(),
   "mustChangePassword": zod.boolean().optional()
 })
 
@@ -260,7 +265,8 @@ export const UpdateUserBody = zod.object({
   "email": zod.string().nullish(),
   "role": zod.enum(['super_admin', 'medical_records', 'laboratory', 'radiology', 'endoscopy', 'physician']).optional(),
   "isActive": zod.boolean().optional(),
-  "schedulerDoctorId": zod.string().nullish()
+  "schedulerDoctorId": zod.string().nullish(),
+  "hisDatacenterId": zod.number().nullish()
 })
 
 export const UpdateUserResponse = zod.object({
@@ -274,6 +280,7 @@ export const UpdateUserResponse = zod.object({
   "createdAt": zod.string(),
   "lastLoginAt": zod.string().nullish(),
   "schedulerDoctorId": zod.string().nullish(),
+  "hisDatacenterId": zod.number().nullish(),
   "mustChangePassword": zod.boolean().optional()
 })
 
