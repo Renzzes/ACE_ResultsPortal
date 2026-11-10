@@ -3240,6 +3240,74 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /admin/his-doctors:
+    get:
+      operationId: listHospitalDoctors
+      tags: [admin]
+      summary: Search LiveDB_ACE physicians for the HIS Datacenter ID picker
+      description: >-
+        Requires staff access JWT. Role `super_admin` only. LiveDB_ACE is read
+        with SELECT only from dbo.vwVouchersPayableMstrList restricted to
+        description = 'DOCTORS'; this endpoint cannot write there, takes no
+        database, schema, table or column name from the client, and reads no
+        contact column. Use `q` for a hospital-name search (2 characters
+        minimum) or `id` to resolve one stored FK_psDatacenter back to a name.
+        Each result carries the Portal account that already claims that
+        payables identity, plus voucher counts that help distinguish two
+        doctors with the same surname. Creating the account itself writes only
+        to ACE_ResultsPortal. When LiveDB_ACE is unconfigured or unreachable the
+        answer is an empty list plus a message, never an error page — the
+        administrator can still type the HIS Datacenter ID and save.
+      security:
+        - staffBearer: []
+      parameters:
+        - name: q
+          in: query
+          schema:
+            type: string
+            description: Hospital name fragment, 2 to 60 characters
+        - name: id
+          in: query
+          schema:
+            type: string
+            description: Exact FK_psDatacenter, for example 9938
+      responses:
+        "200":
+          description: Matching LiveDB_ACE physicians
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, query, doctors, truncated]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok, unconfigured, unavailable]
+                  query:
+                    type: string
+                  truncated:
+                    type: boolean
+                  message:
+                    type: string
+                    description: Present when status is not ok
+                  doctors:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/HospitalDoctor"
+        "400":
+          description: Search term shorter than 2 characters
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  error:
+                    type: string
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /admin/overview:
     get:
       operationId: getAdminOverview
@@ -4235,6 +4303,42 @@ components:
         linkedTo:
           type: ["object", "null"]
           description: Portal doctor account that already claims this ShanScheduler doctor.
+          properties:
+            userId:
+              type: integer
+            username:
+              type: string
+            displayName:
+              type: string
+
+    HospitalDoctor:
+      type: object
+      required: [datacenterId, fullName, firstName, lastName, voucherCount, lastVoucherDate, linkedTo]
+      properties:
+        datacenterId:
+          type: integer
+          description: >-
+            LiveDB_ACE FK_psDatacenter on a DOCTORS payable. This is what the
+            Portal stores as hisDatacenterId and the only key the Payments page
+            queries by.
+        fullName:
+          type: string
+          description: Hospital name as the ledger stores it, normally "LAST, FIRST OTHER".
+        firstName:
+          type: string
+          description: Text after the first comma, first word only. Empty when the ledger has no comma.
+        lastName:
+          type: string
+          description: Text before the first comma.
+        voucherCount:
+          type: integer
+          description: DOCTORS vouchers for this payables identity, all dates.
+        lastVoucherDate:
+          type: ["string", "null"]
+          description: Most recent DOCTORS voucher date (YYYY-MM-DD), null when the ledger has none.
+        linkedTo:
+          type: ["object", "null"]
+          description: Active Portal physician account that already claims this payables identity.
           properties:
             userId:
               type: integer

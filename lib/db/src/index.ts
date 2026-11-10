@@ -55,6 +55,12 @@ export * as announcementsRepo from "./repos/announcements";
 export * as messagesRepo from "./repos/messages";
 export * as schedulerAppointmentsRepo from "./repos/scheduler-appointments";
 export * as schedulerDoctorsRepo from "./repos/scheduler-doctors";
+export * as hisDoctorsRepo from "./repos/his-doctors";
+export type {
+  HospitalDoctor,
+  HospitalDoctorFailure,
+  HospitalDoctorSearchResult,
+} from "./repos/his-doctors";
 export * as physicianPaymentsRepo from "./repos/physician-payments";
 export type {
   DoctorPaymentMonthRow,

@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { physicianPaymentsRepo, usersRepo } from "@workspace/db";
 import { requireAuth, requireRole } from "../middlewares/auth";
+import { logger } from "../lib/logger";
 import { hospitalTodayIso } from "../lib/portal-appointments";
 import type {
   DoctorPaymentMonthRow,
@@ -203,6 +204,12 @@ router.get(
 
     const failed = [list, summary, monthly].find((result) => !result.ok);
     if (failed && !failed.ok) {
+      if (!failed.ok && failed.detail) {
+        logger.warn(
+          { detail: failed.detail, reason: failed.reason, datacenterId: resolved.datacenterId },
+          "Physician payments query failed against LiveDB_ACE",
+        );
+      }
       res.json({
         status: failed.reason === "unconfigured" ? "unmapped" : "unavailable",
         error: failed.reason === "unconfigured" ? UNMAPPED_MSG : UNAVAILABLE_MSG,

@@ -519,6 +519,42 @@ export async function findHisDatacenterIdsByIds(userIds: number[]): Promise<Map<
   return map;
 }
 
+/**
+ * Reverse of findHisDatacenterIdsByIds: which active physician account already
+ * claims each LiveDB_ACE FK_psDatacenter, so the admin picker can warn that a
+ * payable identity is already in use.
+ */
+export async function findHisDatacenterOwners(
+  datacenterIds: number[],
+): Promise<Map<number, SchedulerDoctorOwner>> {
+  const map = new Map<number, SchedulerDoctorOwner>();
+  const ids = [...new Set(datacenterIds.filter((id) => normalizeHisDatacenterId(id) !== null))];
+  if (ids.length === 0) return map;
+  if (!(await hisDatacenterIdColumnExists())) return map;
+  await getPool();
+  const req = request();
+  const list = bindInInts(req, "dcid", ids);
+  const result = await req.query(
+    `SELECT id, username, first_name, last_name, his_datacenter_id
+     FROM dbo.users
+     WHERE role = 'physician' AND is_active = 1
+       AND his_datacenter_id IN (${list})
+     ORDER BY id ASC`,
+  );
+  for (const row of result.recordset as Record<string, unknown>[]) {
+    const value = normalizeHisDatacenterId(row.his_datacenter_id);
+    if (value === null || map.has(value)) continue;
+    const firstName = String(row.first_name ?? "").trim();
+    const lastName = String(row.last_name ?? "").trim();
+    map.set(value, {
+      userId: Number(row.id),
+      username: String(row.username ?? ""),
+      displayName: `${firstName} ${lastName}`.trim(),
+    });
+  }
+  return map;
+}
+
 export async function setHisDatacenterId(
   id: number,
   hisDatacenterId: number | null,

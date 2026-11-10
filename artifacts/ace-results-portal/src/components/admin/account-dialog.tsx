@@ -9,6 +9,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
 import { SchedulerDoctorPicker } from "@/components/admin/scheduler-doctor-picker";
+import { HisDoctorPicker } from "@/components/admin/his-doctor-picker";
 
 export type AccountForm = {
   firstName: string;
@@ -125,7 +126,20 @@ export function AccountFormDialog({
             </div>
           ) : null}
           {kind === "doctor" ? (
-            <div className="space-y-1">
+            <div className="space-y-2">
+              <HisDoctorPicker
+                value={form.hisDatacenterId}
+                currentUsername={form.username}
+                onSelect={(doctor) => {
+                  if (!doctor) {
+                    update("hisDatacenterId", "");
+                    return;
+                  }
+                  update("hisDatacenterId", String(doctor.datacenterId));
+                  if (doctor.firstName) update("firstName", doctor.firstName);
+                  if (doctor.lastName) update("lastName", doctor.lastName);
+                }}
+              />
               <Field
                 label="HIS Datacenter ID (FK_psDatacenter)"
                 value={form.hisDatacenterId}

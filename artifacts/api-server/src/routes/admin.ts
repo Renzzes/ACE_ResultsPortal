@@ -7,17 +7,20 @@ import {
   patientsRepo,
   resultsRepo,
   schedulerDoctorsRepo,
+  hisDoctorsRepo,
   usersRepo,
   resultAccessCodeExpiryRepo,
   listRbacRoles,
   seedPermissionsForDepartment,
   type RolePermissionRow,
   type SchedulerDoctor,
+  type HospitalDoctor,
   ROLE_PERMISSION_KEYS,
 } from "@workspace/db";
 import { ListPatientsQueryParams } from "@workspace/api-zod";
 import { requireAuth, requireRole } from "../middlewares/auth";
 import { logAuditBestEffort } from "../lib/audit";
+import { logger } from "../lib/logger";
 import { formatPatient, physicianName } from "../lib/formatters";
 import {
   ACCESS_CODE_EXPIRY_SCHEMA_MESSAGE,
@@ -145,6 +148,86 @@ router.get(
       });
     } catch {
       res.status(500).json({ error: "Unable to search ShanScheduler doctors." });
+    }
+  },
+);
+
+/**
+ * LiveDB_ACE physician directory for the admin picker. Read-only against
+ * dbo.vwVouchersPayableMstrList with description = 'DOCTORS'; LiveDB_ACE is
+ * never written and the Portal stores the chosen FK_psDatacenter in its own
+ * database. Pass ?q= to search by hospital name, or ?id=9938 to resolve one
+ * stored link back to a name.
+ */
+router.get(
+  "/admin/his-doctors",
+  requireAuth,
+  requireRole("super_admin"),
+  async (req, res): Promise<void> => {
+    const exactId = typeof req.query.id === "string" ? req.query.id.trim() : "";
+    const term = typeof req.query.q === "string" ? req.query.q : "";
+
+    const failure = (reason: "invalid_query" | "unconfigured" | "unavailable", detail?: string): void => {
+      if (reason === "invalid_query") {
+        res.status(400).json({
+          error: "Enter at least 2 characters to search LiveDB_ACE doctors.",
+        });
+        return;
+      }
+      if (detail) {
+        logger.warn(
+          { reason, detail, query: exactId || term.trim(), source: "LiveDB_ACE" },
+          "Hospital doctor directory query failed",
+        );
+      }
+      res.json({
+        status: reason,
+        query: exactId || term.trim(),
+        doctors: [],
+        truncated: false,
+        message:
+          reason === "unconfigured"
+            ? "LiveDB_ACE is not configured on this Portal, so doctor search is unavailable."
+            : "LiveDB_ACE could not be reached. Save the account anyway and link it later.",
+      });
+    };
+
+    try {
+      let doctors: HospitalDoctor[];
+      let truncated = false;
+
+      if (exactId) {
+        const lookup = await hisDoctorsRepo.findHospitalDoctorByDatacenterId(exactId);
+        if (lookup.ok === false) {
+          failure(lookup.reason, lookup.detail);
+          return;
+        }
+        doctors = lookup.doctor ? [lookup.doctor] : [];
+      } else {
+        const search = await hisDoctorsRepo.searchHospitalDoctors(term);
+        if (search.ok === false) {
+          failure(search.reason, search.detail);
+          return;
+        }
+        doctors = search.rows;
+        truncated = search.truncated;
+      }
+
+      const owners = await usersRepo.findHisDatacenterOwners(
+        doctors.map((doctor) => doctor.datacenterId),
+      );
+      res.json({
+        status: "ok",
+        query: exactId || term.trim(),
+        doctors: doctors.map((doctor) => ({
+          ...doctor,
+          linkedTo: owners.get(doctor.datacenterId) ?? null,
+        })),
+        truncated,
+      });
+    } catch (err) {
+      logger.error({ err, query: exactId || term.trim() }, "Hospital doctor directory route failed");
+      res.status(500).json({ error: "Unable to search LiveDB_ACE doctors." });
     }
   },
 );

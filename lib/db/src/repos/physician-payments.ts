@@ -84,11 +84,11 @@ export type DoctorPaymentsQuery = {
 
 export type DoctorPaymentsPage<T> =
   | { ok: true; rows: T[]; total: number }
-  | { ok: false; reason: "unconfigured" | "unavailable" };
+  | { ok: false; reason: "unconfigured" | "unavailable"; detail?: string };
 
 export type DoctorPaymentsValue<T> =
   | { ok: true; value: T }
-  | { ok: false; reason: "unconfigured" | "unavailable" };
+  | { ok: false; reason: "unconfigured" | "unavailable"; detail?: string };
 
 function assertReadOnlySelect(sqlText: string): void {
   if (!/^\s*SELECT\b/is.test(sqlText)) {
@@ -99,9 +99,10 @@ function assertReadOnlySelect(sqlText: string): void {
   }
 }
 
-function unavailable(err: unknown): { ok: false; reason: "unavailable" } {
-  if (isHospitalUnavailableError(err)) return { ok: false, reason: "unavailable" };
-  return { ok: false, reason: "unavailable" };
+/** Carries the SQL Server message so the route can log why LiveDB_ACE was unreachable. */
+function unavailable(err: unknown): { ok: false; reason: "unavailable"; detail: string } {
+  const detail = err instanceof Error ? err.message : String(err);
+  return { ok: false, reason: "unavailable", detail };
 }
 
 /**

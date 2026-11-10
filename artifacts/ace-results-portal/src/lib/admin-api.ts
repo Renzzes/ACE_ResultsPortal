@@ -238,3 +238,37 @@ export function lookupSchedulerDoctor(id: string) {
     `/api/admin/scheduler-doctors?${params.toString()}`,
   );
 }
+
+export type HospitalDoctorLink = {
+  datacenterId: number;
+  fullName: string;
+  firstName: string;
+  lastName: string;
+  voucherCount: number;
+  lastVoucherDate: string | null;
+  linkedTo: { userId: number; username: string; displayName: string } | null;
+};
+
+export type HospitalDoctorSearchResponse = {
+  status: "ok" | "unconfigured" | "unavailable";
+  query: string;
+  doctors: HospitalDoctorLink[];
+  truncated: boolean;
+  message?: string;
+};
+
+/** Read-only LiveDB_ACE physician directory. `q` searches the hospital name. */
+export function searchHospitalDoctors(q: string) {
+  const params = new URLSearchParams({ q });
+  return customFetch<HospitalDoctorSearchResponse>(
+    `/api/admin/his-doctors?${params.toString()}`,
+  );
+}
+
+/** Resolve one stored FK_psDatacenter back to its current hospital name. */
+export function lookupHospitalDoctor(id: number | string) {
+  const params = new URLSearchParams({ id: String(id) });
+  return customFetch<HospitalDoctorSearchResponse>(
+    `/api/admin/his-doctors?${params.toString()}`,
+  );
+}
