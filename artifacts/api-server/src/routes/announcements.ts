@@ -13,6 +13,17 @@ import { canManageAnnouncements } from "../lib/messaging-rbac";
 const router = Router();
 const SCHEMA_MSG =
   "Announcements schema is not installed. Run docs/migration/sql/007_create_notifications_messaging.sql against ACE_ResultsPortal.";
+const TARGET_SCHEMA_MSG =
+  "This database cannot store that announcement audience. Run docs/migration/sql/009_announcement_target_patients.sql against ACE_ResultsPortal.";
+
+/** Audiences the CHECK constraint would reject, so the admin gets a fix-it message instead of a SQL error. */
+async function unsupportedTargetTypes(
+  targets: Array<{ targetType: AnnouncementTargetType }>,
+): Promise<string[]> {
+  const allowed = await announcementsRepo.listAnnouncementTargetTypes();
+  if (!allowed) return [];
+  return targets.map((t) => t.targetType).filter((t) => !allowed.includes(t));
+}
 
 function formatAnnouncement(
   a: Awaited<ReturnType<typeof announcementsRepo.findAnnouncementById>>,
@@ -118,6 +129,12 @@ router.post("/announcements", requireAuth, async (req, res): Promise<void> => {
     targets.push({ targetType, targetValue });
   }
 
+  const unsupported = await unsupportedTargetTypes(targets);
+  if (unsupported.length > 0) {
+    res.status(503).json({ error: TARGET_SCHEMA_MSG, unsupportedTargetTypes: unsupported });
+    return;
+  }
+
   const created = await withTransaction(async (tx) => {
     const row = await announcementsRepo.insertAnnouncement(
       {
@@ -173,18 +190,28 @@ router.patch("/announcements/:id", requireAuth, async (req, res): Promise<void> 
     return;
   }
 
+  const nextTargets = Array.isArray(req.body?.targets)
+    ? (req.body.targets as Array<{ targetType: string; targetValue?: string }>).map((t) => ({
+        targetType: t.targetType as AnnouncementTargetType,
+        targetValue: t.targetValue ?? null,
+      }))
+    : null;
+  if (nextTargets) {
+    const unsupported = await unsupportedTargetTypes(nextTargets);
+    if (unsupported.length > 0) {
+      res.status(503).json({ error: TARGET_SCHEMA_MSG, unsupportedTargetTypes: unsupported });
+      return;
+    }
+  }
+
   const updated = await announcementsRepo.updateAnnouncement(id, {
     title: req.body?.title != null ? String(req.body.title).trim() : undefined,
     body: req.body?.body != null ? String(req.body.body).trim() : undefined,
     priority: req.body?.priority,
     expiresAt: req.body?.expiresAt === null ? null : req.body?.expiresAt ? new Date(String(req.body.expiresAt)) : undefined,
   });
-  if (Array.isArray(req.body?.targets)) {
-    const targets = req.body.targets.map((t: { targetType: string; targetValue?: string }) => ({
-      targetType: t.targetType as AnnouncementTargetType,
-      targetValue: t.targetValue ?? null,
-    }));
-    await announcementsRepo.replaceTargets(id, targets);
+  if (nextTargets) {
+    await announcementsRepo.replaceTargets(id, nextTargets);
   }
   res.json(formatAnnouncement(updated, await announcementsRepo.listTargets(id)));
 });

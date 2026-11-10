@@ -54,6 +54,36 @@ export async function replaceTargets(
   }
 }
 
+/** SQL Server stores a CHECK body as quoted literals, e.g. ([c]='a' OR [c]='b'). */
+export function parseAllowedTargetTypes(definition: string): string[] {
+  return [...definition.matchAll(/'([A-Za-z0-9_]+)'/g)].map((m) => m[1]);
+}
+
+/**
+ * Read-only: the target types CK_announcement_targets_type accepts. Migration
+ * 007 created that constraint without N'all_patients' and 009 widens it, so a
+ * database still on 007 rejects a patient audience deep inside SQL Server.
+ * null means the constraint could not be read, which must never block a save.
+ */
+export async function listAnnouncementTargetTypes(): Promise<string[] | null> {
+  try {
+    await getPool();
+    const result = await request().query(`
+      SELECT definition
+      FROM sys.check_constraints
+      WHERE name = N'CK_announcement_targets_type'
+        AND parent_object_id = OBJECT_ID(N'dbo.announcement_targets')
+    `);
+    const definition = String(
+      (result.recordset[0] as { definition?: string } | undefined)?.definition ?? "",
+    );
+    if (!definition) return null;
+    return parseAllowedTargetTypes(definition);
+  } catch {
+    return null;
+  }
+}
+
 export async function findAnnouncementById(id: number): Promise<AnnouncementRow | undefined> {
   await getPool();
   const result = await request()

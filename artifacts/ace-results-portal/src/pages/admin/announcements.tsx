@@ -21,6 +21,15 @@ const TARGET_OPTIONS = [
   { key: "medical_records", label: "Medical Records", targetType: "department" as const, targetValue: "medical_records" },
 ];
 
+function apiError(err: unknown, fallback: string): string {
+  if (err && typeof err === "object" && "data" in err) {
+    const data = (err as { data?: { error?: string } }).data;
+    if (data?.error) return data.error;
+  }
+  if (err instanceof Error && err.message) return err.message;
+  return fallback;
+}
+
 export default function AdminAnnouncementsPage() {
   const queryClient = useQueryClient();
   const [title, setTitle] = useState("");
@@ -103,7 +112,9 @@ export default function AdminAnnouncementsPage() {
               ))}
             </div>
           </div>
-          {createMut.isError ? <p className="text-xs text-[#8B3A46]">Could not save announcement.</p> : null}
+          {createMut.isError ? (
+            <p className="text-xs text-[#8B3A46]">{apiError(createMut.error, "Could not save announcement.")}</p>
+          ) : null}
           <Button
             type="button"
             className="w-full bg-[#1F6B45] text-white hover:bg-[#185536]"
