@@ -316,6 +316,26 @@ const PDF_COLUMNS = [
   { header: "Status", key: "status", width: 70 },
 ];
 
+/** The monthly grid shares the transactions grid's scaling rule: no fixed pixel offsets. */
+const MONTHLY_COLUMNS = [
+  { header: "Month", width: 110 },
+  { header: "Vouchers", width: 62 },
+  { header: "Gross", width: 84 },
+  { header: "Discount", width: 78 },
+  { header: "EWT", width: 78 },
+  { header: "Net", width: 84 },
+  { header: "Applied", width: 92 },
+  { header: "Balance", width: 84 },
+];
+
+/** Left edge of every column, scaled so the grid exactly fills the printable width. */
+function columnEdgesOf(columns: Array<{ width: number }>, left: number, right: number): number[] {
+  const scale = (right - left) / columns.reduce((sum, column) => sum + column.width, 0);
+  const edges: number[] = [left];
+  for (const column of columns) edges.push(edges[edges.length - 1] + column.width * scale);
+  return edges;
+}
+
 function cellValue(row: DoctorPaymentTransaction, key: string): string {  switch (key) {
     case "date":
       return row.voucherDate;
@@ -349,14 +369,7 @@ export async function exportPaymentsPdf(input: {
   const margin = 36;
   let y = 36;
 
-  const columnEdges = (() => {
-    const left = margin + 6;
-    const right = pageWidth - margin - 6;
-    const scale = (right - left) / PDF_COLUMNS.reduce((sum, column) => sum + column.width, 0);
-    const edges: number[] = [left];
-    for (const column of PDF_COLUMNS) edges.push(edges[edges.length - 1] + column.width * scale);
-    return edges;
-  })();
+  const columnEdges = columnEdgesOf(PDF_COLUMNS, margin + 6, pageWidth - margin - 6);
 
   function drawColumnText(index: number, text: string, baseline: number) {
     const column = PDF_COLUMNS[index];
@@ -398,7 +411,7 @@ export async function exportPaymentsPdf(input: {
     doc.setFontSize(11);
     doc.setTextColor(...BRAND.forest);
     doc.text("Payment summary", margin, y);
-    y += 12;
+    y += 16;
     const rows: Array<[string, string]> = [
       ["Vouchers in period", String(summary.totalVouchers)],
       ["Total professional fees", pesoText(summary.totalProfessionalFees)],
@@ -432,7 +445,7 @@ export async function exportPaymentsPdf(input: {
       doc.setFontSize(11);
       doc.setTextColor(...BRAND.forest);
       doc.text(row[1], x + 8, top + 31);
-      if (col === 3 || index === rows.length - 1) y = top + 48;
+      if (col === 3 || index === rows.length - 1) y = top + 56;
     });
   }
 
@@ -445,21 +458,22 @@ export async function exportPaymentsPdf(input: {
     doc.setFontSize(11);
     doc.setTextColor(...BRAND.forest);
     doc.text("Monthly breakdown (by voucher date)", margin, y);
-    y += 14;
+    y += 18;
+    const monthlyEdges = columnEdgesOf(MONTHLY_COLUMNS, margin, pageWidth - margin);
+    const monthlyValue = (month: DoctorPaymentMonth) => [
+      `${month.monthName} ${month.paymentYear}`,
+      String(month.totalVouchers),
+      pesoText(month.grossAmount),
+      pesoText(month.totalDiscount),
+      pesoText(month.totalEwt),
+      pesoText(month.netPayable),
+      pesoText(month.appliedAmount),
+      pesoText(month.outstandingBalance),
+    ];
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8);
     doc.setTextColor(...BRAND.muted);
-    const monthlyHeaders: Array<[string, number]> = [
-      ["Month", margin],
-      ["Vouchers", margin + 130],
-      ["Gross", margin + 200],
-      ["Discount", margin + 290],
-      ["EWT", margin + 380],
-      ["Net", margin + 460],
-      ["Applied", margin + 550],
-      ["Balance", margin + 650],
-    ];
-    monthlyHeaders.forEach(([label, x]) => doc.text(label, x, y));
+    MONTHLY_COLUMNS.forEach((column, index) => doc.text(column.header, monthlyEdges[index], y));
     y += 6;
     doc.setDrawColor(...BRAND.line);
     doc.line(margin, y, pageWidth - margin, y);
@@ -471,14 +485,7 @@ export async function exportPaymentsPdf(input: {
       }
       doc.setFontSize(8.5);
       doc.setTextColor(...BRAND.ink);
-      doc.text(`${month.monthName} ${month.paymentYear}`, margin, y);
-      doc.text(String(month.totalVouchers), margin + 130, y);
-      doc.text(pesoText(month.grossAmount), margin + 200, y);
-      doc.text(pesoText(month.totalDiscount), margin + 290, y);
-      doc.text(pesoText(month.totalEwt), margin + 380, y);
-      doc.text(pesoText(month.netPayable), margin + 460, y);
-      doc.text(pesoText(month.appliedAmount), margin + 550, y);
-      doc.text(pesoText(month.outstandingBalance), margin + 650, y);
+      monthlyValue(month).forEach((value, index) => doc.text(value, monthlyEdges[index], y));
       y += 14;
     }
     y += 10;
@@ -492,7 +499,7 @@ export async function exportPaymentsPdf(input: {
   doc.setFontSize(11);
   doc.setTextColor(...BRAND.forest);
   doc.text(`Transactions (${input.page.total} in period)`, margin, y);
-  y += 14;
+  y += 18;
 
   const drawHeaderRow = () => {
     doc.setFillColor(...BRAND.forest);
