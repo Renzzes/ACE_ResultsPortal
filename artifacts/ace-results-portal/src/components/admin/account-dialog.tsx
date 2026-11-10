@@ -88,6 +88,32 @@ export function AccountFormDialog({
           <DialogDescription className="text-[#64706A]">{description}</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="space-y-3">
+          {kind === "doctor" ? (
+            <div className="space-y-2">
+              <HisDoctorPicker
+                value={form.hisDatacenterId}
+                currentUsername={form.username}
+                onSelect={(doctor) => {
+                  if (!doctor) {
+                    update("hisDatacenterId", "");
+                    return;
+                  }
+                  update("hisDatacenterId", String(doctor.datacenterId));
+                  if (doctor.firstName) update("firstName", doctor.firstName);
+                  if (doctor.lastName) update("lastName", doctor.lastName);
+                }}
+              />
+              <Field
+                label="HIS Datacenter ID (FK_psDatacenter)"
+                value={form.hisDatacenterId}
+                onChange={(value) => update("hisDatacenterId", value.replace(/[^\d]/g, ""))}
+              />
+              <p className="text-[11px] text-[#64706A]">
+                Whole number from this doctor&apos;s hospital payroll record, for example 9938.
+                It is the only key the Payments page reads. Leave empty for portal-only access.
+              </p>
+            </div>
+          ) : null}
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="First name" value={form.firstName} onChange={(value) => update("firstName", value)} required />
             <Field label="Last name" value={form.lastName} onChange={(value) => update("lastName", value)} required />
@@ -123,32 +149,6 @@ export function AccountFormDialog({
                   Enter a ShanScheduler ID manually
                 </button>
               )}
-            </div>
-          ) : null}
-          {kind === "doctor" ? (
-            <div className="space-y-2">
-              <HisDoctorPicker
-                value={form.hisDatacenterId}
-                currentUsername={form.username}
-                onSelect={(doctor) => {
-                  if (!doctor) {
-                    update("hisDatacenterId", "");
-                    return;
-                  }
-                  update("hisDatacenterId", String(doctor.datacenterId));
-                  if (doctor.firstName) update("firstName", doctor.firstName);
-                  if (doctor.lastName) update("lastName", doctor.lastName);
-                }}
-              />
-              <Field
-                label="HIS Datacenter ID (FK_psDatacenter)"
-                value={form.hisDatacenterId}
-                onChange={(value) => update("hisDatacenterId", value.replace(/[^\d]/g, ""))}
-              />
-              <p className="text-[11px] text-[#64706A]">
-                Whole number from this doctor&apos;s hospital payroll record, for example 9938.
-                It is the only key the Payments page reads. Leave empty for portal-only access.
-              </p>
             </div>
           ) : null}
           {kind === "staff" ? (

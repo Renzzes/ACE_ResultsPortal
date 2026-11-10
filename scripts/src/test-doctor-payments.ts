@@ -324,3 +324,33 @@ test("the HIS datacenter id is entered where the ShanScheduler link is entered",
   assert.match(accountsManager, /kind === "doctor" \? \{ hisDatacenterId: hisId\.value \} : \{\}/);
   assert.match(accountsManager, /function parseDoctorHisId\(/);
 });
+
+test("the exported PDF keeps every amount inside its own column", () => {
+  assert.match(
+    paymentsLib,
+    /rightAligned \? columnEdges\[index \+ 1\] - 4 : columnEdges\[index\] \+ 4/,
+    "a right-aligned cell is anchored to the right edge of its column",
+  );
+  assert.doesNotMatch(
+    paymentsLib,
+    /x \+= column\.width/,
+    "no running left-edge cursor may anchor an amount, or it overlaps the column to its left",
+  );
+  assert.match(paymentsLib, /drawColumnText\(index, cellValue\(row, column\.key\), y\)/);
+});
+
+test("the By month list scrolls inside its own region", () => {
+  assert.match(
+    paymentsPage,
+    /flex min-h-0 flex-shrink-0 flex-col overflow-hidden[\s\S]{0,400}>By month<[\s\S]{0,220}doc-scroll min-h-0 flex-1 overflow-y-auto/,
+    "the month list needs a bounded flex parent and its own overflow-y-auto",
+  );
+});
+
+test("the LiveDB_ACE search sits above the fields it prefills", () => {
+  const picker = accountDialog.indexOf("<HisDoctorPicker");
+  const firstName = accountDialog.indexOf('label="First name"');
+  assert.ok(picker > -1 && firstName > -1, "both the picker and the name fields exist");
+  assert.ok(picker < firstName, "the search is the first thing the doctor form shows");
+  assert.equal(accountDialog.match(/<HisDoctorPicker/g)?.length, 1, "rendered exactly once");
+});

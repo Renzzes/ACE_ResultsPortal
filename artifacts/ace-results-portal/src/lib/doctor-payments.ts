@@ -299,16 +299,21 @@ const BRAND = {
 const INK: readonly [number, number, number] = [23, 37, 30];
 const STATUS_RED: readonly [number, number, number] = [139, 58, 70];
 
+/**
+ * Widths are relative weights, scaled to the printable width at draw time.
+ * A right-aligned column is filled from its right edge, so an amount can never
+ * reach back into the column to its left.
+ */
 const PDF_COLUMNS = [
   { header: "Date", key: "date", width: 62 },
-  { header: "Voucher No.", key: "voucher", width: 86 },
-  { header: "Gross Fees", key: "gross", width: 70, align: "right" as const },
-  { header: "Discount", key: "discount", width: 62, align: "right" as const },
-  { header: "EWT", key: "ewt", width: 62, align: "right" as const },
-  { header: "Net Payable", key: "net", width: 72, align: "right" as const },
-  { header: "Applied", key: "applied", width: 64, align: "right" as const },
-  { header: "Balance", key: "balance", width: 64, align: "right" as const },
-  { header: "Status", key: "status", width: 74 },
+  { header: "Voucher No.", key: "voucher", width: 92 },
+  { header: "Gross Fees", key: "gross", width: 80, align: "right" as const },
+  { header: "Discount", key: "discount", width: 74, align: "right" as const },
+  { header: "EWT", key: "ewt", width: 68, align: "right" as const },
+  { header: "Net Payable", key: "net", width: 82, align: "right" as const },
+  { header: "Applied", key: "applied", width: 78, align: "right" as const },
+  { header: "Balance", key: "balance", width: 74, align: "right" as const },
+  { header: "Status", key: "status", width: 70 },
 ];
 
 function cellValue(row: DoctorPaymentTransaction, key: string): string {  switch (key) {
@@ -343,6 +348,23 @@ export async function exportPaymentsPdf(input: {
   const pageHeight = doc.internal.pageSize.getHeight();
   const margin = 36;
   let y = 36;
+
+  const columnEdges = (() => {
+    const left = margin + 6;
+    const right = pageWidth - margin - 6;
+    const scale = (right - left) / PDF_COLUMNS.reduce((sum, column) => sum + column.width, 0);
+    const edges: number[] = [left];
+    for (const column of PDF_COLUMNS) edges.push(edges[edges.length - 1] + column.width * scale);
+    return edges;
+  })();
+
+  function drawColumnText(index: number, text: string, baseline: number) {
+    const column = PDF_COLUMNS[index];
+    const rightAligned = column.align === "right";
+    doc.text(text, rightAligned ? columnEdges[index + 1] - 4 : columnEdges[index] + 4, baseline, {
+      align: rightAligned ? "right" : "left",
+    });
+  }
 
   doc.setFillColor(...BRAND.forest);
   doc.rect(0, 0, pageWidth, 70, "F");
@@ -478,13 +500,7 @@ export async function exportPaymentsPdf(input: {
     doc.setFont("helvetica", "bold");
     doc.setFontSize(8);
     doc.setTextColor(...BRAND.white);
-    let x = margin + 6;
-    for (const column of PDF_COLUMNS) {
-      doc.text(column.header, x, y + 2, {
-        align: column.align === "right" ? "right" : "left",
-      });
-      x += column.width;
-    }
+    PDF_COLUMNS.forEach((column, index) => drawColumnText(index, column.header, y + 2));
     y += 18;
   };
   drawHeaderRow();
@@ -495,18 +511,14 @@ export async function exportPaymentsPdf(input: {
       y = 48;
       drawHeaderRow();
     }
-    let x = margin + 6;
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8);
-    for (const column of PDF_COLUMNS) {
+    PDF_COLUMNS.forEach((column, index) => {
       const color =
         column.key === "status" && row.paymentStatus === "UNPAID" ? STATUS_RED : INK;
       doc.setTextColor(color[0], color[1], color[2]);
-      doc.text(cellValue(row, column.key), x, y, {
-        align: column.align === "right" ? "right" : "left",
-      });
-      x += column.width;
-    }
+      drawColumnText(index, cellValue(row, column.key), y);
+    });
     y += 14;
   }
 

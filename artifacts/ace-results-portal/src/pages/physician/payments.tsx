@@ -619,11 +619,11 @@ export default function PhysicianPaymentsPage() {
                 </p>
               )}
             </div>
-            <div className="max-h-[40%] flex-shrink-0 overflow-hidden border-t border-[hsl(var(--doc-border))]">
-              <div className="px-4 py-2">
+            <div className="flex min-h-0 flex-shrink-0 flex-col overflow-hidden border-t border-[hsl(var(--doc-border))] xl:max-h-[45%]">
+              <div className="flex-shrink-0 px-4 py-2">
                 <p className="text-[11px] font-semibold uppercase tracking-wide doc-muted">By month</p>
               </div>
-              <div className="doc-scroll overflow-auto px-4 pb-3">
+              <div className="doc-scroll min-h-0 flex-1 overflow-y-auto px-4 pb-3">
                 {ready && ready.monthly.length > 0 ? (
                   <ul className="space-y-1.5">
                     {ready.monthly.map((month) => (
