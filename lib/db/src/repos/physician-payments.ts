@@ -168,6 +168,15 @@ const STATUS_PREDICATES: Record<DoctorPaymentStatus, string> = {
   UNPAID: "ISNULL(balance, 0) > 0 AND (netamount IS NULL OR balance >= netamount)",
 };
 
+/**
+ * The hospital ledger only ever shows posted, non-cancelled, non-deleted
+ * vouchers. Every LiveDB_ACE reader must apply this, or the doctor directory
+ * would count vouchers the Payments page refuses to show.
+ */
+export const LEDGER_FLAG_PREDICATE = `    AND ISNULL(postflag, 0) = 1
+    AND ISNULL(cancelflag, 0) = 0
+    AND ISNULL(deleteflag, 0) = 0`;
+
 function baseWhere(): string {
   return `
 WHERE
@@ -175,9 +184,7 @@ WHERE
     AND UPPER(LTRIM(RTRIM(description))) = @Description
     AND docdate >= @StartDate
     AND docdate < DATEADD(DAY, 1, @EndDate)
-    AND ISNULL(postflag, 0) = 1
-    AND ISNULL(cancelflag, 0) = 0
-    AND ISNULL(deleteflag, 0) = 0`;
+${LEDGER_FLAG_PREDICATE}`;
 }
 
 function statusWhere(status: DoctorPaymentStatus | null | undefined): string {

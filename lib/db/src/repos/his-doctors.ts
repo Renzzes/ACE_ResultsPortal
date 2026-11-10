@@ -9,6 +9,7 @@
 import { hisRequest, hisSql as sql } from "../his-pool";
 import { isHospitalUnavailableError } from "../hospital-config";
 import { likeContains } from "../sql-helpers";
+import { LEDGER_FLAG_PREDICATE } from "./physician-payments";
 import { normalizeHisDatacenterId } from "./users";
 
 const FORBIDDEN_SQL = /\b(DROP|TRUNCATE|DELETE|ALTER|UPDATE|INSERT|MERGE|CREATE|EXEC|EXECUTE|sp_executesql)\b/i;
@@ -92,6 +93,7 @@ FROM ${VOUCHER_VIEW} p
 WHERE p.FK_psDatacenter IS NOT NULL
   AND UPPER(LTRIM(RTRIM(p.description))) = @description
   AND p.fullname LIKE @pattern ESCAPE '\\'
+${LEDGER_FLAG_PREDICATE}
 GROUP BY p.FK_psDatacenter
 ORDER BY MAX(p.fullname) ASC, p.FK_psDatacenter ASC
 `;
@@ -105,6 +107,7 @@ SELECT TOP (1)
 FROM ${VOUCHER_VIEW} p
 WHERE p.FK_psDatacenter = @datacenterId
   AND UPPER(LTRIM(RTRIM(p.description))) = @description
+${LEDGER_FLAG_PREDICATE}
 GROUP BY p.FK_psDatacenter
 `;
 

@@ -21,6 +21,7 @@ function read(relativePath: string): string {
 }
 
 const directoryRepo = read("lib/db/src/repos/his-doctors.ts");
+const paymentsRepo = read("lib/db/src/repos/physician-payments.ts");
 const usersRepoSource = read("lib/db/src/repos/users.ts");
 const adminRoute = read("artifacts/api-server/src/routes/admin.ts");
 const dbIndex = read("lib/db/src/index.ts");
@@ -100,7 +101,13 @@ test("both directory statements are guarded SELECT-only", () => {
     }
     assert.ok(sql.includes("UPPER(LTRIM(RTRIM(p.description))) = @description"), name);
     assert.ok(sql.includes("p.FK_psDatacenter"), name);
+    assert.ok(sql.includes("${LEDGER_FLAG_PREDICATE}"), `${name} must reuse the ledger flag filter`);
   }
+  assert.ok(
+    directoryRepo.includes('import { LEDGER_FLAG_PREDICATE } from "./physician-payments"'),
+    "the flag filter must be shared with the Payments repo, not retyped",
+  );
+  assert.ok(paymentsRepo.includes("export const LEDGER_FLAG_PREDICATE"));
 });
 
 test("no hospital column is ever concatenated into the SQL", () => {
