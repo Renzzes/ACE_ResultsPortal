@@ -7,6 +7,7 @@ import {
 
 const MIN_QUERY = 2;
 const DEBOUNCE_MS = 350;
+const ID_LOOKUP_MS = 600;
 
 type PickerState =
   | { kind: "idle" }
@@ -101,19 +102,23 @@ export function HisDoctorPicker({
       return;
     }
     setLinked({ kind: "checking" });
-    lookupHospitalDoctor(datacenterId)
-      .then((result) => {
-        if (request !== linkedSeq.current) return;
-        if (result.status !== "ok") {
+    // The ID box is typed into, so resolve only the number actually finished.
+    const timer = setTimeout(() => {
+      lookupHospitalDoctor(datacenterId)
+        .then((result) => {
+          if (request !== linkedSeq.current) return;
+          if (result.status !== "ok") {
+            setLinked({ kind: "unknown" });
+            return;
+          }
+          setLinked({ kind: "resolved", doctor: result.doctors[0] ?? null });
+        })
+        .catch(() => {
+          if (request !== linkedSeq.current) return;
           setLinked({ kind: "unknown" });
-          return;
-        }
-        setLinked({ kind: "resolved", doctor: result.doctors[0] ?? null });
-      })
-      .catch(() => {
-        if (request !== linkedSeq.current) return;
-        setLinked({ kind: "unknown" });
-      });
+        });
+    }, ID_LOOKUP_MS);
+    return () => clearTimeout(timer);
   }, [value]);
 
   function choose(doctor: HospitalDoctorLink) {

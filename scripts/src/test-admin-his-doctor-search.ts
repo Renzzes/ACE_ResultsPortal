@@ -155,6 +155,7 @@ test("the endpoint is documented in OpenAPI", () => {
 test("the picker searches LiveDB_ACE and the dialog fills editable fields", () => {
   assert.ok(picker.includes("searchHospitalDoctors"));
   assert.ok(picker.includes("lookupHospitalDoctor"));
+  assert.ok(picker.includes("ID_LOOKUP_MS"), "typing an ID must not fire a lookup per digit");
   assert.ok(picker.includes("onChange={(event) => setTerm(event.target.value)}"));
   assert.ok(picker.includes("Find this doctor in LiveDB_ACE"));
 
