@@ -11,8 +11,13 @@
 
   SCOPE: SELECT only. No writes. No DDL. Nothing here changes a single row.
   DATABASE CONTEXT: LiveDB_ACE. Run top to bottom in one SSMS window on 198.15.0.201.
-  If a grid errors with "Invalid column name", paste the error — the earlier
-  grids still return, and GRID 2 tells me the real column names.
+
+  REVISION 2 — the first run returned "Invalid column name 'name'" twice, in
+  GRID 7 and GRID 9. That answer was useful: dbo.psDatacenter has no column
+  called name, so the payee name cannot come from there. Names keep coming from
+  vwVouchersPayableMstrList.fullname, which is already proven. GRID 6B now
+  enumerates the real name-like columns from metadata instead of guessing, and
+  the email counts moved onto columns that exist.
 */
 
 USE [LiveDB_ACE];
@@ -120,23 +125,48 @@ ORDER BY column_name;
 GO
 
 /* ---------------------------------------------------------------------------
-   GRID 7 — email + name coverage across the doctors that actually have
-            DOCTORS vouchers. Only counts how many rows are non-blank, no
-            personal values are listed.
-            GRID 5 must confirm PK_psDatacenter first; if it errors, tell me
-            the real primary key column name.
+   GRID 6B — instead of guessing, ask metadata which psDatacenter columns look
+             like a name, an email or a phone. Nothing here can error, because
+             it reads sys.columns rather than naming columns that may not
+             exist. Paste this grid: it settles whether a doctor name lives in
+             psDatacenter at all, and under what spelling.
    ------------------------------------------------------------------------- */
 SELECT
-    COUNT(*)                                                   AS doctor_payables_ids,
-    SUM(CASE WHEN d.row_found = 1 THEN 1 ELSE 0 END)          AS matched_in_psDatacenter,
-    SUM(CASE WHEN d.email_text <> '' THEN 1 ELSE 0 END)        AS with_email,
-    SUM(CASE WHEN d.name_text <> '' THEN 1 ELSE 0 END)         AS with_a_name_column
+    c.column_id,
+    c.name   AS column_name,
+    ty.name  AS type_name,
+    c.max_length,
+    CASE
+        WHEN LOWER(c.name) LIKE '%name%'  THEN 'name-like'
+        WHEN LOWER(c.name) LIKE '%mail%'  THEN 'email-like'
+        WHEN LOWER(c.name) LIKE '%phone%' OR LOWER(c.name) LIKE '%mobile%' THEN 'phone-like'
+        ELSE ''
+    END AS matches
+FROM sys.columns c
+JOIN sys.types ty ON ty.user_type_id = c.user_type_id
+WHERE c.object_id = OBJECT_ID('dbo.psDatacenter')
+  AND (LOWER(c.name) LIKE '%name%' OR LOWER(c.name) LIKE '%mail%'
+       OR LOWER(c.name) LIKE '%phone%' OR LOWER(c.name) LIKE '%mobile%')
+ORDER BY c.column_id;
+GO
+
+/* ---------------------------------------------------------------------------
+   GRID 7 — email + mobile coverage across the doctors that actually have
+            DOCTORS vouchers. Only counts how many rows are non-blank; no
+            personal values are listed. Uses the four contact columns that
+            check-026 GRID 7 already proved exist.
+   ------------------------------------------------------------------------- */
+SELECT
+    COUNT(*)                                            AS doctor_payables_ids,
+    SUM(CASE WHEN d.row_found = 1 THEN 1 ELSE 0 END)   AS matched_in_psDatacenter,
+    SUM(CASE WHEN d.email_text <> '' THEN 1 ELSE 0 END)  AS with_email,
+    SUM(CASE WHEN d.mobile_text <> '' THEN 1 ELSE 0 END) AS with_mobile
 FROM (
     SELECT
         v.FK_psDatacenter,
         CASE WHEN p.PK_psDatacenter IS NULL THEN 0 ELSE 1 END AS row_found,
-        ISNULL(LTRIM(RTRIM(p.email)), '')                     AS email_text,
-        ISNULL(LTRIM(RTRIM(p.name)), '')                      AS name_text
+        ISNULL(LTRIM(RTRIM(p.email)), '')                      AS email_text,
+        ISNULL(LTRIM(RTRIM(p.mobilephone)), '')                AS mobile_text
     FROM (
         SELECT DISTINCT FK_psDatacenter
         FROM dbo.vwVouchersPayableMstrList
@@ -167,13 +197,13 @@ WHERE FK_psDatacenter = 9938
 GO
 
 /* ---------------------------------------------------------------------------
-   GRID 9 — one sample payee row for FK 9938 and 1005, so the email and name
-            shape can be seen rather than guessed. Values are the doctor's own
-            contact record, already stored in the hospital database.
+   GRID 9 — one sample payee row for FK 9938 and 1005, so the shape of the
+            contact fields can be seen rather than guessed. Column names here
+            are the ones check-026 GRID 7 proved exist; no name column is
+            selected because psDatacenter has none.
    ------------------------------------------------------------------------- */
 SELECT
     PK_psDatacenter,
-    name,
     email,
     mobilephone,
     sdemail,
