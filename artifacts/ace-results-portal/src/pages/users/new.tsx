@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
+import { OptionSelect } from "@/components/ui/option-select";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/lib/auth";
 import { ArrowLeft } from "lucide-react";
@@ -111,14 +112,13 @@ export default function NewUserPage() {
 
           <div className="space-y-1.5">
             <Label htmlFor="role">Role <span className="text-destructive">*</span></Label>
-            <select
+            <OptionSelect
               id="role"
-              className="w-full border border-border rounded-md px-3 py-2 text-sm bg-background"
+              className="w-full min-w-0"
               value={form.role}
-              onChange={(e) => setForm(f => ({ ...f, role: e.target.value }))}
-            >
-              {ROLES.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}
-            </select>
+              onChange={(value) => setForm(f => ({ ...f, role: value }))}
+              options={ROLES.map(r => ({ value: r.value, label: r.label }))}
+            />
           </div>
 
           <div className="flex gap-3 pt-2">

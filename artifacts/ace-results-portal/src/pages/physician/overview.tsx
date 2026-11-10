@@ -388,13 +388,6 @@ export default function PhysicianOverview() {
                     className="h-9 w-full rounded-xl border border-[hsl(var(--doc-border))] bg-white pl-9 pr-3 text-sm outline-none focus:border-[hsl(var(--doc-green))]"
                   />
                 </div>
-                <select
-                  className="h-9 rounded-xl border border-[hsl(var(--doc-border))] bg-white px-3 text-sm"
-                  defaultValue="all"
-                  aria-label="Patient filter"
-                >
-                  <option value="all">All</option>
-                </select>
               </div>
               <div className="doc-scroll min-h-0 flex-1 overflow-auto">
                 {patientsQuery.isLoading ? (

@@ -14,6 +14,8 @@ import {
 } from "lucide-react";
 import { StaffLayout } from "@/components/layout/staff-layout";
 import { Button } from "@/components/ui/button";
+import { OptionSelect } from "@/components/ui/option-select";
+import { DateField } from "@/components/ui/date-field";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -230,58 +232,45 @@ export default function GetResultAppointmentsPage() {
 
           <label className="flex flex-col gap-1 lg:w-[11rem]">
             <span className="text-xs font-semibold text-[hsl(var(--st-text))]">Type of Request</span>
-            <select
+            <OptionSelect
+              className="w-full min-w-0 text-sm"
               value={requestType}
-              onChange={(event) => setRequestType(event.target.value)}
-              aria-label="Filter by type of request"
-              className="h-10 w-full rounded-xl border border-[hsl(var(--st-border))] bg-white px-3 text-sm text-[hsl(var(--st-text))]"
-            >
-              {TYPE_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
+              onChange={(value) => setRequestType(value)}
+              ariaLabel="Filter by type of request"
+              options={TYPE_OPTIONS}
+            />
           </label>
 
           <div className="flex flex-col gap-1 lg:w-[19rem]">
             <span className="text-xs font-semibold text-[hsl(var(--st-text))]">Date Range</span>
-            <div className="flex h-10 items-center gap-1 rounded-xl border border-[hsl(var(--st-border))] bg-white px-2">
-              <CalendarDays className="h-4 w-4 flex-shrink-0 text-[hsl(var(--st-muted))]" />
-              <input
-                type="date"
+            <div className="flex items-center gap-1">
+              <DateField
                 value={from}
                 max={to}
-                onChange={(event) => setFrom(event.target.value)}
-                aria-label="Date from"
-                className="h-full min-w-0 flex-1 border-0 bg-transparent text-sm text-[hsl(var(--st-text))] outline-none"
+                onChange={(value) => setFrom(value)}
+                className="min-w-0 flex-1 text-sm"
+                ariaLabel="Date from"
               />
               <span className="text-sm st-muted">–</span>
-              <input
-                type="date"
+              <DateField
                 value={to}
                 min={from}
-                onChange={(event) => setTo(event.target.value)}
-                aria-label="Date to"
-                className="h-full min-w-0 flex-1 border-0 bg-transparent text-sm text-[hsl(var(--st-text))] outline-none"
+                onChange={(value) => setTo(value)}
+                className="min-w-0 flex-1 text-sm"
+                ariaLabel="Date to"
               />
             </div>
           </div>
 
           <label className="flex flex-col gap-1 lg:w-[9rem]">
             <span className="text-xs font-semibold text-[hsl(var(--st-text))]">Status</span>
-            <select
+            <OptionSelect
+              className="w-full min-w-0 text-sm"
               value={status}
-              onChange={(event) => setStatus(event.target.value)}
-              aria-label="Filter by status"
-              className="h-10 w-full rounded-xl border border-[hsl(var(--st-border))] bg-white px-3 text-sm text-[hsl(var(--st-text))]"
-            >
-              {STATUS_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
+              onChange={(value) => setStatus(value)}
+              ariaLabel="Filter by status"
+              options={STATUS_OPTIONS}
+            />
           </label>
 
           <Button
@@ -468,18 +457,13 @@ export default function GetResultAppointmentsPage() {
                 </div>
                 <label className="flex items-center gap-2 text-sm st-muted">
                   per page
-                  <select
-                    className="h-9 rounded-xl border border-[hsl(var(--st-border))] bg-white px-2 text-sm text-[hsl(var(--st-text))]"
-                    value={pageSize}
-                    onChange={(event) => changePageSize(Number(event.target.value))}
-                    aria-label="Rows per page"
-                  >
-                    {PAGE_SIZE_OPTIONS.map((n) => (
-                      <option key={n} value={n}>
-                        {n} per page
-                      </option>
-                    ))}
-                  </select>
+                  <OptionSelect
+                    className="h-9 min-w-0 px-2 text-sm"
+                    value={String(pageSize)}
+                    onChange={(value) => changePageSize(Number(value))}
+                    ariaLabel="Rows per page"
+                    options={PAGE_SIZE_OPTIONS.map((n) => ({ value: String(n), label: `${n} per page` }))}
+                  />
                 </label>
               </div>
             </div>

@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { REPORT_RANGE_OPTIONS, type ReportsRangePreset } from "@/lib/admin-reports-range";
+import { OptionSelect } from "@/components/ui/option-select";
 import { WidgetFrame } from "./shared";
 
 const CATEGORIES = ["Patients", "Results", "Users", "Audit Logs", "Storage", "Security", "System Activity"] as const;
@@ -74,49 +75,59 @@ export function ReportBuilder({
     <WidgetFrame title="Custom reports">
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Field label="Report category">
-          <select value={category} onChange={(event) => setCategory(event.target.value as (typeof CATEGORIES)[number])} className={selectClass}>
-            {CATEGORIES.map((item) => (
-              <option key={item} value={item}>{item}</option>
-            ))}
-          </select>
+          <OptionSelect
+            value={category}
+            onChange={(value) => setCategory(value as (typeof CATEGORIES)[number])}
+            options={CATEGORIES.map((item) => ({ value: item, label: item }))}
+            ariaLabel="Report category"
+            className="mt-1 w-full min-w-0"
+          />
         </Field>
         <Field label="Date range">
-          <select disabled className={selectClass} value={rangePreset}>
-            {REPORT_RANGE_OPTIONS.map((item) => (
-              <option key={item.id} value={item.id}>{item.label}</option>
-            ))}
-          </select>
+          <OptionSelect
+            value={rangePreset}
+            onChange={() => {}}
+            options={REPORT_RANGE_OPTIONS.map((item) => ({ value: item.id, label: item.label }))}
+            disabled
+            ariaLabel="Date range"
+            className="mt-1 w-full min-w-0"
+          />
         </Field>
         <Field label="Department">
-          <select value={department} onChange={(event) => setDepartment(event.target.value)} className={selectClass}>
-            <option value="">All</option>
-            {DEPARTMENTS.filter(Boolean).map((item) => (
-              <option key={item} value={item}>{item.replaceAll("_", " ")}</option>
-            ))}
-          </select>
+          <OptionSelect
+            value={department}
+            onChange={(value) => setDepartment(value)}
+            options={[{ value: "", label: "All" }, ...DEPARTMENTS.filter(Boolean).map((item) => ({ value: item, label: item.replaceAll("_", " ") }))]}
+            ariaLabel="Department"
+            className="mt-1 w-full min-w-0"
+          />
         </Field>
         <Field label="Status">
-          <select value={status} onChange={(event) => setStatus(event.target.value)} className={selectClass}>
-            <option value="">All</option>
-            {STATUSES.filter(Boolean).map((item) => (
-              <option key={item} value={item}>{item}</option>
-            ))}
-          </select>
+          <OptionSelect
+            value={status}
+            onChange={(value) => setStatus(value)}
+            options={[{ value: "", label: "All" }, ...STATUSES.filter(Boolean).map((item) => ({ value: item, label: item }))]}
+            ariaLabel="Status"
+            className="mt-1 w-full min-w-0"
+          />
         </Field>
         <Field label="User role">
-          <select value={role} onChange={(event) => setRole(event.target.value)} className={selectClass}>
-            <option value="">All</option>
-            {ROLES.filter(Boolean).map((item) => (
-              <option key={item} value={item}>{item.replaceAll("_", " ")}</option>
-            ))}
-          </select>
+          <OptionSelect
+            value={role}
+            onChange={(value) => setRole(value)}
+            options={[{ value: "", label: "All" }, ...ROLES.filter(Boolean).map((item) => ({ value: item, label: item.replaceAll("_", " ") }))]}
+            ariaLabel="User role"
+            className="mt-1 w-full min-w-0"
+          />
         </Field>
         <Field label="Output">
-          <select value={output} onChange={(event) => setOutput(event.target.value as "screen" | "csv" | "pdf")} className={selectClass}>
-            <option value="screen">Screen</option>
-            <option value="csv">CSV</option>
-            <option value="pdf">PDF</option>
-          </select>
+          <OptionSelect
+            value={output}
+            onChange={(value) => setOutput(value as "screen" | "csv" | "pdf")}
+            options={[{ value: "screen", label: "Screen" }, { value: "csv", label: "CSV" }, { value: "pdf", label: "PDF" }]}
+            ariaLabel="Output"
+            className="mt-1 w-full min-w-0"
+          />
         </Field>
       </div>
       <div className="mt-4 flex flex-wrap gap-2">
@@ -136,8 +147,6 @@ export function ReportBuilder({
     </WidgetFrame>
   );
 }
-
-const selectClass = "mt-1 h-10 w-full rounded-md border border-[#E3E8E4] bg-white px-3 text-sm";
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (

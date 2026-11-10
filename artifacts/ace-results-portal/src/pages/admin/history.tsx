@@ -3,6 +3,7 @@ import { getListAuditLogsQueryKey, useListAuditLogs } from "@workspace/api-clien
 import { AdminLayout } from "@/components/layout/admin-layout";
 import { AdminCard, AdminTable } from "@/components/admin/shared";
 import { Input } from "@/components/ui/input";
+import { OptionSelect } from "@/components/ui/option-select";
 
 const ACTIONS = [
   { value: "", label: "All actions" },
@@ -37,20 +38,15 @@ export default function AdminHistoryPage() {
     <AdminLayout title="Audit Logs / History" subtitle="Live audit trail from ACE_ResultsPortal.dbo.audit_logs." fill>
       <div className="flex h-full min-h-0 flex-col gap-4">
         <div className="flex flex-wrap gap-2">
-          <select
+          <OptionSelect
             value={action}
-            onChange={(event) => {
-              setAction(event.target.value);
+            onChange={(value) => {
+              setAction(value);
               setPage(1);
             }}
-            className="h-10 rounded-md border border-[#DDE5E0] bg-white px-3 text-sm"
-          >
-            {ACTIONS.map((item) => (
-              <option key={item.value || "all"} value={item.value}>
-                {item.label}
-              </option>
-            ))}
-          </select>
+            className="min-w-0"
+            options={ACTIONS.map((item) => ({ value: item.value, label: item.label }))}
+          />
           <Input
             value={patientId}
             onChange={(event) => {

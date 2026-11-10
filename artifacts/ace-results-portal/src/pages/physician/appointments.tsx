@@ -6,6 +6,7 @@ import { NotificationsMenu } from "@/components/doctor/notifications-menu";
 import { PhysicianSettingsDialog } from "@/components/doctor/settings-dialog";
 import { LiveClock } from "@/components/doctor/widgets";
 import { Button } from "@/components/ui/button";
+import { OptionSelect } from "@/components/ui/option-select";
 import { fetchMessageUnreadCount } from "@/lib/comms-api";
 import {
   APPOINTMENT_STATUS_OPTIONS,
@@ -275,31 +276,24 @@ export default function PhysicianAppointmentsPage() {
               aria-label="Search appointments"
             />
           </div>
-          <select
+          <OptionSelect
+            ariaLabel="Status filter"
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as typeof statusFilter)}
-            className="h-10 rounded-xl border border-[hsl(var(--doc-border))] bg-white px-3 text-sm"
-            aria-label="Status filter"
-          >
-            {APPOINTMENT_STATUS_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-          <select
+            onChange={(value) => setStatusFilter(value as typeof statusFilter)}
+            options={APPOINTMENT_STATUS_OPTIONS.map((opt) => ({
+              value: opt.value,
+              label: opt.label,
+            }))}
+          />
+          <OptionSelect
+            ariaLabel="Department filter"
             value={departmentFilter}
-            onChange={(e) => setDepartmentFilter(e.target.value)}
-            className="h-10 rounded-xl border border-[hsl(var(--doc-border))] bg-white px-3 text-sm"
-            aria-label="Department filter"
-          >
-            <option value="all">All Departments</option>
-            {departmentOptions.map((name) => (
-              <option key={name} value={name}>
-                {name}
-              </option>
-            ))}
-          </select>
+            onChange={setDepartmentFilter}
+            options={[
+              { value: "all", label: "All Departments" },
+              ...departmentOptions.map((name) => ({ value: name, label: name })),
+            ]}
+          />
           <div className="flex flex-wrap items-center gap-1.5">
             <Button
               type="button"

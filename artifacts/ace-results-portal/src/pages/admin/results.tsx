@@ -10,6 +10,7 @@ import {
 import { AdminLayout } from "@/components/layout/admin-layout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { OptionSelect } from "@/components/ui/option-select";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -147,22 +148,17 @@ function DefaultCodeExpiryControl() {
   return (
     <div className="ad-card flex flex-wrap items-center gap-2 rounded-xl px-3 py-2.5">
       <p className="text-sm font-semibold text-[#17251E]">Default code expiry for new results</p>
-      <select
+      <OptionSelect
         value={choice}
-        onChange={(event) => setChoice(event.target.value)}
-        className="h-9 rounded-md border border-[#E3E8E4] bg-white px-2 text-sm"
-        aria-label="Default code expiry for new results"
+        onChange={(value) => setChoice(value)}
+        className="h-9 min-w-0"
+        ariaLabel="Default code expiry for new results"
         disabled={!ready}
-      >
-        <option value="" disabled>
-          {query.isLoading ? "Loading…" : "Choose default…"}
-        </option>
-        {DEFAULT_EXPIRY_OPTIONS.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
+        options={[
+          { value: "", label: query.isLoading ? "Loading…" : "Choose default…", disabled: true },
+          ...DEFAULT_EXPIRY_OPTIONS.map((option) => ({ value: option.value, label: option.label })),
+        ]}
+      />
       {choice === "custom" ? (
         <div className="flex items-center gap-1.5">
           <Input
@@ -330,18 +326,16 @@ export default function AdminResultsPage() {
     <AdminLayout title="Results Management" subtitle="Pending, released, and archived diagnostic files." fill>
       <div className="flex h-full min-h-0 flex-col gap-3">
         <div className="flex flex-wrap gap-2">
-          <select
+          <OptionSelect
             value={status}
-            onChange={(event) => setStatus(event.target.value)}
-            className="h-10 rounded-md border border-[#E3E8E4] bg-white px-3 text-sm"
-            aria-label="Filter by status"
-          >
-            {STATUS.map((item) => (
-              <option key={item || "all"} value={item}>
-                {item ? item[0].toUpperCase() + item.slice(1) : "All statuses"}
-              </option>
-            ))}
-          </select>
+            onChange={(value) => setStatus(value)}
+            className="min-w-0"
+            ariaLabel="Filter by status"
+            options={STATUS.map((item) => ({
+              value: item,
+              label: item ? item[0].toUpperCase() + item.slice(1) : "All statuses",
+            }))}
+          />
           <Input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
@@ -354,19 +348,18 @@ export default function AdminResultsPage() {
 
         <div className="ad-card flex flex-wrap items-center gap-2 rounded-xl px-3 py-2.5">
           <p className="text-sm font-semibold text-[#17251E]">Access code expiry</p>
-          <select
+          <OptionSelect
             value={expiryChoice}
-            onChange={(event) => setExpiryChoice(event.target.value)}
-            className="h-9 rounded-md border border-[#E3E8E4] bg-white px-2 text-sm"
-            aria-label="Access code expiry"
+            onChange={(value) => setExpiryChoice(value)}
+            className="h-9 min-w-0"
+            ariaLabel="Access code expiry"
             disabled={!expiryReady}
-          >
-            {EXPIRY_OPTIONS.map((option) => (
-              <option key={option.value || "choose"} value={option.value} disabled={option.value === ""}>
-                {option.label}
-              </option>
-            ))}
-          </select>
+            options={EXPIRY_OPTIONS.map((option) => ({
+              value: option.value,
+              label: option.label,
+              disabled: option.value === "",
+            }))}
+          />
           {expiryChoice === "custom" ? (
             <div className="flex items-center gap-1.5">
               <Input
@@ -384,16 +377,17 @@ export default function AdminResultsPage() {
               <span className="text-xs text-[#66756C]">days (1–{MAX_CUSTOM_DAYS})</span>
             </div>
           ) : null}
-          <select
+          <OptionSelect
             value={applyTarget}
-            onChange={(event) => setApplyTarget(event.target.value as "selected" | "all")}
-            className="h-9 rounded-md border border-[#E3E8E4] bg-white px-2 text-sm"
-            aria-label="Apply to"
+            onChange={(value) => setApplyTarget(value as "selected" | "all")}
+            className="h-9 min-w-0"
+            ariaLabel="Apply to"
             disabled={!expiryReady}
-          >
-            <option value="selected">Selected results ({selected.size})</option>
-            <option value="all">ALL results</option>
-          </select>
+            options={[
+              { value: "selected", label: `Selected results (${selected.size})` },
+              { value: "all", label: "ALL results" },
+            ]}
+          />
           <Button
             type="button"
             size="sm"

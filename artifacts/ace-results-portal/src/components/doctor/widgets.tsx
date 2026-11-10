@@ -2,12 +2,11 @@ import { Link } from "wouter";
 import { useEffect, useState } from "react";
 import { Calendar, Clock } from "lucide-react";
 
-function toIsoDate(value = new Date()) {
-  const year = value.getFullYear();
-  const month = String(value.getMonth() + 1).padStart(2, "0");
-  const day = String(value.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
+import {
+  CalendarPicker,
+  calendarPopoverClass,
+} from "@/components/ui/date-field";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
 export function SeeAllLink({ href, label = "See all" }: { href: string; label?: string }) {
   return (
@@ -26,7 +25,7 @@ export function DateFilterChip({
   onChange: (next: Date) => void;
   showWeekday?: boolean;
 }) {
-  const iso = toIsoDate(value);
+  const [open, setOpen] = useState(false);
   const dateLabel = value.toLocaleDateString("en-US", {
     month: "long",
     day: "numeric",
@@ -34,22 +33,31 @@ export function DateFilterChip({
   });
   const weekday = value.toLocaleDateString("en-US", { weekday: "long" });
   return (
-    <label className="inline-flex cursor-pointer items-center gap-2 rounded-2xl border border-[hsl(var(--doc-border))] bg-white px-3 py-2 text-sm font-medium text-[hsl(var(--doc-text))] shadow-sm hover:border-[hsl(var(--doc-green))] sm:px-4">
-      <Calendar className="h-4 w-4 text-[hsl(var(--doc-green))]" />
-      <span className="flex min-w-0 flex-col leading-tight">
-        <span className="truncate">{dateLabel}</span>
-        {showWeekday ? <span className="text-xs font-normal doc-muted">{weekday}</span> : null}
-      </span>
-      <input
-        type="date"
-        className="sr-only"
-        value={iso}
-        onChange={(e) => {
-          if (!e.target.value) return;
-          onChange(new Date(`${e.target.value}T00:00:00`));
-        }}
-      />
-    </label>
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          aria-label="Pick a date"
+          className="inline-flex cursor-pointer items-center gap-2 rounded-2xl border border-[hsl(var(--doc-border))] bg-white px-3 py-2 text-sm font-medium text-[hsl(var(--doc-text))] shadow-sm hover:border-[hsl(var(--doc-green))] sm:px-4"
+        >
+          <Calendar className="h-4 w-4 text-[hsl(var(--doc-green))]" />
+          <span className="flex min-w-0 flex-col leading-tight">
+            <span className="truncate">{dateLabel}</span>
+            {showWeekday ? <span className="text-xs font-normal doc-muted">{weekday}</span> : null}
+          </span>
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className={calendarPopoverClass}>
+        <CalendarPicker
+          selected={value}
+          clearable={false}
+          onPick={(day) => {
+            onChange(day);
+            setOpen(false);
+          }}
+        />
+      </PopoverContent>
+    </Popover>
   );
 }
 

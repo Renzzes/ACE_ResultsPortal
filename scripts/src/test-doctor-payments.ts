@@ -354,3 +354,28 @@ test("the LiveDB_ACE search sits above the fields it prefills", () => {
   assert.ok(picker < firstName, "the search is the first thing the doctor form shows");
   assert.equal(accountDialog.match(/<HisDoctorPicker/g)?.length, 1, "rendered exactly once");
 });
+
+function tsxFiles(dir: string): string[] {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) return tsxFiles(full);
+    return entry.name.endsWith(".tsx") ? [full] : [];
+  });
+}
+
+test("no page or feature component ships a native dropdown or date picker", () => {
+  const srcRoot = path.join(repoRoot, "artifacts/ace-results-portal/src");
+  const scanned = [...tsxFiles(path.join(srcRoot, "pages")), ...tsxFiles(path.join(srcRoot, "components"))].filter(
+    (file) => !file.includes(`${path.sep}ui${path.sep}`),
+  );
+  assert.ok(scanned.length > 40, "the sweep must cover the app, not an empty folder");
+  const offenders = scanned.filter((file) => {
+    const source = fs.readFileSync(file, "utf8");
+    return /<select[\s>]/.test(source) || /<option[\s>]/.test(source) || /type="date"/.test(source);
+  });
+  assert.deepEqual(
+    offenders.map((file) => path.relative(repoRoot, file)),
+    [],
+    "dropdowns go through OptionSelect and dates through DateField, so nothing shows the operating system's blue panel",
+  );
+});

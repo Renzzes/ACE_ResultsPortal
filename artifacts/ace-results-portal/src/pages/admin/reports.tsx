@@ -46,6 +46,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { DateField } from "@/components/ui/date-field";
+import { OptionSelect } from "@/components/ui/option-select";
 import { ChevronDown, RefreshCw } from "lucide-react";
 
 export default function AdminReportsPage() {
@@ -218,25 +220,23 @@ export default function AdminReportsPage() {
           <div className="flex flex-wrap items-end gap-2">
             <label className="text-[12px] font-medium text-[#66756C]">
               Date range
-              <select
+              <OptionSelect
                 value={preset}
-                onChange={(event) => setPreset(event.target.value as ReportsRangePreset)}
-                className="mt-1 block h-10 min-w-[12rem] rounded-md border border-[#E3E8E4] bg-white px-3 text-sm text-[#17251E]"
-              >
-                {REPORT_RANGE_OPTIONS.map((item) => (
-                  <option key={item.id} value={item.id}>{item.label}</option>
-                ))}
-              </select>
+                onChange={(value) => setPreset(value as ReportsRangePreset)}
+                options={REPORT_RANGE_OPTIONS.map((item) => ({ value: item.id, label: item.label }))}
+                ariaLabel="Date range"
+                className="mt-1 w-full min-w-[12rem]"
+              />
             </label>
             {preset === "custom" ? (
               <>
                 <label className="text-[12px] text-[#66756C]">
                   From
-                  <input type="date" value={customFrom} onChange={(event) => setCustomFrom(event.target.value)} className="mt-1 block h-10 rounded-md border border-[#E3E8E4] px-2 text-sm" />
+                  <DateField value={customFrom} onChange={setCustomFrom} ariaLabel="From date" className="mt-1 w-full min-w-0" />
                 </label>
                 <label className="text-[12px] text-[#66756C]">
                   To
-                  <input type="date" value={customTo} onChange={(event) => setCustomTo(event.target.value)} className="mt-1 block h-10 rounded-md border border-[#E3E8E4] px-2 text-sm" />
+                  <DateField value={customTo} onChange={setCustomTo} ariaLabel="To date" className="mt-1 w-full min-w-0" />
                 </label>
               </>
             ) : null}

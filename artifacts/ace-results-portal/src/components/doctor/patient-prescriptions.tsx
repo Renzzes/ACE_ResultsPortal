@@ -10,6 +10,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { OptionSelect } from "@/components/ui/option-select";
 import {
   Dialog,
   DialogContent,
@@ -258,19 +259,21 @@ function NewPrescriptionDialog({
                 </div>
                 <div className="space-y-1.5">
                   <Label>Route</Label>
-                  <select
-                    className="w-full border border-border rounded-md px-3 py-2 text-sm bg-background"
+                  <OptionSelect
+                    className="w-full min-w-0"
                     value={item.route}
-                    onChange={(e) => updateItem(item.key, { route: e.target.value })}
+                    onChange={(value) => updateItem(item.key, { route: value })}
                     disabled={createMutation.isPending}
-                  >
-                    <option>Oral</option>
-                    <option>IV</option>
-                    <option>IM</option>
-                    <option>Topical</option>
-                    <option>Inhalation</option>
-                    <option>Other</option>
-                  </select>
+                    ariaLabel="Route"
+                    options={[
+                      { value: "Oral", label: "Oral" },
+                      { value: "IV", label: "IV" },
+                      { value: "IM", label: "IM" },
+                      { value: "Topical", label: "Topical" },
+                      { value: "Inhalation", label: "Inhalation" },
+                      { value: "Other", label: "Other" },
+                    ]}
+                  />
                 </div>
                 <div className="space-y-1.5">
                   <Label>Frequency <span className="text-destructive">*</span></Label>

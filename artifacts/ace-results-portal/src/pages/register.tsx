@@ -5,6 +5,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Check, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { DateField } from "@/components/ui/date-field";
 import { PasswordInput } from "@/components/ui/password-input";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -279,7 +280,12 @@ export function RegisterDialog({
                         Date of Birth<span className="ml-0.5 text-red-500">*</span>
                       </FormLabel>
                       <FormControl>
-                        <Input type="date" className={fieldClass} {...field} />
+                        <DateField
+                          className="w-full min-w-0"
+                          value={field.value}
+                          onChange={field.onChange}
+                          ariaLabel="Date of Birth"
+                        />
                       </FormControl>
                       <FormMessage />
                     </FormItem>

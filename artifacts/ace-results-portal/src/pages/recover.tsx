@@ -3,6 +3,7 @@ import { Link, useLocation } from "wouter";
 import { Check, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { DateField } from "@/components/ui/date-field";
 import { PasswordInput } from "@/components/ui/password-input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -277,12 +278,12 @@ function PatientRecovery() {
             </div>
             <div className="space-y-1.5">
               <RequiredLabel htmlFor="dateOfBirth">Date of Birth</RequiredLabel>
-              <Input
+              <DateField
                 id="dateOfBirth"
-                type="date"
-                className={fieldClass}
                 value={form.dateOfBirth}
-                onChange={(e) => update("dateOfBirth", e.target.value)}
+                onChange={(value) => update("dateOfBirth", value)}
+                clearable={false}
+                className="h-12 w-full min-w-0"
               />
             </div>
           </div>

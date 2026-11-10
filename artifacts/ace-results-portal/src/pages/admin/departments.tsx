@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AdminLayout } from "@/components/layout/admin-layout";
 import { AdminCard, AdminTable, StatusPill } from "@/components/admin/shared";
 import { Input } from "@/components/ui/input";
+import { OptionSelect } from "@/components/ui/option-select";
 import { useToast } from "@/hooks/use-toast";
 import {
   createDepartment,
@@ -106,17 +107,13 @@ export default function AdminDepartmentsPage() {
           </label>
           <label className="block">
             <span className="mb-1 block text-[12px] font-medium text-[#17221D]">Result scope</span>
-            <select
-              className="h-10 w-full rounded-md border border-[#DDE5E0] bg-white px-3 text-sm"
+            <OptionSelect
               value={resultScope}
-              onChange={(event) => setResultScope(event.target.value as Department["resultScope"])}
-            >
-              {SCOPE_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
+              onChange={(value) => setResultScope(value as Department["resultScope"])}
+              className="w-full min-w-0"
+              ariaLabel="Result scope"
+              options={SCOPE_OPTIONS.map((option) => ({ value: option.value, label: option.label }))}
+            />
           </label>
           <div className="flex items-end">
             <button

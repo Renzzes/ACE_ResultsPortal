@@ -13,6 +13,8 @@ import { StaffLayout } from "@/components/layout/staff-layout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { OptionSelect } from "@/components/ui/option-select";
+import { DateField } from "@/components/ui/date-field";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/lib/auth";
 import {
@@ -549,19 +551,17 @@ export default function UploadResultPage() {
                 <div className="space-y-3">
                   <div className="space-y-1.5">
                     <Label className="text-xs font-semibold text-[hsl(var(--st-muted))]">Attending Physician</Label>
-                    <select
-                      className="h-10 w-full rounded-xl border border-[hsl(var(--st-border))] bg-white px-3 text-sm text-[hsl(var(--st-text))]"
+                    <OptionSelect
+                      className="w-full min-w-0 text-sm"
                       value={primaryAttendingId === "" ? "" : String(primaryAttendingId)}
-                      onChange={(e) => onPrimaryAttendingChange(e.target.value)}
+                      onChange={(value) => onPrimaryAttendingChange(value)}
                       disabled={!selectedPatient}
-                    >
-                      <option value="">Select attending physician…</option>
-                      {attendingOptions.map((doctor) => (
-                        <option key={doctor.id} value={doctor.id}>
-                          {doctor.name}
-                        </option>
-                      ))}
-                    </select>
+                      ariaLabel="Attending physician"
+                      options={[
+                        { value: "", label: "Select attending physician…" },
+                        ...attendingOptions.map((doctor) => ({ value: String(doctor.id), label: doctor.name })),
+                      ]}
+                    />
                   </div>
 
                   <div className="space-y-1.5 relative">
@@ -649,19 +649,16 @@ export default function UploadResultPage() {
                       <Label htmlFor="category" className="text-xs font-semibold text-[hsl(var(--st-muted))]">
                         Category <span className="text-[hsl(var(--st-maroon))]">*</span>
                       </Label>
-                      <select
+                      <OptionSelect
                         id="category"
-                        className="h-10 w-full rounded-xl border border-[hsl(var(--st-border))] bg-white px-3 text-sm text-[hsl(var(--st-text))]"
+                        className="w-full min-w-0 text-sm"
                         value={category}
-                        onChange={(e) => setCategory(e.target.value)}
-                        required
-                      >
-                        {ALL_RESULT_CATEGORIES.map((code) => (
-                          <option key={code} value={code}>
-                            {code.replace(/_/g, " ")}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={(value) => setCategory(value)}
+                        options={ALL_RESULT_CATEGORIES.map((code) => ({
+                          value: code,
+                          label: code.replace(/_/g, " "),
+                        }))}
+                      />
                       <p className="text-[11px] st-muted">
                         Required for Medical Records / Administrator uploads. Department staff categories are assigned
                         automatically.
@@ -685,18 +682,13 @@ export default function UploadResultPage() {
                     <Label htmlFor="release" className="text-xs font-semibold text-[hsl(var(--st-muted))]">
                       Release Option <span className="text-[hsl(var(--st-maroon))]">*</span>
                     </Label>
-                    <select
+                    <OptionSelect
                       id="release"
-                      className="h-10 w-full rounded-xl border border-[hsl(var(--st-border))] bg-white px-3 text-sm text-[hsl(var(--st-text))]"
+                      className="w-full min-w-0 text-sm"
                       value={releaseOption}
-                      onChange={(e) => setReleaseOption(e.target.value)}
-                    >
-                      {RELEASE_OPTIONS.map((o) => (
-                        <option key={o.value} value={o.value}>
-                          {o.label}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(value) => setReleaseOption(value)}
+                      options={RELEASE_OPTIONS}
+                    />
                     <p className="text-[11px] st-muted">
                       Patient visibility follows this release option. Physician assignment does not approve or release
                       results.
@@ -708,12 +700,11 @@ export default function UploadResultPage() {
                       <Label htmlFor="schedDate" className="text-xs font-semibold text-[hsl(var(--st-muted))]">
                         Scheduled Release Date
                       </Label>
-                      <Input
+                      <DateField
                         id="schedDate"
-                        type="date"
-                        className="h-10 rounded-xl"
                         value={scheduledDate}
-                        onChange={(e) => setScheduledDate(e.target.value)}
+                        onChange={(value) => setScheduledDate(value)}
+                        className="w-full min-w-0 text-sm"
                       />
                     </div>
                   ) : null}
@@ -721,23 +712,26 @@ export default function UploadResultPage() {
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1.5">
                       <Label className="text-xs font-semibold text-[hsl(var(--st-muted))]">Date Performed</Label>
-                      <Input
-                        type="date"
-                        className="h-10 rounded-xl bg-[hsl(var(--st-cream))]"
-                        disabled
+                      <DateField
                         value=""
-                        title="Not stored by the current upload API"
+                        onChange={() => {}}
+                        disabled
+                        clearable={false}
+                        className="w-full min-w-0 bg-[hsl(var(--st-cream))] text-sm"
+                        placeholder="Not available"
+                        ariaLabel="Date performed"
                       />
                       <p className="text-[10px] st-muted">Not available</p>
                     </div>
                     <div className="space-y-1.5">
                       <Label className="text-xs font-semibold text-[hsl(var(--st-muted))]">Date Reported</Label>
-                      <Input
-                        type="date"
-                        className="h-10 rounded-xl bg-[hsl(var(--st-cream))]"
-                        disabled
+                      <DateField
                         value=""
-                        title="Not stored by the current upload API"
+                        onChange={() => {}}
+                        disabled
+                        clearable={false}
+                        className="w-full min-w-0 bg-[hsl(var(--st-cream))] text-sm"
+                        ariaLabel="Date reported"
                       />
                       <p className="text-[10px] st-muted">Not available</p>
                     </div>

@@ -338,12 +338,12 @@ test("code expiry shows on the print header, the email and the patient portal", 
 test("admin Results Management offers row checkboxes, select all and code expiry presets", () => {
   const page = read("artifacts/ace-results-portal/src/pages/admin/results.tsx");
   assert.match(page, /aria-label="Select all results on this page"/);
-  assert.match(page, /aria-label="Access code expiry"/);
+  assert.match(page, /ariaLabel="Access code expiry"/);
   for (const value of ["30", "15", "7", "3", "1", "custom", "none"]) {
     assert.match(page, new RegExp(`\\{ value: "${value}", label:`), value);
   }
   assert.match(page, /aria-label="Custom number of days"/);
-  assert.match(page, /<option value="all">ALL results<\/option>/);
+  assert.match(page, /\{ value: "all", label: "ALL results" \}/);
   assert.match(page, /allResults: true, durationDays/);
   assert.match(page, /\/api\/admin\/results\/access-code-expiry/);
   assert.doesNotMatch(page, /ADMIN_PENDING_RESULTS|portal-expiry/);

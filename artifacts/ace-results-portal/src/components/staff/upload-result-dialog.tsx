@@ -7,6 +7,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { OptionSelect } from "@/components/ui/option-select";
+import { DateField } from "@/components/ui/date-field";
 import {
   Dialog,
   DialogContent,
@@ -220,19 +222,13 @@ export function UploadResultDialog({
               <Label htmlFor="upload-category">
                 Category <span className="text-[hsl(var(--st-maroon))]">*</span>
               </Label>
-              <select
+              <OptionSelect
                 id="upload-category"
-                className="h-10 w-full rounded-xl border border-[hsl(var(--st-border))] bg-white px-3 text-sm"
+                className="w-full min-w-0"
                 value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                required
-              >
-                {ALL_RESULT_CATEGORIES.map((code) => (
-                  <option key={code} value={code}>
-                    {code.replace(/_/g, " ")}
-                  </option>
-                ))}
-              </select>
+                onChange={(value) => setCategory(value)}
+                options={ALL_RESULT_CATEGORIES.map((code) => ({ value: code, label: code.replace(/_/g, " ") }))}
+              />
             </div>
           ) : null}
 
@@ -321,20 +317,24 @@ export function UploadResultDialog({
 
           <div className="space-y-1.5">
             <Label htmlFor="upload-release">Release Option <span className="text-destructive">*</span></Label>
-            <select
+            <OptionSelect
               id="upload-release"
-              className="w-full border border-border rounded-md px-3 py-2 text-sm bg-background"
+              className="w-full min-w-0"
               value={releaseOption}
-              onChange={(e) => setReleaseOption(e.target.value)}
-            >
-              {RELEASE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-            </select>
+              onChange={(value) => setReleaseOption(value)}
+              options={RELEASE_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+            />
           </div>
 
           {releaseOption === "scheduled" && (
             <div className="space-y-1.5">
               <Label htmlFor="upload-sched">Scheduled Release Date</Label>
-              <Input id="upload-sched" type="date" value={scheduledDate} onChange={(e) => setScheduledDate(e.target.value)} />
+              <DateField
+                id="upload-sched"
+                value={scheduledDate}
+                onChange={(value) => setScheduledDate(value)}
+                className="w-full min-w-0"
+              />
             </div>
           )}
 

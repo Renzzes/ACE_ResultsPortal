@@ -3,6 +3,7 @@ import { useLocation } from "wouter";
 import { useCreatePatient, customFetch } from "@workspace/api-client-react";
 import { StaffLayout } from "@/components/layout/staff-layout";
 import { Button } from "@/components/ui/button";
+import { DateField } from "@/components/ui/date-field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -486,15 +487,14 @@ export default function NewPatientPage() {
                   <FieldLabel htmlFor="dob" required>
                     Date of Birth
                   </FieldLabel>
-                  <Input
+                  <DateField
                     id="dob"
-                    type="date"
-                    {...field("dateOfBirth")}
-                    readOnly={identityLocked}
-                    required
-                    aria-required="true"
+                    value={form.dateOfBirth}
+                    onChange={(value) => setForm((f) => ({ ...f, dateOfBirth: value }))}
+                    disabled={identityLocked}
+                    clearable={false}
                     max={new Date().toISOString().slice(0, 10)}
-                    className={fieldInputClass}
+                    className="h-9 w-full min-w-0"
                   />
                 </div>
                 {/* Sex omitted: not on ACE_ResultsPortal.patients or CreatePatientBody. */}

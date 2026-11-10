@@ -14,6 +14,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { OptionSelect } from "@/components/ui/option-select";
 import {
   createAnnouncement,
   deleteAnnouncement,
@@ -177,15 +178,17 @@ export default function AdminAnnouncementsPage() {
           <Textarea placeholder="Body" value={body} onChange={(e) => setBody(e.target.value)} rows={6} />
           <label className="block text-xs font-semibold text-[#66756C]">
             Priority
-            <select
-              className="mt-1 w-full rounded-md border border-[#E3E8E4] px-2 py-2 text-sm"
+            <OptionSelect
               value={priority}
-              onChange={(e) => setPriority(e.target.value)}
-            >
-              <option value="normal">Normal</option>
-              <option value="important">Important</option>
-              <option value="urgent">Urgent</option>
-            </select>
+              onChange={(value) => setPriority(value)}
+              className="mt-1 w-full min-w-0"
+              ariaLabel="Priority"
+              options={[
+                { value: "normal", label: "Normal" },
+                { value: "important", label: "Important" },
+                { value: "urgent", label: "Urgent" },
+              ]}
+            />
           </label>
           <div>
             <p className="text-xs font-semibold text-[#66756C] mb-2">Audience</p>

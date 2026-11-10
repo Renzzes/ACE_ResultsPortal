@@ -61,7 +61,7 @@ function toDateInput(d: Date): string {
   return `${d.getFullYear()}-${mm}-${dd}`;
 }
 
-/** First and last day of the selected month as <input type="date"> values. */
+/** First and last day of the selected month as ISO yyyy-MM-dd field values. */
 export function monthDateInputs(month: StaffMonth, now: Date = new Date()): { from: string; to: string } {
   const range = staffMonthRange(month, now);
   if (!range) return { from: "", to: "" };

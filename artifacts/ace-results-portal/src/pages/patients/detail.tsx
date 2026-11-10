@@ -17,6 +17,7 @@ import { StaffLayout } from "@/components/layout/staff-layout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { DateField } from "@/components/ui/date-field";
 import {
   Dialog,
   DialogContent,
@@ -488,6 +489,10 @@ export default function PatientDetailPage() {
   const handleSaveInfo = (e: React.FormEvent) => {
     e.preventDefault();
     if (!canEditInfo) return;
+    if (!form.dateOfBirth) {
+      toast({ title: "Date of birth is required.", variant: "destructive" });
+      return;
+    }
     updatePatient.mutate(
       {
         id: patientId,
@@ -1196,12 +1201,12 @@ export default function PatientDetailPage() {
               </div>
               <div className="space-y-1">
                 <Label htmlFor="edit-dob">Date of Birth</Label>
-                <Input
+                <DateField
                   id="edit-dob"
-                  type="date"
                   value={form.dateOfBirth}
-                  onChange={(e) => setForm((f) => ({ ...f, dateOfBirth: e.target.value }))}
-                  required
+                  onChange={(value) => setForm((f) => ({ ...f, dateOfBirth: value }))}
+                  clearable={false}
+                  className="w-full"
                 />
               </div>
               <div className="space-y-1">

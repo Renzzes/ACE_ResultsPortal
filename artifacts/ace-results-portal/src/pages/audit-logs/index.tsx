@@ -5,6 +5,8 @@ import { mayRequestAuditOrArchive } from "@/lib/workflow-stability";
 import { StaffLayout } from "@/components/layout/staff-layout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { OptionSelect } from "@/components/ui/option-select";
+import { DateField } from "@/components/ui/date-field";
 
 const ACTION_STYLES: Record<string, string> = {
   login: "bg-blue-100 text-blue-800",
@@ -56,14 +58,16 @@ export default function AuditLogsPage() {
 
         {/* Filters */}
         <div className="flex flex-wrap gap-3">
-          <select
-            className="border border-border rounded-md px-3 py-2 text-sm bg-background"
+          <OptionSelect
+            className="min-w-0 text-sm"
             value={action}
-            onChange={(e) => { setAction(e.target.value); setPage(1); }}
-          >
-            <option value="">All Actions</option>
-            {ACTIONS.map(a => <option key={a} value={a}>{ACTION_LABELS[a]}</option>)}
-          </select>
+            onChange={(value) => { setAction(value); setPage(1); }}
+            ariaLabel="Action"
+            options={[
+              { value: "", label: "All Actions" },
+              ...ACTIONS.map((a) => ({ value: a, label: ACTION_LABELS[a] })),
+            ]}
+          />
           <Input
             placeholder="Patient HIS ID..."
             value={patientId}
@@ -71,9 +75,9 @@ export default function AuditLogsPage() {
             onChange={(e) => { setPatientId(e.target.value); setPage(1); }}
           />
           <div className="flex items-center gap-2">
-            <Input type="date" value={dateFrom} onChange={(e) => { setDateFrom(e.target.value); setPage(1); }} className="w-36 text-sm" />
+            <DateField value={dateFrom} onChange={(value) => { setDateFrom(value); setPage(1); }} className="w-36 min-w-0 text-sm" ariaLabel="From date" />
             <span className="text-muted-foreground text-sm">to</span>
-            <Input type="date" value={dateTo} onChange={(e) => { setDateTo(e.target.value); setPage(1); }} className="w-36 text-sm" />
+            <DateField value={dateTo} onChange={(value) => { setDateTo(value); setPage(1); }} className="w-36 min-w-0 text-sm" ariaLabel="To date" />
           </div>
           {(action || patientId || dateFrom || dateTo) && (
             <Button variant="ghost" size="sm" onClick={() => { setAction(""); setPatientId(""); setDateFrom(""); setDateTo(""); setPage(1); }}>

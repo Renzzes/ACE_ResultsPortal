@@ -10,6 +10,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/doctor/shared";
+import { DateField } from "@/components/ui/date-field";
+import { OptionSelect } from "@/components/ui/option-select";
 import { useAuth } from "@/lib/auth";
 import {
   ChevronLeft,
@@ -283,22 +285,20 @@ export default function PhysicianPaymentsPage() {
         <div className="doc-card flex flex-shrink-0 flex-col gap-2 rounded-2xl px-3 py-3 sm:px-4 lg:flex-row lg:flex-wrap lg:items-center">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-semibold doc-muted">Date range</span>
-            <input
-              type="date"
+            <DateField
               value={from}
               max={to}
-              onChange={(event) => setFrom(event.target.value)}
-              className="h-10 rounded-xl border border-[hsl(var(--doc-border))] bg-white px-3 text-sm"
-              aria-label="From date"
+              clearable={false}
+              ariaLabel="From date"
+              onChange={setFrom}
             />
             <span className="text-xs doc-muted">to</span>
-            <input
-              type="date"
+            <DateField
               value={to}
               min={from}
-              onChange={(event) => setTo(event.target.value)}
-              className="h-10 rounded-xl border border-[hsl(var(--doc-border))] bg-white px-3 text-sm"
-              aria-label="To date"
+              clearable={false}
+              ariaLabel="To date"
+              onChange={setTo}
             />
             <Button
               type="button"
@@ -329,18 +329,15 @@ export default function PhysicianPaymentsPage() {
               <ChevronRight className="h-4 w-4" />
             </Button>
           </div>
-          <select
+          <OptionSelect
+            ariaLabel="Payment status filter"
             value={status}
-            onChange={(event) => setStatus(event.target.value as typeof status)}
-            className="h-10 rounded-xl border border-[hsl(var(--doc-border))] bg-white px-3 text-sm"
-            aria-label="Payment status filter"
-          >
-            {PAYMENT_STATUS_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
+            onChange={(value) => setStatus(value as typeof status)}
+            options={PAYMENT_STATUS_OPTIONS.map((option) => ({
+              value: option.value,
+              label: option.label,
+            }))}
+          />
           <div className="relative min-w-0 flex-1 lg:min-w-[12rem]">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[hsl(var(--doc-muted))]" />
             <input
@@ -568,18 +565,16 @@ export default function PhysicianPaymentsPage() {
                 >
                   <ChevronRight className="h-4 w-4" />
                 </Button>
-                <select
+                <OptionSelect
+                  ariaLabel="Rows per page"
+                  className="h-8 min-w-[6.5rem] rounded-lg px-2 text-xs"
                   value={String(pageSize)}
-                  onChange={(event) => setPageSize(Number(event.target.value))}
-                  className="h-8 rounded-lg border border-[hsl(var(--doc-border))] bg-white px-2 text-xs"
-                  aria-label="Rows per page"
-                >
-                  {PAGE_SIZES.map((size) => (
-                    <option key={size} value={size}>
-                      {size} / page
-                    </option>
-                  ))}
-                </select>
+                  onChange={(value) => setPageSize(Number(value))}
+                  options={PAGE_SIZES.map((size) => ({
+                    value: String(size),
+                    label: `${size} / page`,
+                  }))}
+                />
               </div>
             </div>
           </section>

@@ -8,6 +8,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
+import { OptionSelect } from "@/components/ui/option-select";
 import { SchedulerDoctorPicker } from "@/components/admin/scheduler-doctor-picker";
 import { HisDoctorPicker } from "@/components/admin/his-doctor-picker";
 
@@ -154,22 +155,17 @@ export function AccountFormDialog({
           {kind === "staff" ? (
             <label className="block">
               <span className="mb-1 block text-[12px] font-medium text-[#17221D]">Department</span>
-              <select
-                className="h-10 w-full rounded-md border border-[#DDE5E0] bg-white px-3 text-sm"
+              <OptionSelect
+                className="h-10 w-full min-w-0"
                 value={form.role}
-                onChange={(event) => update("role", event.target.value)}
-                required
-              >
-                {options.length === 0 ? (
-                  <option value="">No departments — add one in Admin → Departments</option>
-                ) : (
-                  options.map((role) => (
-                    <option key={role.value} value={role.value}>
-                      {role.label}
-                    </option>
-                  ))
-                )}
-              </select>
+                onChange={(value) => update("role", value)}
+                ariaLabel="Department"
+                options={
+                  options.length === 0
+                    ? [{ value: "", label: "No departments — add one in Admin → Departments", disabled: true }]
+                    : options
+                }
+              />
             </label>
           ) : null}
           {mode === "create" ? (

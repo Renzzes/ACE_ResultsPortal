@@ -14,6 +14,8 @@ import {
 import { StaffLayout } from "@/components/layout/staff-layout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { OptionSelect } from "@/components/ui/option-select";
+import { DateField } from "@/components/ui/date-field";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -343,52 +345,48 @@ export default function ResultsPage() {
             />
           </div>
           <div className="grid grid-cols-2 gap-2 sm:contents">
-            <select
-              className="h-11 w-full rounded-xl border border-[hsl(var(--st-border))] bg-white px-3 text-sm text-[hsl(var(--st-text))] sm:h-10 sm:w-auto"
+            <OptionSelect
+              className="h-11 w-full min-w-0 text-sm sm:h-10 sm:w-auto"
               value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              aria-label="Filter by category"
-            >
-              <option value="">All Categories</option>
-              {allowedCategories.map((c) => (
-                <option key={c} value={c}>
-                  {CATEGORY_LABELS[c]}
-                </option>
-              ))}
-            </select>
-            <select
-              className="h-11 w-full rounded-xl border border-[hsl(var(--st-border))] bg-white px-3 text-sm text-[hsl(var(--st-text))] sm:h-10 sm:w-auto"
+              onChange={(value) => setCategory(value)}
+              ariaLabel="Filter by category"
+              options={[
+                { value: "", label: "All Categories" },
+                ...allowedCategories.map((c) => ({ value: c, label: CATEGORY_LABELS[c] })),
+              ]}
+            />
+            <OptionSelect
+              className="h-11 w-full min-w-0 text-sm sm:h-10 sm:w-auto"
               value={status}
-              onChange={(e) => setStatus(e.target.value)}
-              aria-label="Filter by status"
-            >
-              <option value="">All Statuses</option>
-              <option value="pending">Pending</option>
-              <option value="released">Released</option>
-              <option value="archived">Archived</option>
-            </select>
+              onChange={(value) => setStatus(value)}
+              ariaLabel="Filter by status"
+              options={[
+                { value: "", label: "All Statuses" },
+                { value: "pending", label: "Pending" },
+                { value: "released", label: "Released" },
+                { value: "archived", label: "Archived" },
+              ]}
+            />
           </div>
           <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 sm:contents">
-            <Input
-              type="date"
+            <DateField
               value={dateFrom}
-              onChange={(e) => {
-                setDateFrom(e.target.value);
+              onChange={(value) => {
+                setDateFrom(value);
                 storedMonth.onChange(null);
               }}
-              className="h-11 w-full min-w-0 rounded-xl sm:h-10 sm:w-[9.5rem]"
-              aria-label="Date from"
+              className="h-11 w-full min-w-0 text-sm sm:h-10 sm:w-[9.5rem]"
+              ariaLabel="Date from"
             />
             <span className="text-center text-sm st-muted">to</span>
-            <Input
-              type="date"
+            <DateField
               value={dateTo}
-              onChange={(e) => {
-                setDateTo(e.target.value);
+              onChange={(value) => {
+                setDateTo(value);
                 storedMonth.onChange(null);
               }}
-              className="h-11 w-full min-w-0 rounded-xl sm:h-10 sm:w-[9.5rem]"
-              aria-label="Date to"
+              className="h-11 w-full min-w-0 text-sm sm:h-10 sm:w-[9.5rem]"
+              ariaLabel="Date to"
             />
           </div>
           <Button
@@ -644,17 +642,13 @@ export default function ResultsPage() {
                 <div className="flex flex-wrap items-center gap-3">
                   <label className="flex items-center gap-2 text-sm st-muted">
                     Rows per page
-                    <select
-                      className="h-9 rounded-xl border border-[hsl(var(--st-border))] bg-white px-2 text-sm"
-                      value={pageSize}
-                      onChange={(e) => setPageSize(Number(e.target.value))}
-                    >
-                      {[10, 20, 50].map((n) => (
-                        <option key={n} value={n}>
-                          {n}
-                        </option>
-                      ))}
-                    </select>
+                    <OptionSelect
+                      className="h-9 min-w-0 px-2 text-sm"
+                      value={String(pageSize)}
+                      onChange={(value) => setPageSize(Number(value))}
+                      ariaLabel="Rows per page"
+                      options={[10, 20, 50].map((n) => ({ value: String(n), label: String(n) }))}
+                    />
                   </label>
                   <div className="flex items-center gap-1">
                     <Button

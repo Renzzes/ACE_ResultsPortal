@@ -44,6 +44,7 @@ import {
   type StaffPatientRow,
 } from "@/lib/staff-patients-api";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { OptionSelect } from "@/components/ui/option-select";
 
 type ResultsFilter = "all" | "with" | "without";
 type PhysicianFilter = "all" | "with" | "without";
@@ -646,15 +647,13 @@ export default function PatientsPage() {
                 <div className="flex flex-wrap items-center gap-3">
                   <label className="flex items-center gap-2 text-sm st-muted">
                     Rows per page
-                    <select
-                      className="h-9 rounded-xl border border-[hsl(var(--st-border))] bg-white px-2 text-sm text-[hsl(var(--st-text))]"
-                      value={pageSize}
-                      onChange={(e) => setPageSize(Number(e.target.value))}
-                    >
-                      {[10, 20, 50].map((n) => (
-                        <option key={n} value={n}>{n}</option>
-                      ))}
-                    </select>
+                    <OptionSelect
+                      className="h-9 min-w-0 px-2"
+                      value={String(pageSize)}
+                      onChange={(value) => setPageSize(Number(value))}
+                      ariaLabel="Rows per page"
+                      options={[10, 20, 50].map((n) => ({ value: String(n), label: String(n) }))}
+                    />
                   </label>
                   <div className="flex items-center gap-1">
                     <Button
