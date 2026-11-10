@@ -1,6 +1,7 @@
 /**
- * The admin Announcement page keeps a history list, and every row can be reused
- * as the starting point for a new announcement. Source-text assertions only.
+ * Reuse in the admin announcement history must update the announcement it came
+ * from, and Remove must withdraw it — never leave the audience with duplicates.
+ * Source-text assertions only; no database connection.
  */
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -24,50 +25,92 @@ function between(source: string, start: string, end: string): string {
   return slice.slice(0, to);
 }
 
-const page = read("artifacts/ace-results-portal/src/pages/admin/announcements.tsx");
+const route = read("artifacts/api-server/src/routes/announcements.ts");
+const announcementsRepo = read("lib/db/src/repos/announcements.ts");
+const notificationsRepo = read("lib/db/src/repos/notifications.ts");
 const commsApi = read("artifacts/ace-results-portal/src/lib/comms-api.ts");
+const page = read("artifacts/ace-results-portal/src/pages/admin/announcements.tsx");
+const spec = read("lib/api-spec/openapi.yaml");
 
 test("the history list covers drafts and published announcements", () => {
   assert.match(page, /queryKey: \["announcements-admin"\]/);
   assert.match(page, /fetchAnnouncements\(\{ includeDrafts: true, page: 1, limit: 50 \}\)/);
   assert.match(commsApi, /params\?: \{ includeDrafts\?: boolean; page\?: number; limit\?: number \}/);
-  assert.match(commsApi, /if \(params\?\.limit\) q\.set\("limit", String\(params\.limit\)\)/);
   assert.match(page, /History/);
 });
 
-test("reuse copies the stored announcement into the create form", () => {
-  const reuse = between(page, "const reuse = (item: Announcement)", "const submit = () =>");
-  assert.match(reuse, /setTitle\(item\.title\)/);
-  assert.match(reuse, /setBody\(item\.body\)/);
-  assert.match(reuse, /setPriority\(item\.priority\)/);
-  assert.match(reuse, /setSelectedTargets\(targetKeysOf\(item\.targets\)\)/);
-  assert.match(reuse, /setReusedFrom\(item\.id\)/);
-  // Department audiences must come back as the same checkbox, not as a role.
-  const mapper = between(page, "function targetKeysOf", "export default function");
-  assert.match(mapper, /o\.targetType === t\.targetType/);
-  assert.match(mapper, /o\.targetValue === t\.targetValue/);
+test("reuse edits the stored row instead of inserting a second announcement", () => {
+  const revise = between(route, 'router.post("/announcements/:id/revise"', "router.delete(\"/announcements/:id\"");
+  assert.match(revise, /canManageAnnouncements\(req\.user!\.role\)/);
+  assert.match(revise, /announcementsRepo\.reviseAnnouncement\(id, \{ title, body, priority, expiresAt \}, tx\)/);
+  assert.doesNotMatch(revise, /insertAnnouncement\(/);
+  assert.doesNotMatch(revise, /announcementsRepo\.deleteAnnouncement\(/);
+  // Reuse is a client-side prefill plus one call: no recipient is ever supplied by the caller.
+  assert.doesNotMatch(revise, /req\.body\.(recipient|recipientUserId)/);
+  assert.match(revise, /announcement_revised id=\$\{row\.id\}/);
 });
 
-test("reuse never publishes anything on its own", () => {
+test("a revision is re-delivered once, after the previous copies are withdrawn", () => {
+  const revise = between(route, 'router.post("/announcements/:id/revise"', "router.delete(\"/announcements/:id\"");
+  assert.ok(
+    revise.indexOf("deleteByEntity(") < revise.indexOf("insertNotificationsDeduped("),
+    "the old notifications must be withdrawn before the new ones are issued",
+  );
+  assert.match(revise, /deleteByEntity\("announcement", "announcement", id, tx\)/);
+  // Drafts have no audience yet, so only a published row is re-broadcast.
+  assert.match(revise, /if \(row\.isPublished\) \{/);
+  assert.match(revise, /resolveAudienceUserIds\(targets\)/);
+});
+
+test("the revise statement drops the draft-only guard and keeps published state", () => {
+  const sql = between(announcementsRepo, "export async function reviseAnnouncement", "export async function deleteAnnouncement");
+  assert.match(sql, /UPDATE dbo\.announcements/);
+  assert.match(sql, /WHERE id = @id/);
+  assert.doesNotMatch(sql, /is_published = 0/);
+  assert.match(sql, /published_at = CASE WHEN is_published = 1 THEN SYSDATETIMEOFFSET\(\) ELSE published_at END/);
+  // Every value is bound; nothing is interpolated into the statement.
+  assert.doesNotMatch(sql, /\$\{/);
+  assert.match(sql, /\.input\("id", sql\.Int, id\)/);
+});
+
+test("remove withdraws the announcement and the notices already sent", () => {
+  const del = between(route, 'router.delete("/announcements/:id"', "router.post(\"/announcements/:id/publish\"");
+  assert.match(del, /canManageAnnouncements\(req\.user!\.role\)/);
+  assert.ok(
+    del.indexOf("deleteByEntity(") < del.indexOf("deleteAnnouncement("),
+    "notifications are withdrawn first so nothing is left pointing at a deleted row",
+  );
+  assert.match(del, /action: "delete"/);
+  assert.match(del, /announcement_deleted id=\$\{id\}/);
+  const repoDelete = between(announcementsRepo, "export async function deleteAnnouncement", "export async function publishAnnouncement");
+  assert.match(repoDelete, /DELETE FROM dbo\.announcements OUTPUT DELETED\.id WHERE id = @id/);
+  const repoNotifications = between(notificationsRepo, "export async function deleteByEntity", "export async function listNotificationsForUser");
+  assert.match(repoNotifications, /WHERE type = @type AND entity_type = @entityType AND entity_id = @entityId/);
+  assert.doesNotMatch(repoNotifications, /\$\{/);
+});
+
+test("the form chooses the endpoint from edit mode and never deletes without a confirmation", () => {
+  assert.match(page, /const \[editingId, setEditingId\] = useState<number \| null>\(null\)/);
+  assert.match(
+    page,
+    /if \(editingId === null\) createMut\.mutate\(draft\);\s*\r?\n\s*else reviseMut\.mutate\(draft\);/,
+  );
+  assert.match(page, /mutationFn: \(draft: Draft\) => reviseAnnouncement\(editingId as number, draft\)/);
+  assert.match(page, /\{editingId === null \? "Save draft" : "Update announcement"\}/);
+  // Reuse only fills the form.
   const reuse = between(page, "const reuse = (item: Announcement)", "const submit = () =>");
   assert.doesNotMatch(reuse, /\.mutate\(/);
-  assert.doesNotMatch(reuse, /fetch\(/);
-  // Only the operator's Save draft click sends the create request.
-  const submit = between(page, "const submit = () =>", "const items: Announcement\[\]");
-  assert.match(submit, /createMut\.mutate\(\{ title: title\.trim\(\)/);
+  // Remove asks first: the button opens the dialog, the action mutates.
+  assert.match(page, /onClick=\{\(\) => setRemoveTarget\(item\)\}/);
+  assert.match(page, /<AlertDialog open=\{removeTarget !== null\}/);
+  assert.equal(page.match(/removeMut\.mutate\(/g)?.length, 1);
+  assert.match(page, /onClick=\{\(\) => removeTarget && removeMut\.mutate\(removeTarget\.id\)\}/);
 });
 
-test("every history row offers Reuse, drafts and published alike", () => {
-  const rows = between(page, "{items.map((item) =>", "</section>");
-  assert.match(rows, /onClick=\{\(\) => reuse\(item\)\}/);
-  assert.match(rows, /Reuse/);
-  // Publish stays draft-only, so the Reuse button cannot be inside that guard.
-  assert.match(rows, /!item\.isPublished \?\s*\(\s*<Button/);
-});
-
-test("the form says which announcement was reused and forgets it after saving", () => {
-  assert.match(page, /\{reusedFrom !== null \?/);
-  assert.match(page, /Reused from announcement #\{reusedFrom\}/);
-  const onSuccess = between(page, "mutationFn: createAnnouncement", "const publishMut");
-  assert.match(onSuccess, /setReusedFrom\(null\)/);
+test("revise and remove are documented", () => {
+  assert.match(spec, /  \/announcements\/\{id\}\/revise:/);
+  assert.match(spec, /operationId: reviseAnnouncement/);
+  assert.match(spec, /operationId: deleteAnnouncement/);
+  assert.match(commsApi, /`\/api\/announcements\/\$\{id\}\/revise`/);
+  assert.match(commsApi, /method: "DELETE"/);
 });

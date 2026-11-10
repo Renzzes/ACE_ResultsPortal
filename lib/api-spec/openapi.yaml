@@ -3370,6 +3370,64 @@ paths:
           description: Updated announcement
         "403":
           $ref: "#/components/responses/Forbidden"
+    delete:
+      operationId: deleteAnnouncement
+      tags: [announcements]
+      summary: Withdraw an announcement and its delivered notifications (super_admin)
+      description: |
+        Deletes the announcement row (targets cascade) and every notification whose
+        entity_type is announcement with this entity_id, so recipients stop seeing it.
+      security:
+        - staffBearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Announcement removed
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /announcements/{id}/revise:
+    post:
+      operationId: reviseAnnouncement
+      tags: [announcements]
+      summary: Reuse an announcement by updating it in place (super_admin)
+      description: |
+        Used by the Reuse button in the admin history list. It overwrites the same row
+        rather than inserting a second announcement, then withdraws that announcement's
+        notifications and re-issues them to the new audience, so an updated notice is
+        delivered again without creating duplicates.
+      security:
+        - staffBearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAnnouncementRequest"
+      responses:
+        "200":
+          description: Revised announcement
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          description: Audience type not supported by this database (migration 009)
 
   /announcements/{id}/publish:
     post:

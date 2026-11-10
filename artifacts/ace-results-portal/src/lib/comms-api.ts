@@ -322,6 +322,27 @@ export async function publishAnnouncement(id: number) {
   return customFetch<Announcement>(`/api/announcements/${id}/publish`, { method: "POST" });
 }
 
+/** Reuse: overwrite the announcement it came from instead of creating a second one. */
+export async function reviseAnnouncement(id: number, body: {
+  title: string;
+  body: string;
+  priority: string;
+  targets: Array<{ targetType: string; targetValue?: string | null }>;
+  expiresAt?: string | null;
+}) {
+  return customFetch<Announcement>(`/api/announcements/${id}/revise`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export async function deleteAnnouncement(id: number) {
+  return customFetch<{ id: number; withdrawnNotifications: number }>(`/api/announcements/${id}`, {
+    method: "DELETE",
+  });
+}
+
 /** An announcement addressed to this user that they have not closed yet. */
 export type PendingAnnouncement = {
   announcementId: number;

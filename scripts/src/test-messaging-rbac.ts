@@ -84,7 +84,7 @@ test("the CHECK constraint body is read the way SQL Server stores it", () => {
 test("an audience the database cannot store is named before SQL Server rejects it", () => {
   const route = read("artifacts/api-server/src/routes/announcements.ts");
   assert.match(route, /async function unsupportedTargetTypes\(/);
-  assert.equal(route.match(/await unsupportedTargetTypes\(/g)?.length, 2);
+  assert.equal(route.match(/await unsupportedTargetTypes\(/g)?.length, 3);
   assert.match(
     route,
     /Run docs\/migration\/sql\/009_announcement_target_patients\.sql against ACE_ResultsPortal/,
@@ -94,11 +94,13 @@ test("an audience the database cannot store is named before SQL Server rejects i
   assert.ok(create.indexOf("unsupportedTargetTypes(") < create.indexOf("insertAnnouncement("));
   const edit = section(route, 'router.patch("/announcements/:id"');
   assert.ok(edit.indexOf("unsupportedTargetTypes(") < edit.indexOf("updateAnnouncement("));
+  const revise = section(route, 'router.post("/announcements/:id/revise"');
+  assert.ok(revise.indexOf("unsupportedTargetTypes(") < revise.indexOf("reviseAnnouncement("));
   assert.doesNotMatch(create, /req\.query\.(database|table|schema|sql)/);
 });
 
 test("the admin is told why a draft could not be saved", () => {
   const page = read("artifacts/ace-results-portal/src/pages/admin/announcements.tsx");
-  assert.match(page, /apiError\(createMut\.error, "Could not save announcement\."\)/);
+  assert.match(page, /apiError\(formError, "Could not save announcement\."\)/);
   assert.match(page, /data\?\.error/);
 });

@@ -1,13 +1,25 @@
 import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AdminLayout } from "@/components/layout/admin-layout";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
   createAnnouncement,
+  deleteAnnouncement,
   fetchAnnouncements,
   publishAnnouncement,
+  reviseAnnouncement,
   type Announcement,
 } from "@/lib/comms-api";
 import { formatRelativeTime } from "@/lib/notification-utils";
@@ -20,6 +32,13 @@ const TARGET_OPTIONS = [
   { key: "radiology", label: "Radiology", targetType: "department" as const, targetValue: "radiology" },
   { key: "medical_records", label: "Medical Records", targetType: "department" as const, targetValue: "medical_records" },
 ];
+
+type Draft = {
+  title: string;
+  body: string;
+  priority: string;
+  targets: Array<{ targetType: string; targetValue: string | null }>;
+};
 
 function apiError(err: unknown, fallback: string): string {
   if (err && typeof err === "object" && "data" in err) {
@@ -51,22 +70,41 @@ export default function AdminAnnouncementsPage() {
   const [body, setBody] = useState("");
   const [priority, setPriority] = useState("normal");
   const [selectedTargets, setSelectedTargets] = useState<string[]>(["all_staff"]);
-  const [reusedFrom, setReusedFrom] = useState<number | null>(null);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [removeTarget, setRemoveTarget] = useState<Announcement | null>(null);
 
   const listQuery = useQuery({
     queryKey: ["announcements-admin"],
     queryFn: () => fetchAnnouncements({ includeDrafts: true, page: 1, limit: 50 }),
   });
 
+  const resetForm = () => {
+    setTitle("");
+    setBody("");
+    setPriority("normal");
+    setSelectedTargets(["all_staff"]);
+    setEditingId(null);
+  };
+
+  const invalidateLists = () => {
+    void queryClient.invalidateQueries({ queryKey: ["announcements-admin"] });
+    void queryClient.invalidateQueries({ queryKey: ["announcement-prompt"] });
+    void queryClient.invalidateQueries({ queryKey: ["notifications-unread"] });
+  };
+
   const createMut = useMutation({
     mutationFn: createAnnouncement,
     onSuccess: () => {
-      setTitle("");
-      setBody("");
-      setPriority("normal");
-      setSelectedTargets(["all_staff"]);
-      setReusedFrom(null);
+      resetForm();
       void queryClient.invalidateQueries({ queryKey: ["announcements-admin"] });
+    },
+  });
+
+  const reviseMut = useMutation({
+    mutationFn: (draft: Draft) => reviseAnnouncement(editingId as number, draft),
+    onSuccess: () => {
+      resetForm();
+      invalidateLists();
     },
   });
 
@@ -75,6 +113,14 @@ export default function AdminAnnouncementsPage() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["announcements-admin"] });
       void queryClient.invalidateQueries({ queryKey: ["notifications-unread"] });
+    },
+  });
+
+  const removeMut = useMutation({
+    mutationFn: deleteAnnouncement,
+    onSuccess: () => {
+      setRemoveTarget(null);
+      invalidateLists();
     },
   });
 
@@ -89,7 +135,7 @@ export default function AdminAnnouncementsPage() {
     setBody(item.body);
     setPriority(item.priority);
     setSelectedTargets(targetKeysOf(item.targets));
-    setReusedFrom(item.id);
+    setEditingId(item.id);
     titleRef.current?.focus();
   };
 
@@ -99,19 +145,26 @@ export default function AdminAnnouncementsPage() {
       targetValue: o.targetValue,
     }));
     if (!title.trim() || !body.trim() || targets.length === 0) return;
-    createMut.mutate({ title: title.trim(), body: body.trim(), priority, targets });
+    const draft: Draft = { title: title.trim(), body: body.trim(), priority, targets };
+    if (editingId === null) createMut.mutate(draft);
+    else reviseMut.mutate(draft);
   };
 
   const items: Announcement[] = listQuery.data?.data ?? [];
+  const formError = createMut.error ?? reviseMut.error;
+  const isBusy = createMut.isPending || reviseMut.isPending;
 
   return (
     <AdminLayout title="Announcements" subtitle="Publish operational notices to staff, physicians, and patients.">
       <div className="grid gap-4 lg:grid-cols-[minmax(0,22rem)_1fr]">
         <section className="ad-card rounded-xl p-4 space-y-3">
-          <h2 className="text-sm font-bold text-[#0F3D2E]">Create announcement</h2>
-          {reusedFrom !== null ? (
+          <h2 className="text-sm font-bold text-[#0F3D2E]">
+            {editingId === null ? "Create announcement" : `Edit announcement #${editingId}`}
+          </h2>
+          {editingId !== null ? (
             <p className="rounded-md bg-[#F1F6F2] px-2 py-1 text-[11px] text-[#1F6B45]">
-              Reused from announcement #{reusedFrom}. Review it, then save as a new draft.
+              Saving updates this announcement in place and re-sends it to its audience. No second copy is
+              created.
             </p>
           ) : null}
           <Input
@@ -149,30 +202,40 @@ export default function AdminAnnouncementsPage() {
               ))}
             </div>
           </div>
-          {createMut.isError ? (
-            <p className="text-xs text-[#8B3A46]">{apiError(createMut.error, "Could not save announcement.")}</p>
+          {formError ? (
+            <p className="text-xs text-[#8B3A46]">{apiError(formError, "Could not save announcement.")}</p>
           ) : null}
           <Button
             type="button"
             className="w-full bg-[#1F6B45] text-white hover:bg-[#185536]"
-            disabled={createMut.isPending || !title.trim() || !body.trim() || selectedTargets.length === 0}
+            disabled={isBusy || !title.trim() || !body.trim() || selectedTargets.length === 0}
             onClick={submit}
           >
-            Save draft
+            {editingId === null ? "Save draft" : "Update announcement"}
           </Button>
+          {editingId !== null ? (
+            <Button type="button" variant="ghost" className="w-full" onClick={resetForm}>
+              Discard and start a new one
+            </Button>
+          ) : null}
         </section>
 
         <section className="ad-card rounded-xl overflow-hidden">
           <div className="border-b border-[#E3E8E4] px-4 py-3">
             <h2 className="text-sm font-bold text-[#0F3D2E]">History</h2>
             <p className="text-[11px] text-[#66756C]">
-              Newest first — {items.length} of {listQuery.data?.total ?? items.length} shown. Reuse copies an
-              announcement into the form on the left.
+              Newest first — {items.length} of {listQuery.data?.total ?? items.length} shown. Reuse edits that
+              announcement instead of adding a duplicate; Remove withdraws it for everyone.
             </p>
           </div>
           {listQuery.isLoading ? <p className="px-4 py-6 text-sm text-[#66756C]">Loading…</p> : null}
           {listQuery.isError ? (
             <p className="px-4 py-6 text-sm text-[#66756C]">Unable to load announcements.</p>
+          ) : null}
+          {removeMut.isError ? (
+            <p className="px-4 py-2 text-sm text-[#8B3A46]">
+              {apiError(removeMut.error, "Could not remove the announcement.")}
+            </p>
           ) : null}
           {!listQuery.isLoading && !listQuery.isError && items.length === 0 ? (
             <p className="px-4 py-10 text-center text-sm text-[#66756C]">No announcements.</p>
@@ -194,15 +257,27 @@ export default function AdminAnnouncementsPage() {
                     </p>
                   </div>
                   <div className="flex flex-col items-end gap-2">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="border-[#1F6B45] text-[#1F6B45]"
-                      onClick={() => reuse(item)}
-                    >
-                      Reuse
-                    </Button>
+                    <div className="flex gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="border-[#1F6B45] text-[#1F6B45]"
+                        onClick={() => reuse(item)}
+                      >
+                        Reuse
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="border-[#8B3A46] text-[#8B3A46]"
+                        disabled={removeMut.isPending}
+                        onClick={() => setRemoveTarget(item)}
+                      >
+                        Remove
+                      </Button>
+                    </div>
                     {!item.isPublished ? (
                       <Button
                         type="button"
@@ -221,6 +296,26 @@ export default function AdminAnnouncementsPage() {
           </ul>
         </section>
       </div>
+
+      <AlertDialog open={removeTarget !== null} onOpenChange={(open) => !open && setRemoveTarget(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove this announcement?</AlertDialogTitle>
+            <AlertDialogDescription>
+              "{removeTarget?.title}" and the notices already sent for it are withdrawn for every recipient.
+              This cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => removeTarget && removeMut.mutate(removeTarget.id)}
+            >
+              Remove
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </AdminLayout>
   );
 }

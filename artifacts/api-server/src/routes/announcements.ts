@@ -25,6 +25,65 @@ async function unsupportedTargetTypes(
   return targets.map((t) => t.targetType).filter((t) => !allowed.includes(t));
 }
 
+type ParsedTarget = { targetType: AnnouncementTargetType; targetValue: string | null };
+
+type AnnouncementInput = {
+  title: string;
+  body: string;
+  priority: NotificationPriority;
+  expiresAt: Date | null;
+  targets: ParsedTarget[];
+};
+
+const TARGET_TYPES: AnnouncementTargetType[] = [
+  "all_staff",
+  "all_physicians",
+  "department",
+  "all_patients",
+];
+
+function parseTargets(raw: unknown): { targets?: ParsedTarget[]; error?: string } {
+  if (!Array.isArray(raw) || raw.length === 0) return { error: "At least one target is required" };
+  const targets: ParsedTarget[] = [];
+  for (const entry of raw as Array<{ targetType?: unknown; targetValue?: unknown }>) {
+    const targetType = String(entry.targetType ?? "") as AnnouncementTargetType;
+    if (!TARGET_TYPES.includes(targetType)) return { error: "Invalid target type" };
+    const targetValue = entry.targetValue == null ? null : String(entry.targetValue).trim();
+    if (targetType === "department" && !targetValue) {
+      return { error: "department target requires targetValue" };
+    }
+    targets.push({ targetType, targetValue });
+  }
+  return { targets };
+}
+
+/**
+ * Create and Reuse share one validator, so a reused announcement is held to the
+ * same rules as a new one instead of slipping through with a stale payload.
+ */
+function parseAnnouncementInput(
+  raw: unknown,
+): { input?: AnnouncementInput; error?: string } {
+  const source = (raw ?? {}) as Record<string, unknown>;
+  const title = String(source.title ?? "").trim();
+  const body = String(source.body ?? "").trim();
+  const priority = (String(source.priority ?? "normal") as NotificationPriority) || "normal";
+  if (!title || title.length > 255 || !body) return { error: "title and body are required" };
+  if (!["normal", "important", "urgent"].includes(priority)) return { error: "Invalid priority" };
+  const parsed = parseTargets(source.targets);
+  if (!parsed.targets) return { error: parsed.error ?? "At least one target is required" };
+  const expiresAt = source.expiresAt ? new Date(String(source.expiresAt)) : null;
+  return {
+    input: {
+      title,
+      body,
+      priority,
+      expiresAt: expiresAt && !Number.isNaN(expiresAt.getTime()) ? expiresAt : null,
+      targets: parsed.targets,
+    },
+  };
+}
+
 function formatAnnouncement(
   a: Awaited<ReturnType<typeof announcementsRepo.findAnnouncementById>>,
   targets: Awaited<ReturnType<typeof announcementsRepo.listTargets>> = [],
@@ -110,39 +169,12 @@ router.post("/announcements", requireAuth, async (req, res): Promise<void> => {
     return;
   }
 
-  const title = String(req.body?.title ?? "").trim();
-  const body = String(req.body?.body ?? "").trim();
-  const priority = (String(req.body?.priority ?? "normal") as NotificationPriority) || "normal";
-  const targetsRaw = Array.isArray(req.body?.targets) ? req.body.targets : [];
-  const expiresAt = req.body?.expiresAt ? new Date(String(req.body.expiresAt)) : null;
-
-  if (!title || title.length > 255 || !body) {
-    res.status(400).json({ error: "title and body are required" });
+  const parsed = parseAnnouncementInput(req.body);
+  if (!parsed.input) {
+    res.status(400).json({ error: parsed.error });
     return;
   }
-  if (!["normal", "important", "urgent"].includes(priority)) {
-    res.status(400).json({ error: "Invalid priority" });
-    return;
-  }
-  if (targetsRaw.length === 0) {
-    res.status(400).json({ error: "At least one target is required" });
-    return;
-  }
-
-  const targets: Array<{ targetType: AnnouncementTargetType; targetValue?: string | null }> = [];
-  for (const t of targetsRaw) {
-    const targetType = String(t.targetType ?? "") as AnnouncementTargetType;
-    if (!["all_staff", "all_physicians", "department", "all_patients"].includes(targetType)) {
-      res.status(400).json({ error: "Invalid target type" });
-      return;
-    }
-    const targetValue = t.targetValue == null ? null : String(t.targetValue).trim();
-    if (targetType === "department" && !targetValue) {
-      res.status(400).json({ error: "department target requires targetValue" });
-      return;
-    }
-    targets.push({ targetType, targetValue });
-  }
+  const { title, body, priority, expiresAt, targets } = parsed.input;
 
   const unsupported = await unsupportedTargetTypes(targets);
   if (unsupported.length > 0) {
@@ -157,7 +189,7 @@ router.post("/announcements", requireAuth, async (req, res): Promise<void> => {
         body,
         priority,
         createdById: req.user!.userId,
-        expiresAt: expiresAt && !Number.isNaN(expiresAt.getTime()) ? expiresAt : null,
+        expiresAt,
       },
       tx,
     );
@@ -229,6 +261,137 @@ router.patch("/announcements/:id", requireAuth, async (req, res): Promise<void> 
     await announcementsRepo.replaceTargets(id, nextTargets);
   }
   res.json(formatAnnouncement(updated, await announcementsRepo.listTargets(id)));
+});
+
+/**
+ * Reuse from the history list. The same row is updated and its notifications are
+ * withdrawn and re-issued, so the audience gets one announcement — the revised one
+ * — instead of the old copy plus a duplicate.
+ */
+router.post("/announcements/:id/revise", requireAuth, async (req, res): Promise<void> => {
+  if (!canManageAnnouncements(req.user!.role)) {
+    await denyAccess(req, res, {
+      error: "Forbidden",
+      details: "Unauthorized attempt to revise announcement",
+    });
+    return;
+  }
+  if (!(await notificationsRepo.messagingSchemaReady())) {
+    res.status(503).json({ error: SCHEMA_MSG });
+    return;
+  }
+  const id = parseInt(String(req.params.id), 10);
+  if (!id) {
+    res.status(400).json({ error: "Invalid id" });
+    return;
+  }
+  const existing = await announcementsRepo.findAnnouncementById(id);
+  if (!existing) {
+    res.status(404).json({ error: "Announcement not found" });
+    return;
+  }
+  const parsed = parseAnnouncementInput(req.body);
+  if (!parsed.input) {
+    res.status(400).json({ error: parsed.error });
+    return;
+  }
+  const { title, body, priority, expiresAt, targets } = parsed.input;
+
+  const unsupported = await unsupportedTargetTypes(targets);
+  if (unsupported.length > 0) {
+    res.status(503).json({ error: TARGET_SCHEMA_MSG, unsupportedTargetTypes: unsupported });
+    return;
+  }
+
+  const revised = await withTransaction(async (tx) => {
+    const row = await announcementsRepo.reviseAnnouncement(id, { title, body, priority, expiresAt }, tx);
+    if (!row) return null;
+    await announcementsRepo.replaceTargets(id, targets, tx);
+    await notificationsRepo.deleteByEntity("announcement", "announcement", id, tx);
+    let audience = 0;
+    if (row.isPublished) {
+      const recipientIds = await resolveAudienceUserIds(targets);
+      audience = recipientIds.length;
+      await notificationsRepo.insertNotificationsDeduped(
+        recipientIds,
+        {
+          type: "announcement",
+          title: row.title.slice(0, 255),
+          body: "A new announcement has been published.",
+          entityType: "announcement",
+          entityId: row.id,
+          priority: row.priority,
+          expiresAt: row.expiresAt,
+        },
+        tx,
+      );
+    }
+    await logAudit(
+      {
+        action: "edit",
+        req,
+        userId: req.user!.userId,
+        userName: req.user!.username,
+        details: `announcement_revised id=${row.id} audience=${audience}`,
+      },
+      tx,
+    );
+    return row;
+  });
+
+  if (!revised) {
+    res.status(404).json({ error: "Announcement not found" });
+    return;
+  }
+  res.json(formatAnnouncement(revised, await announcementsRepo.listTargets(id)));
+});
+
+/** Withdraw an announcement completely: its bell entries go with it. */
+router.delete("/announcements/:id", requireAuth, async (req, res): Promise<void> => {
+  if (!canManageAnnouncements(req.user!.role)) {
+    await denyAccess(req, res, {
+      error: "Forbidden",
+      details: "Unauthorized attempt to delete announcement",
+    });
+    return;
+  }
+  if (!(await notificationsRepo.messagingSchemaReady())) {
+    res.status(503).json({ error: SCHEMA_MSG });
+    return;
+  }
+  const id = parseInt(String(req.params.id), 10);
+  if (!id) {
+    res.status(400).json({ error: "Invalid id" });
+    return;
+  }
+  const existing = await announcementsRepo.findAnnouncementById(id);
+  if (!existing) {
+    res.status(404).json({ error: "Announcement not found" });
+    return;
+  }
+
+  const result = await withTransaction(async (tx) => {
+    const withdrawn = await notificationsRepo.deleteByEntity("announcement", "announcement", id, tx);
+    const deleted = await announcementsRepo.deleteAnnouncement(id, tx);
+    if (!deleted) return null;
+    await logAudit(
+      {
+        action: "delete",
+        req,
+        userId: req.user!.userId,
+        userName: req.user!.username,
+        details: `announcement_deleted id=${id} withdrawn=${withdrawn}`,
+      },
+      tx,
+    );
+    return withdrawn;
+  });
+
+  if (result === null) {
+    res.status(404).json({ error: "Announcement not found" });
+    return;
+  }
+  res.json({ id, withdrawnNotifications: result });
 });
 
 router.post("/announcements/:id/publish", requireAuth, async (req, res): Promise<void> => {

@@ -220,6 +220,57 @@ export async function updateAnnouncement(
   return row ? mapAnnouncement(row) : undefined;
 }
 
+/**
+ * Reuse edits the announcement it came from instead of inserting a second row,
+ * so an updated notice replaces the old one rather than stacking up duplicates.
+ * A published row keeps its published flag and gets a fresh published_at so the
+ * revision sorts as the newest thing its audience has not closed yet.
+ */
+export async function reviseAnnouncement(
+  id: number,
+  patch: {
+    title: string;
+    body: string;
+    priority: NotificationPriority;
+    expiresAt?: Date | null;
+  },
+  tx?: Transaction,
+): Promise<AnnouncementRow | undefined> {
+  if (!tx) await getPool();
+  const result = await request(tx)
+    .input("id", sql.Int, id)
+    .input("title", sql.NVarChar(255), patch.title)
+    .input("body", sql.NVarChar(sql.MAX), patch.body)
+    .input("priority", sql.NVarChar(32), patch.priority)
+    .input(
+      "expiresAt",
+      sql.DateTimeOffset,
+      patch.expiresAt === undefined ? null : patch.expiresAt,
+    )
+    .query(`
+      UPDATE dbo.announcements
+      SET title = @title,
+          body = @body,
+          priority = @priority,
+          expires_at = @expiresAt,
+          published_at = CASE WHEN is_published = 1 THEN SYSDATETIMEOFFSET() ELSE published_at END,
+          updated_at = SYSDATETIMEOFFSET()
+      OUTPUT INSERTED.*
+      WHERE id = @id
+    `);
+  const row = result.recordset[0] as Record<string, unknown> | undefined;
+  return row ? mapAnnouncement(row) : undefined;
+}
+
+/** announcement_targets rows cascade with the announcement itself. */
+export async function deleteAnnouncement(id: number, tx?: Transaction): Promise<boolean> {
+  if (!tx) await getPool();
+  const result = await request(tx)
+    .input("id", sql.Int, id)
+    .query(`DELETE FROM dbo.announcements OUTPUT DELETED.id WHERE id = @id`);
+  return result.recordset.length > 0;
+}
+
 export async function publishAnnouncement(
   id: number,
   tx?: Transaction,

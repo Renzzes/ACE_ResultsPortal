@@ -96,6 +96,30 @@ export async function insertNotificationsDeduped(
   return created;
 }
 
+/**
+ * Withdraw every copy of one entity's notification. Re-issuing an announcement
+ * needs this, otherwise the recipients who already closed the old copy never see
+ * the new text, and deleting an announcement would leave orphan bell entries.
+ */
+export async function deleteByEntity(
+  type: string,
+  entityType: string,
+  entityId: number,
+  tx?: Transaction,
+): Promise<number> {
+  if (!tx) await getPool();
+  const result = await request(tx)
+    .input("type", sql.NVarChar(64), type)
+    .input("entityType", sql.NVarChar(64), entityType)
+    .input("entityId", sql.Int, entityId)
+    .query(`
+      DELETE FROM dbo.notifications
+      OUTPUT DELETED.id
+      WHERE type = @type AND entity_type = @entityType AND entity_id = @entityId
+    `);
+  return result.recordset.length;
+}
+
 export async function listNotificationsForUser(
   userId: number,
   opts: { unreadOnly?: boolean; page?: number; limit?: number } = {},
