@@ -293,10 +293,11 @@ export async function deleteMessageThread(threadId: number) {
   return customFetch<{ id: number }>(`/api/messages/threads/${threadId}`, { method: "DELETE" });
 }
 
-export async function fetchAnnouncements(params?: { includeDrafts?: boolean; page?: number }) {
+export async function fetchAnnouncements(params?: { includeDrafts?: boolean; page?: number; limit?: number }) {
   const q = new URLSearchParams();
   if (params?.includeDrafts) q.set("includeDrafts", "1");
   if (params?.page) q.set("page", String(params.page));
+  if (params?.limit) q.set("limit", String(params.limit));
   const qs = q.toString();
   return customFetch<{ data: Announcement[]; total: number }>(
     `/api/announcements${qs ? `?${qs}` : ""}`,

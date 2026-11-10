@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AdminLayout } from "@/components/layout/admin-layout";
 import { Button } from "@/components/ui/button";
@@ -30,16 +30,32 @@ function apiError(err: unknown, fallback: string): string {
   return fallback;
 }
 
+/** Stored audience -> the checkbox keys, so Reuse can re-tick them. */
+function targetKeysOf(targets: Announcement["targets"]): string[] {
+  return targets
+    .map(
+      (t) =>
+        TARGET_OPTIONS.find(
+          (o) =>
+            o.targetType === t.targetType &&
+            (t.targetType !== "department" || o.targetValue === t.targetValue),
+        )?.key,
+    )
+    .filter((key): key is string => Boolean(key));
+}
+
 export default function AdminAnnouncementsPage() {
   const queryClient = useQueryClient();
+  const titleRef = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [priority, setPriority] = useState("normal");
   const [selectedTargets, setSelectedTargets] = useState<string[]>(["all_staff"]);
+  const [reusedFrom, setReusedFrom] = useState<number | null>(null);
 
   const listQuery = useQuery({
     queryKey: ["announcements-admin"],
-    queryFn: () => fetchAnnouncements({ includeDrafts: true, page: 1 }),
+    queryFn: () => fetchAnnouncements({ includeDrafts: true, page: 1, limit: 50 }),
   });
 
   const createMut = useMutation({
@@ -49,6 +65,7 @@ export default function AdminAnnouncementsPage() {
       setBody("");
       setPriority("normal");
       setSelectedTargets(["all_staff"]);
+      setReusedFrom(null);
       void queryClient.invalidateQueries({ queryKey: ["announcements-admin"] });
     },
   });
@@ -67,6 +84,15 @@ export default function AdminAnnouncementsPage() {
     );
   };
 
+  const reuse = (item: Announcement) => {
+    setTitle(item.title);
+    setBody(item.body);
+    setPriority(item.priority);
+    setSelectedTargets(targetKeysOf(item.targets));
+    setReusedFrom(item.id);
+    titleRef.current?.focus();
+  };
+
   const submit = () => {
     const targets = TARGET_OPTIONS.filter((o) => selectedTargets.includes(o.key)).map((o) => ({
       targetType: o.targetType,
@@ -83,7 +109,18 @@ export default function AdminAnnouncementsPage() {
       <div className="grid gap-4 lg:grid-cols-[minmax(0,22rem)_1fr]">
         <section className="ad-card rounded-xl p-4 space-y-3">
           <h2 className="text-sm font-bold text-[#0F3D2E]">Create announcement</h2>
-          <Input placeholder="Title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={255} />
+          {reusedFrom !== null ? (
+            <p className="rounded-md bg-[#F1F6F2] px-2 py-1 text-[11px] text-[#1F6B45]">
+              Reused from announcement #{reusedFrom}. Review it, then save as a new draft.
+            </p>
+          ) : null}
+          <Input
+            ref={titleRef}
+            placeholder="Title"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            maxLength={255}
+          />
           <Textarea placeholder="Body" value={body} onChange={(e) => setBody(e.target.value)} rows={6} />
           <label className="block text-xs font-semibold text-[#66756C]">
             Priority
@@ -126,6 +163,13 @@ export default function AdminAnnouncementsPage() {
         </section>
 
         <section className="ad-card rounded-xl overflow-hidden">
+          <div className="border-b border-[#E3E8E4] px-4 py-3">
+            <h2 className="text-sm font-bold text-[#0F3D2E]">History</h2>
+            <p className="text-[11px] text-[#66756C]">
+              Newest first — {items.length} of {listQuery.data?.total ?? items.length} shown. Reuse copies an
+              announcement into the form on the left.
+            </p>
+          </div>
           {listQuery.isLoading ? <p className="px-4 py-6 text-sm text-[#66756C]">Loading…</p> : null}
           {listQuery.isError ? (
             <p className="px-4 py-6 text-sm text-[#66756C]">Unable to load announcements.</p>
@@ -149,17 +193,28 @@ export default function AdminAnnouncementsPage() {
                         .join(", ")}
                     </p>
                   </div>
-                  {!item.isPublished ? (
+                  <div className="flex flex-col items-end gap-2">
                     <Button
                       type="button"
                       size="sm"
-                      className="bg-[#1F6B45] text-white"
-                      disabled={publishMut.isPending}
-                      onClick={() => publishMut.mutate(item.id)}
+                      variant="outline"
+                      className="border-[#1F6B45] text-[#1F6B45]"
+                      onClick={() => reuse(item)}
                     >
-                      Publish
+                      Reuse
                     </Button>
-                  ) : null}
+                    {!item.isPublished ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="bg-[#1F6B45] text-white"
+                        disabled={publishMut.isPending}
+                        onClick={() => publishMut.mutate(item.id)}
+                      >
+                        Publish
+                      </Button>
+                    ) : null}
+                  </div>
                 </div>
               </li>
             ))}
