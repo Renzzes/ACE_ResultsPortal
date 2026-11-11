@@ -46,6 +46,7 @@ import {
   Search,
   Settings,
   Shield,
+  ShieldCheck,
   Stethoscope,
   UserRound,
   Users,
@@ -174,6 +175,7 @@ function SidebarNav({
       <NavLink item={{ href: "/admin/storage", label: "Storage", icon: HardDrive }} location={location} onNavigate={onNavigate} />
       <NavLink item={{ href: "/admin/reports", label: "Reports & Analytics", icon: BarChart3 }} location={location} onNavigate={onNavigate} />
       <NavLink item={{ href: "/admin/history", label: "Audit Logs / History", icon: Activity }} location={location} onNavigate={onNavigate} />
+      <NavLink item={{ href: "/identity-review", label: "Identity review", icon: ShieldCheck }} location={location} onNavigate={onNavigate} />
       <NavLink item={{ href: "/admin/monitor", label: "System Monitor", icon: Database }} location={location} onNavigate={onNavigate} />
       <NavLink item={{ href: "/admin/settings", label: "Settings", icon: Settings }} location={location} onNavigate={onNavigate} />
     </nav>

@@ -16,6 +16,8 @@ const ACTIONS = [
   { value: "download", label: "Download" },
   { value: "access_denied", label: "Access denied" },
   { value: "access_code_regen", label: "Code regen" },
+  { value: "identity_capture", label: "Result-open photo" },
+  { value: "identity_capture_declined", label: "Photo declined" },
 ];
 
 export default function AdminHistoryPage() {

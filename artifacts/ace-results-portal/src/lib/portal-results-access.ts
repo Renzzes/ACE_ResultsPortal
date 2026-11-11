@@ -116,10 +116,11 @@ function portalBearer(): string {
   }
 }
 
-export async function unlockPortalResult(
-  resultId: number,
-  accessCode: string,
-): Promise<{ ok: boolean; error?: string; code?: string }> {
+export type PortalUnlockOutcome =
+  | { ok: true; identityCapture: "requested" | "unavailable" }
+  | { ok: false; error?: string; code?: string };
+
+export async function unlockPortalResult(resultId: number, accessCode: string): Promise<PortalUnlockOutcome> {
   const response = await fetch("/api/portal/verify", {
     method: "POST",
     headers: {
@@ -134,6 +135,7 @@ export async function unlockPortalResult(
     unlocked?: boolean;
     unlockToken?: string;
     expiresAt?: string;
+    identityCapture?: string;
   };
   if (!response.ok || data.unlocked !== true) {
     return { ok: false, error: data.error ?? "Invalid access code.", code: data.code };
@@ -142,7 +144,49 @@ export async function unlockPortalResult(
     return { ok: false, error: "The document could not be unlocked. Try again." };
   }
   holdPortalResultGrant(resultId, data.unlockToken, data.expiresAt);
-  return { ok: true };
+  return { ok: true, identityCapture: data.identityCapture === "requested" ? "requested" : "unavailable" };
+}
+
+export type IdentityCaptureDeclineReason =
+  | "user_declined"
+  | "permission_denied"
+  | "no_camera"
+  | "insecure_context"
+  | "unsupported"
+  | "camera_error"
+  | "upload_failed";
+
+function grantHeaders(resultId: number): Record<string, string> | null {
+  const grant = heldPortalResultGrant(resultId);
+  if (!grant) return null;
+  return { Authorization: `Bearer ${portalBearer()}`, "X-Portal-Result-Unlock": grant.token };
+}
+
+/** Uploads the photo for the current grant. Never throws; the caller always proceeds to the document. */
+export async function submitIdentityCapture(resultId: number, photo: Blob): Promise<boolean> {
+  const headers = grantHeaders(resultId);
+  if (!headers) return false;
+  try {
+    const response = await fetch(`/api/portal/results/${resultId}/identity-capture`, {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "image/jpeg" },
+      body: photo,
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
+/** Records why no photo was taken. Best effort: viewing never waits on it succeeding. */
+export async function declineIdentityCapture(resultId: number, reason: IdentityCaptureDeclineReason): Promise<void> {
+  const headers = grantHeaders(resultId);
+  if (!headers) return;
+  await fetch(`/api/portal/results/${resultId}/identity-capture/decline`, {
+    method: "POST",
+    headers: { ...headers, "Content-Type": "application/json" },
+    body: JSON.stringify({ reason }),
+  }).catch(() => undefined);
 }
 
 /** Tells the server to drop every grant this session holds. Best effort: grants expire anyway. */

@@ -18,15 +18,21 @@ const ACTION_STYLES: Record<string, string> = {
   download: "bg-teal-100 text-teal-800",
   access_denied: "bg-red-100 text-red-900",
   access_code_regen: "bg-orange-100 text-orange-800",
+  identity_capture: "bg-emerald-100 text-emerald-800",
+  identity_capture_declined: "bg-amber-100 text-amber-900",
 };
 
 const ACTION_LABELS: Record<string, string> = {
   login: "Login", logout: "Logout", upload: "Upload", edit: "Edit",
   delete: "Delete", view: "View", download: "Download",
   access_denied: "Access Denied", access_code_regen: "Code Regen",
+  identity_capture: "Result-open Photo", identity_capture_declined: "Photo Declined",
 };
 
-const ACTIONS = ["login", "logout", "upload", "edit", "delete", "view", "download", "access_denied", "access_code_regen"];
+const ACTIONS = [
+  "login", "logout", "upload", "edit", "delete", "view", "download", "access_denied", "access_code_regen",
+  "identity_capture", "identity_capture_declined",
+];
 
 export default function AuditLogsPage() {
   const role = useAuthoritativeRole();

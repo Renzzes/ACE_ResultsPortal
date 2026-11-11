@@ -1,9 +1,10 @@
-import { Router } from "express";
+import express, { Router, type NextFunction, type Request, type Response } from "express";
 import fs from "fs";
 import {
   announcementsRepo,
   authSessionsRepo,
   hospitalPatientsRepo,
+  identityCapturesRepo,
   notificationsRepo,
   patientsRepo,
   prescriptionsRepo,
@@ -78,10 +79,20 @@ import {
   issueResultGrant,
   revokeResultGrantsForPatient,
   revokeResultGrantsForSession,
+  type ResultGrant,
 } from "../lib/result-grants";
+import { clientIp, clientUserAgent } from "../lib/client-ip";
+import {
+  IDENTITY_CAPTURE_DAILY_LIMIT,
+  identityCaptureMaxBytes,
+  identityCaptureStore,
+  parseDeclineReason,
+} from "../lib/identity-capture";
+import { imageTypeFromMagic } from "../lib/sealed-evidence-store";
 import {
   isValidRecipientEmail,
   normalizeRecipientEmail,
+  resultCategoryLabel,
   verifyResultAccessCode,
 } from "../lib/result-access-code";
 import { isValidPortalPassword } from "../lib/portal-password-policy";
@@ -116,6 +127,74 @@ const identityVerifyLimiter = createRateLimiter({
   limit: 10,
   message: { error: "Too many attempts. Try again later.", reason: "RATE_LIMITED" },
 });
+
+const identityCaptureLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  message: { error: "Too many attempts. Try again later.", reason: "RATE_LIMITED" },
+});
+
+const IDENTITY_CAPTURE_UNAVAILABLE = {
+  error: "Photo records are not available right now. You can still open your result.",
+  code: "IDENTITY_CAPTURE_UNAVAILABLE",
+};
+
+/**
+ * Opens the accountability record for a fresh grant. Never blocks the unlock: when the table or
+ * the evidence store is missing the patient is told "unavailable" and is not asked for a photo.
+ */
+async function requestIdentityCapture(
+  req: Request,
+  grant: ResultGrant,
+  patientHisId: string,
+  result: Pick<ResultRow, "id" | "category" | "originalFileName">,
+): Promise<"requested" | "unavailable"> {
+  try {
+    if (!(await identityCapturesRepo.schemaReady())) return "unavailable";
+    identityCaptureStore.root();
+    await identityCapturesRepo.recordUnlock({
+      grantId: grant.grantId,
+      patientId: grant.patientId,
+      patientHisId,
+      resultId: result.id,
+      resultLabel: `${resultCategoryLabel(result.category)} · ${result.originalFileName}`,
+      sessionPublicId: grant.sessionPublicId,
+      ipAddress: clientIp(req),
+      userAgent: clientUserAgent(req),
+    });
+    return "requested";
+  } catch (err) {
+    logger.error({ err, grantId: grant.grantId }, "identity_capture_request_failed");
+    return "unavailable";
+  }
+}
+
+/** The capture endpoints are authorised by the unlock grant itself, checked before the body is read. */
+function requireResultGrant(req: Request, res: Response, next: NextFunction): void {
+  const resultId = Number(req.params.id);
+  if (!Number.isInteger(resultId) || resultId <= 0) {
+    res.status(400).json({ error: "Invalid result id" });
+    return;
+  }
+  const access = authorizePortalResultGrant(req, resultId, req.portalUser!);
+  if (!access.ok) {
+    res.status(403).json({ error: access.error, code: access.code });
+    return;
+  }
+  res.locals.resultGrant = access.grant;
+  next();
+}
+
+function captureBody(req: Request, res: Response, next: NextFunction): void {
+  const maxBytes = identityCaptureMaxBytes();
+  express.raw({ type: "image/jpeg", limit: maxBytes })(req, res, (err?: unknown) => {
+    if (err) {
+      res.status(400).json({ error: `The photo must be a JPEG of at most ${maxBytes} bytes.`, code: "INVALID_CAPTURE" });
+      return;
+    }
+    next();
+  });
+}
 
 /**
  * Step 1: HIS identity verification only. Returns registration token for new accounts.
@@ -477,13 +556,143 @@ router.post("/portal/verify", requirePortalAuth, portalLimiter, async (req, res)
     }),
   });
 
+  const identityCapture = await requestIdentityCapture(req, grant, patient.patientHisId, result);
+
   res.json({
     unlocked: true,
     resultId: result.id,
     unlockToken,
     expiresAt: new Date(grant.expiresAt).toISOString(),
+    identityCapture,
   });
 });
+
+/** Stores the photo taken for this grant. One per grant; encrypted at rest; JPEG only. */
+router.post(
+  "/portal/results/:id/identity-capture",
+  requirePortalAuth,
+  identityCaptureLimiter,
+  requireResultGrant,
+  captureBody,
+  async (req, res): Promise<void> => {
+    const grant = res.locals.resultGrant as ResultGrant;
+    if (!(await identityCapturesRepo.schemaReady())) {
+      res.status(503).json(IDENTITY_CAPTURE_UNAVAILABLE);
+      return;
+    }
+    const photo = req.body as unknown;
+    if (!Buffer.isBuffer(photo) || photo.length === 0 || imageTypeFromMagic(photo) !== "jpeg") {
+      res.status(400).json({ error: "The photo must be a JPEG image.", code: "INVALID_CAPTURE" });
+      return;
+    }
+    const pending = await identityCapturesRepo.findByGrantId(grant.grantId);
+    if (!pending) {
+      res.status(409).json({ error: "This unlock did not ask for a photo.", code: "CAPTURE_NOT_REQUESTED" });
+      return;
+    }
+    if (pending.status !== "pending") {
+      res.status(409).json({ error: "A photo or a decline is already recorded for this unlock.", code: "CAPTURE_ALREADY_RECORDED" });
+      return;
+    }
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    if ((await identityCapturesRepo.countCapturedSince(grant.patientId, since)) >= IDENTITY_CAPTURE_DAILY_LIMIT) {
+      res.status(429).json({ error: "Too many photos today. You can still open your result.", code: "CAPTURE_LIMIT" });
+      return;
+    }
+
+    let stored;
+    try {
+      stored = identityCaptureStore.store(photo);
+    } catch (err) {
+      logger.error({ err }, "identity_capture_store_failed");
+      res.status(503).json(IDENTITY_CAPTURE_UNAVAILABLE);
+      return;
+    }
+    let recorded = false;
+    try {
+      recorded = await identityCapturesRepo.resolvePending({
+        grantId: grant.grantId,
+        status: "captured",
+        declineReason: null,
+        fileKey: stored.fileKey,
+        sha256: stored.sha256,
+        sizeBytes: stored.sizeBytes,
+        ipAddress: clientIp(req),
+        userAgent: clientUserAgent(req),
+      });
+    } finally {
+      if (!recorded) identityCaptureStore.remove(stored.fileKey);
+    }
+    if (!recorded) {
+      res.status(409).json({ error: "A photo or a decline is already recorded for this unlock.", code: "CAPTURE_ALREADY_RECORDED" });
+      return;
+    }
+
+    await logAudit({
+      action: "identity_capture",
+      req,
+      userId: req.portalUser!.userId ?? null,
+      patientHisId: req.portalUser!.patientHisId,
+      resultId: grant.resultId,
+      details: JSON.stringify({
+        source: "ACE_ResultsPortal",
+        operation: "result_open_photo",
+        grantId: grant.grantId,
+        sha256: stored.sha256,
+        sizeBytes: stored.sizeBytes,
+      }),
+    });
+    res.status(201).json({ recorded: "captured" });
+  },
+);
+
+/** Records that the patient did not provide a photo, and why. Viewing is never blocked. */
+router.post(
+  "/portal/results/:id/identity-capture/decline",
+  requirePortalAuth,
+  identityCaptureLimiter,
+  requireResultGrant,
+  async (req, res): Promise<void> => {
+    const grant = res.locals.resultGrant as ResultGrant;
+    const reason = parseDeclineReason(req.body?.reason);
+    if (!reason) {
+      res.status(400).json({ error: "A valid decline reason is required." });
+      return;
+    }
+    if (!(await identityCapturesRepo.schemaReady())) {
+      res.status(503).json(IDENTITY_CAPTURE_UNAVAILABLE);
+      return;
+    }
+    const recorded = await identityCapturesRepo.resolvePending({
+      grantId: grant.grantId,
+      status: "declined",
+      declineReason: reason,
+      fileKey: null,
+      sha256: null,
+      sizeBytes: null,
+      ipAddress: clientIp(req),
+      userAgent: clientUserAgent(req),
+    });
+    if (!recorded) {
+      res.status(409).json({ error: "A photo or a decline is already recorded for this unlock.", code: "CAPTURE_ALREADY_RECORDED" });
+      return;
+    }
+    await logAudit({
+      action: "identity_capture_declined",
+      req,
+      userId: req.portalUser!.userId ?? null,
+      patientHisId: req.portalUser!.patientHisId,
+      resultId: grant.resultId,
+      details: JSON.stringify({
+        source: "ACE_ResultsPortal",
+        operation: "result_open_photo",
+        grantId: grant.grantId,
+        reason,
+      }),
+    });
+    res.json({ recorded: "declined" });
+  },
+);
 
 /** Drops every unlock grant this sign-in session holds (idle re-lock in the portal). */
 router.post("/portal/results/lock", requirePortalAuth, async (req, res): Promise<void> => {

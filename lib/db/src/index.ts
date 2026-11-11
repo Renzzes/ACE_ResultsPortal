@@ -44,6 +44,13 @@ export type {
   AppointmentServeRow,
 } from "./repos/appointment-serves";
 export * as authSessionsRepo from "./repos/auth-sessions";
+export * as identityCapturesRepo from "./repos/identity-captures";
+export {
+  IDENTITY_CAPTURE_DECLINE_REASONS,
+  type IdentityCaptureDeclineReason,
+  type IdentityCaptureRow,
+  type IdentityCaptureStatus,
+} from "./repos/identity-captures";
 export * as adminOverviewRepo from "./repos/admin-overview";
 export * as portalStorageRepo from "./repos/portal-storage";
 export * as rolePermissionsRepo from "./repos/role-permissions";

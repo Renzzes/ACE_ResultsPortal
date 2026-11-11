@@ -1213,7 +1213,8 @@ export const VerifyPatientAccessResponse = zod.object({
   "unlocked": zod.literal(true),
   "resultId": zod.number(),
   "unlockToken": zod.string(),
-  "expiresAt": zod.string()
+  "expiresAt": zod.string(),
+  "identityCapture": zod.enum(['requested', 'unavailable'])
 })
 
 
@@ -1980,7 +1981,7 @@ export const ListAuditLogsQueryParams = zod.object({
 export const ListAuditLogsResponse = zod.object({
   "data": zod.array(zod.object({
   "id": zod.number(),
-  "action": zod.enum(['login', 'logout', 'upload', 'edit', 'delete', 'view', 'download', 'access_denied', 'access_code_regen']),
+  "action": zod.enum(['login', 'logout', 'upload', 'edit', 'delete', 'view', 'download', 'access_denied', 'access_code_regen', 'identity_capture', 'identity_capture_declined']),
   "userId": zod.number().nullable(),
   "userName": zod.string().nullable(),
   "patientHisId": zod.string().nullish(),
@@ -2036,7 +2037,7 @@ export const GetRecentActivityQueryParams = zod.object({
 
 export const GetRecentActivityResponseItem = zod.object({
   "id": zod.number(),
-  "action": zod.enum(['login', 'logout', 'upload', 'edit', 'delete', 'view', 'download', 'access_denied', 'access_code_regen']),
+  "action": zod.enum(['login', 'logout', 'upload', 'edit', 'delete', 'view', 'download', 'access_denied', 'access_code_regen', 'identity_capture', 'identity_capture_declined']),
   "userId": zod.number().nullable(),
   "userName": zod.string().nullable(),
   "patientHisId": zod.string().nullish(),
@@ -2140,7 +2141,7 @@ export const GetAdminOverviewResponse = zod.object({
 }),
   "activity": zod.array(zod.object({
   "id": zod.number(),
-  "action": zod.enum(['login', 'logout', 'upload', 'edit', 'delete', 'view', 'download', 'access_denied', 'access_code_regen']),
+  "action": zod.enum(['login', 'logout', 'upload', 'edit', 'delete', 'view', 'download', 'access_denied', 'access_code_regen', 'identity_capture', 'identity_capture_declined']),
   "userId": zod.number().nullable(),
   "userName": zod.string().nullable(),
   "patientHisId": zod.string().nullish(),

@@ -232,7 +232,7 @@ test("11. OpenAPI PortalResult + verify contract matches runtime and generated c
 
   assert.match(openapi, /required:\s*\[accessCode,\s*resultId\]/);
   assert.match(openapi, /unlockToken:\s*\{\s*type:\s*string\s*\}/);
-  assert.match(openapi, /required:\s*\[unlocked, resultId, unlockToken, expiresAt\]/);
+  assert.match(openapi, /required:\s*\[unlocked, resultId, unlockToken, expiresAt, identityCapture\]/);
 
   assert.match(schemas, /export interface PortalResult \{[\s\S]*locked:\s*boolean;[\s\S]*hasAccessCode:\s*boolean;/);
   assert.match(schemas, /export type VerifyPatientAccessBody = \{[\s\S]*resultId:\s*number;/);

@@ -2,6 +2,7 @@ import { loadRootEnv, initDb, closePool, closeHisPool, ensureStorageReady, ensur
 import { logger } from "./lib/logger";
 import { getJwtSecret } from "./lib/auth";
 import { startScheduledReleaseJob, stopScheduledReleaseJob } from "./lib/scheduled-release";
+import { startRetentionPurgeJob, stopRetentionPurgeJob } from "./lib/retention-purge";
 import app from "./app";
 import { attachMessageLiveServer } from "./lib/message-live";
 
@@ -44,6 +45,7 @@ async function prepareUntilReady(): Promise<void> {
 async function main(): Promise<void> {
   await prepareUntilReady();
   startScheduledReleaseJob();
+  startRetentionPurgeJob();
 
   const server = app.listen(port, (err) => {
     if (err) {
@@ -56,6 +58,7 @@ async function main(): Promise<void> {
 
   const shutdown = async () => {
     stopScheduledReleaseJob();
+    stopRetentionPurgeJob();
     live.close();
     server.close();
     await closeHisPool().catch(() => undefined);

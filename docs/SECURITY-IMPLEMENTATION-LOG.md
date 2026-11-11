@@ -314,3 +314,148 @@ Known environment-only failure, unchanged from baseline: `test-result-document-a
 - Whole-session idle (see proposal above).
 
 ---
+
+## Workstream 3 — Camera photo as an accountability record
+
+**Goal.** When a patient opens a result, keep evidence of who was holding the device: a photo,
+the document, the trustworthy IP, the user agent and the time, in one attributable record.
+Accountability, not identity proof: no face matching, liveness or biometric comparison.
+
+### Decision
+
+- **One record per unlock grant.** `POST /portal/verify` inserts a `pending` row in
+  `dbo.identity_captures` keyed by the grant id (unique) as soon as the grant exists, with the
+  unlock IP (from `clientIp`), user agent and time. The row then moves exactly once to
+  `captured` (photo stored) or `declined` (with a reason). A row still `pending` is shown on
+  the review screen as **missing** — the system states what it knows and does not guess.
+  Capture is per grant, not per page view: re-opening the same document within the grant does
+  not ask again.
+- **Never blocks the unlock or the result.** If the table or the evidence store is missing,
+  verify answers `identityCapture: "unavailable"` and the portal does not ask. Document reads
+  never consult capture status.
+- **Decline is first-class** (decided by the operator): skipping, permission denied, no camera,
+  non-HTTPS context, no browser support, camera failure and upload failure are each recorded
+  as `declined` with a reason and audited as `identity_capture_declined`. The portal records the
+  decline without waiting for it and opens the result immediately.
+- **Upload endpoint authorised by the grant itself.** `POST
+  /portal/results/{id}/identity-capture` requires the portal session **and** the live grant for
+  that result in `X-Portal-Result-Unlock`, checked before the body is read, so a photo cannot be
+  attributed to a grant the caller does not hold. Body: raw `image/jpeg`, verified by magic
+  bytes, at most `IDENTITY_CAPTURE_MAX_BYTES` (default 512 KiB, hard ceiling 2 MiB). Caps: one per
+  grant (unique key + `WHERE status = 'pending'`), 30 per patient per 24 h, plus a 30/15 min
+  per-IP limiter.
+- **Storage.** `lib/sealed-evidence-store.ts`: own root `IDENTITY_EVIDENCE_ROOT` (default
+  `artifacts/api-server/data/identity-evidence`, git-ignored), refused if it equals, sits
+  inside, or contains `RESULT_STORAGE_ROOT`. Files are named `captures/YYYY/MM/<32 random
+  hex>.sealed`; the browser's filename is never sent or stored. Contents are AES-256-GCM via
+  `lib/sealed-bytes.ts`, which is the existing access-code envelope (same layout, same
+  `sha256("<purpose>:" + JWT_SECRET)` key derivation) lifted into one helper with a per-purpose
+  key. `result-access-code.ts` now calls it; existing stored envelopes still decrypt (tested).
+  The row keeps the SHA-256 of the plaintext JPEG.
+- **Retention.** `lib/retention-purge.ts`, started next to the scheduled-release worker,
+  hourly. Deletes photos older than `IDENTITY_CAPTURE_RETENTION_DAYS` (default 90, clamped to
+  7–365 so the window is always bounded), sets `file_key = NULL` and `image_purged_at`; the row
+  (who, which document, IPs, user agents, times, SHA-256) stays and shows "Photo deleted after
+  retention".
+- **Audit actions.** Migration 031 extends `CK_audit_logs_action` with `identity_capture` and
+  `identity_capture_declined` rather than overloading `view`.
+- **Review screen** `/identity-review` (staff layout; also linked from the admin sidebar):
+  search by Hospital Patient ID, see every opened result with status, document, unlock IP/UA,
+  capture IP/UA, times, and view the photo. API `GET /identity-captures` and
+  `GET /identity-captures/{id}/image-url` require a staff token **and** role `super_admin` or
+  `medical_records`; other staff get 403 (audited `access_denied`), patient tokens get 401.
+  Every list and every photo view is audited as `view`. The image is served by
+  `GET /identity-evidence/{token}`: a 60-second token naming one record and one reviewer, who
+  must still be active and a reviewer; `no-store`, `nosniff`, `CSP: default-src 'none'; sandbox`,
+  content type from magic bytes only.
+- **Camera UI** `components/portal/identity-capture-dialog.tsx`: explanation first, then
+  `getUserMedia` (front camera, 640×480 ideal, no audio), live preview, capture to a canvas
+  scaled to 640 px on the long edge, JPEG at quality 0.72 → 0.55 → 0.40 until under 400 KiB,
+  review with Retake / Use. The camera is stopped on every exit, including a close that races
+  a pending permission prompt.
+
+### Alternatives rejected
+
+- *Blocking the result until a photo exists.* Decided against by the operator; it would deny
+  care to patients without cameras.
+- *Multer for the capture upload.* A single small JPEG needs no temp file; `express.raw` with a
+  size cap keeps the bytes in memory until they are encrypted, so plaintext never touches disk.
+- *A dedicated `IDENTITY_EVIDENCE_KEY`.* Stronger separation from the JWT secret, but a new
+  required secret the operator must generate and back up, and a new way for the feature to
+  fail on deploy. The per-purpose derivation already separates evidence from access codes.
+  Consequence recorded: **rotating `JWT_SECRET` makes all stored photos unreadable** (and all
+  stored access-code envelopes, as today). Follow-up if rotation becomes routine.
+- *Serving photos to the review page with the staff bearer as a blob.* Workable, but ID
+  documents (workstream 4) must use a short-lived signed URL, and one mechanism is easier to
+  audit than two.
+
+### Files
+
+API: `lib/sealed-bytes.ts` (new), `lib/sealed-evidence-store.ts` (new),
+`lib/identity-capture.ts` (new), `lib/retention-purge.ts` (new), `routes/identity-review.ts`
+(new), `routes/portal.ts`, `routes/index.ts`, `index.ts`, `lib/auth.ts` (evidence view token),
+`lib/rbac.ts`, `lib/result-access-code.ts`. DB: `lib/db/src/repos/identity-captures.ts` (new),
+`index.ts`, `types.ts`. Portal: `components/portal/identity-capture-dialog.tsx` (new),
+`pages/staff/identity-review.tsx` (new), `lib/identity-review-api.ts` (new),
+`lib/portal-results-access.ts`, `pages/portal/results.tsx`, `pages/portal/dashboard.tsx`,
+`App.tsx`, `components/layout/staff-layout.tsx`, `components/layout/admin-layout.tsx`,
+`pages/audit-logs/index.tsx`, `pages/admin/history.tsx`. Contract: `openapi.yaml` and the
+hand-aligned generated audit-action enums and verify response.
+
+### Env keys (optional; safe defaults)
+
+- `IDENTITY_EVIDENCE_ROOT` — default `artifacts/api-server/data/identity-evidence` under the app
+  root. **Recommended in production:** an absolute path on the data drive *outside*
+  `RESULT_STORAGE_ROOT`, e.g. a sibling folder `identity-evidence`. Back it up with the same
+  care as results.
+- `IDENTITY_CAPTURE_MAX_BYTES` — default `524288`.
+- `IDENTITY_CAPTURE_RETENTION_DAYS` — default `90`, clamped 7–365.
+
+### Migration
+
+- `docs/migration/sql/031_identity_captures.sql` — (1) drops and re-creates
+  `CK_audit_logs_action` only if it does not already allow `identity_capture_declined`,
+  keeping every existing action; (2) creates `dbo.identity_captures` with unique `grant_id`,
+  status/reason/file consistency CHECKs, `ON DELETE SET NULL` to patients and results so it
+  never blocks a deletion, and indexes for the patient lookup, the daily cap and retention.
+
+### Proof
+
+`pnpm -C scripts run test-identity-capture` (10 tests):
+
+- stored file has no JPEG header and no plaintext, opens with the right key, not with another
+  purpose's key nor a key derived from a different `JWT_SECRET`; random name; remove works;
+- the evidence root is refused inside the results root and keys cannot traverse;
+- an access-code envelope built with the old inline code decrypts through the new helper;
+- **retention**: of two photos (100 and 10 days old, window 90) only the old one is deleted and
+  its record reports `image_purged`; retention clamps to 7–365;
+- **declined is visible**: the review formatter reports `declined` with its reason and a
+  pending row as `missing`; the page labels both;
+- **declined never blocks viewing**: the download route does not reference capture state, a
+  capture failure returns `unavailable` from verify, every dialog decline path calls `onDone`
+  without awaiting the save, and both pages open the document from `onDone`;
+- **patient token cannot reach review**: real app answers 401 to `GET /api/identity-captures`
+  and `/image-url` with a portal token, and 401 to `/api/identity-evidence/` with a patient file
+  token or a portal token; the client route is limited to the two reviewer roles;
+- capture and decline answer 403 without a grant, with another patient's grant, or with a grant
+  for another result (real app);
+- migration keeps all nine original actions and adds the two new ones idempotently.
+
+### Operator steps for this release
+
+1. Run `031_identity_captures.sql` in SSMS against `ACE_ResultsPortal`.
+2. Append `IDENTITY_EVIDENCE_ROOT=<absolute path outside RESULT_STORAGE_ROOT>` to
+   `E:\ACERPTS\app\.env` (recommended; the default works but lives under the app folder).
+3. Deploy and restart. Open a result as a test patient on a phone: the photo step appears
+   after the code; tap "Skip" once and "Take photo" once.
+4. Sign in as Medical Records → **Identity review** → search the test patient's Hospital
+   Patient ID: one row "Declined — Patient skipped the photo", one "Photo on file" with a View
+   button.
+
+### Deliberately left for later
+
+- Orphan-file sweep (a file written whose row update then failed is deleted inline; a crash
+  between the two would leave one encrypted orphan).
+- A dedicated evidence key (see rejected alternatives).
+
+---

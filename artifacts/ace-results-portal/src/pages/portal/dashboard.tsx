@@ -14,6 +14,7 @@ import { PatientAccountDialog } from "@/components/portal/patient-account-dialog
 import { ContactSupportDialog } from "@/components/portal/contact-support-dialog";
 import { AssignedDoctorsSummary } from "@/components/portal/assigned-doctors-summary";
 import { PortalResultsUnlockDialog } from "@/components/portal/results-unlock-dialog";
+import { IdentityCaptureDialog } from "@/components/portal/identity-capture-dialog";
 import {
   ResultDocumentLoadingOverlay,
   ResultFileViewer,
@@ -109,6 +110,7 @@ export default function PortalDashboardPage() {
   const [documentOpening, setDocumentOpening] = useState(false);
   const [unlockResultId, setUnlockResultId] = useState<number | null>(null);
   const [unlockNotice, setUnlockNotice] = useState<string | null>(null);
+  const [captureFor, setCaptureFor] = useState<PortalResult | null>(null);
   usePortalResultGrants();
 
   const promptForCode = useCallback((resultId: number) => {
@@ -238,7 +240,9 @@ export default function PortalDashboardPage() {
     setUnlockOpen(false);
     setUnlockResultId(null);
     setUnlockNotice(null);
-    if (target) void openResultDocument(target);
+    if (!target) return;
+    if (outcome.identityCapture === "requested") setCaptureFor(target);
+    else void openResultDocument(target);
   }
 
   async function handleRequestAccessCode(email: string) {
@@ -283,6 +287,16 @@ export default function PortalDashboardPage() {
         />
       ) : null}
       {documentOpening ? <ResultDocumentLoadingOverlay /> : null}
+      {captureFor ? (
+        <IdentityCaptureDialog
+          resultId={captureFor.id}
+          documentTitle={`${resultCategoryLabel(captureFor.category)} · ${captureFor.originalFileName}`}
+          onDone={() => {
+            setCaptureFor(null);
+            void openResultDocument(captureFor);
+          }}
+        />
+      ) : null}
 
       <PortalResultsUnlockDialog
         open={unlockOpen}

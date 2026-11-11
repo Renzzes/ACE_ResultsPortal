@@ -16,6 +16,7 @@ import announcementsRouter from "./announcements";
 import messagesRouter from "./messages";
 import portalMessagesRouter from "./portal-messages";
 import supportRouter from "./support";
+import identityReviewRouter from "./identity-review";
 
 const router: IRouter = Router();
 
@@ -36,5 +37,6 @@ router.use(notificationsRouter);
 router.use(announcementsRouter);
 router.use(messagesRouter);
 router.use(supportRouter);
+router.use(identityReviewRouter);
 
 export default router;

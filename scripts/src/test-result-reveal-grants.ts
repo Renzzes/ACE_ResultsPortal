@@ -169,7 +169,7 @@ test("B1. unlock → read → grant expiry → re-prompt → read", async () => 
   grants.setResultGrantClock(() => now);
 
   // Unlock: the code is spent on /portal/verify and only the grant is kept.
-  assert.deepEqual(await client.unlockPortalResult(RESULT_ID, ACCESS_CODE), { ok: true });
+  assert.equal((await client.unlockPortalResult(RESULT_ID, ACCESS_CODE)).ok, true);
   const held = client.heldPortalResultGrant(RESULT_ID);
   assert.ok(held);
   assert.ok(!held.token.includes(ACCESS_CODE));
@@ -197,7 +197,7 @@ test("B1. unlock → read → grant expiry → re-prompt → read", async () => 
   assert.equal((await fetch(earlierFileUrl)).status, 401, "a bearer URL never outlives its grant");
 
   // The patient types the code again; reading works.
-  assert.deepEqual(await client.unlockPortalResult(RESULT_ID, ACCESS_CODE), { ok: true });
+  assert.equal((await client.unlockPortalResult(RESULT_ID, ACCESS_CODE)).ok, true);
   assert.deepEqual(await readDocument(), FILE_BYTES);
 
   for (const headers of seenDocumentHeaders) {

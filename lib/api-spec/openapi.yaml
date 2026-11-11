@@ -1418,7 +1418,7 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [unlocked, resultId, unlockToken, expiresAt]
+                required: [unlocked, resultId, unlockToken, expiresAt, identityCapture]
                 properties:
                   unlocked: { type: boolean, enum: [true] }
                   resultId: { type: integer }
@@ -1427,6 +1427,13 @@ paths:
                     type: string
                     format: date-time
                     description: When the grant ends; the portal asks for the code again after this.
+                  identityCapture:
+                    type: string
+                    enum: [requested, unavailable]
+                    description: |
+                      `requested`: a pending accountability record was opened for this grant and the
+                      portal offers the camera step. `unavailable`: migration 031 or the evidence store
+                      is missing; the portal does not ask for a photo. Never blocks the unlock.
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -1468,6 +1475,120 @@ paths:
                   revoked: { type: integer, minimum: 0 }
         "401":
           $ref: "#/components/responses/Unauthorized"
+
+  /portal/results/{id}/identity-capture:
+    post:
+      operationId: submitPortalIdentityCapture
+      tags: [patient-portal]
+      summary: Store the photo taken when this result was opened
+      description: |
+        Requires portal JWT and the live unlock grant for `{id}` in `X-Portal-Result-Unlock`;
+        a capture can only be attributed to a grant the caller holds. Body is the raw JPEG
+        (`Content-Type: image/jpeg`), at most `IDENTITY_CAPTURE_MAX_BYTES` (default 512 KiB),
+        verified by magic bytes. One per grant; at most 30 stored per patient per 24 hours.
+        Stored AES-256-GCM encrypted under `IDENTITY_EVIDENCE_ROOT` with a random name.
+        Audited as `identity_capture`. Viewing the result never depends on this call.
+      security:
+        - portalBearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          image/jpeg:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "201":
+          description: Photo recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [recorded]
+                properties:
+                  recorded: { type: string, enum: [captured] }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: "`CAPTURE_ALREADY_RECORDED` or `CAPTURE_NOT_REQUESTED`"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          description: "`IDENTITY_CAPTURE_UNAVAILABLE` (migration 031 or evidence store missing)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /portal/results/{id}/identity-capture/decline:
+    post:
+      operationId: declinePortalIdentityCapture
+      tags: [patient-portal]
+      summary: Record that no photo was provided for this unlock, and why
+      description: |
+        Same authorisation as the capture upload. Audited as `identity_capture_declined`.
+        The review screen shows the record as "declined" with the reason, not as missing.
+      security:
+        - portalBearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason:
+                  type: string
+                  enum: [user_declined, permission_denied, no_camera, insecure_context, unsupported, camera_error, upload_failed]
+      responses:
+        "200":
+          description: Decline recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [recorded]
+                properties:
+                  recorded: { type: string, enum: [declined] }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: "`CAPTURE_ALREADY_RECORDED`"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          description: "`IDENTITY_CAPTURE_UNAVAILABLE`"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /portal/announcements/pending:
     get:
@@ -2708,6 +2829,124 @@ paths:
           $ref: "#/components/responses/NotFound"
 
   # Audit Logs
+  /identity-captures:
+    get:
+      operationId: listIdentityCaptures
+      tags: [identity-review]
+      summary: Result-open photo records for one patient (staff review)
+      description: |
+        `super_admin` and `medical_records` only; other staff get 403 (audited `access_denied`),
+        patient tokens get 401. Audited as `view` (`identity_capture_review`). Records still
+        `pending` are reported as `missing`. Without migration 031 answers
+        `{ status: "unavailable", captures: [] }`.
+      security:
+        - staffBearer: []
+      parameters:
+        - name: patientHisId
+          in: query
+          required: true
+          schema: { type: string, maxLength: 64 }
+      responses:
+        "200":
+          description: Records, newest first (at most 200)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, captures]
+                properties:
+                  status: { type: string, enum: [ok, unavailable] }
+                  captures:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, patientHisId, resultLabel, status, hasImage, unlockedAt, unlockIpAddress]
+                      properties:
+                        id: { type: integer }
+                        patientHisId: { type: string }
+                        resultId: { type: integer, nullable: true }
+                        resultLabel: { type: string }
+                        status: { type: string, enum: [captured, declined, missing, image_purged] }
+                        declineReason: { type: string, nullable: true }
+                        hasImage: { type: boolean }
+                        sha256: { type: string, nullable: true }
+                        sizeBytes: { type: integer, nullable: true }
+                        unlockedAt: { type: string, format: date-time }
+                        unlockIpAddress: { type: string }
+                        unlockUserAgent: { type: string, nullable: true }
+                        resolvedAt: { type: string, format: date-time, nullable: true }
+                        captureIpAddress: { type: string, nullable: true }
+                        captureUserAgent: { type: string, nullable: true }
+                        imagePurgedAt: { type: string, format: date-time, nullable: true }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /identity-captures/{id}/image-url:
+    get:
+      operationId: getIdentityCaptureImageUrl
+      tags: [identity-review]
+      summary: 60-second signed URL for one result-open photo
+      description: Reviewer roles only. Audited as `view` (`identity_capture_image_view`).
+      security:
+        - staffBearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Signed image URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DownloadUrlResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /identity-evidence/{token}:
+    get:
+      operationId: getIdentityEvidenceImage
+      tags: [identity-review]
+      summary: Decrypted evidence image for a reviewer's img element
+      description: |
+        No Bearer header (an `<img>` cannot send one). The token names one record and one
+        reviewer and lives 60 seconds; the reviewer must still be an active reviewer. Served
+        `private, no-store`, `nosniff`, `Content-Security-Policy: default-src 'none'; sandbox`,
+        and only as `image/jpeg` or `image/png` by magic bytes.
+      security: []
+      parameters:
+        - name: token
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Image bytes
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /audit-logs:
     get:
       operationId: listAuditLogs
@@ -5149,7 +5388,7 @@ components:
           type: integer
         action:
           type: string
-          enum: [login, logout, upload, edit, delete, view, download, access_denied, access_code_regen]
+          enum: [login, logout, upload, edit, delete, view, download, access_denied, access_code_regen, identity_capture, identity_capture_declined]
         userId:
           type: ["integer", "null"]
         userName:

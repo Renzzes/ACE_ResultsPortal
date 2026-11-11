@@ -27,4 +27,5 @@ export type VerifyPatientAccess200 = {
   resultId: number;
   unlockToken: string;
   expiresAt: string;
+  identityCapture: 'requested' | 'unavailable';
 };

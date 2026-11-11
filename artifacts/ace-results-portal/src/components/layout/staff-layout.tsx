@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import {
   Users, FileText, LogOut, LayoutDashboard,
-  Archive, Menu, X, MessageSquare, CalendarDays, ChevronDown, UserRound, Search,
+  Archive, Menu, X, MessageSquare, CalendarDays, ChevronDown, UserRound, Search, ShieldCheck,
 } from "lucide-react";
 
 type NavItem = {
@@ -321,6 +321,9 @@ export function StaffLayout({
     { href: "/results", label: "Results", hint: "Upload and review", icon: FileText },
     { href: "/messages", label: "Messages", hint: "Desk conversations", icon: MessageSquare },
     ...(canSeeArchive ? [{ href: "/archive", label: "Archive", hint: "Stored files", icon: Archive }] : []),
+    ...(canSeeArchive
+      ? [{ href: "/identity-review", label: "Identity review", hint: "Who opened results", icon: ShieldCheck }]
+      : []),
     { label: "Sign out", hint: "End this session", icon: LogOut, onClick: handleLogout },
   ];
 

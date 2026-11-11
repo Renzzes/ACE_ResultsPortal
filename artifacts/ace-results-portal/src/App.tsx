@@ -135,6 +135,7 @@ import StaffMessagesPage from "@/pages/staff/messages";
 import StaffNotificationsPage from "@/pages/staff/notifications";
 import ActiveDoctorsPage from "@/pages/staff/doctors";
 import GetResultAppointmentsPage from "@/pages/staff/get-result-appointments";
+import IdentityReviewPage from "@/pages/staff/identity-review";
 import PortalHomePage from "@/pages/portal/home";
 import PatientPortalPage from "@/pages/portal/index";
 import PortalDashboardPage from "@/pages/portal/dashboard";
@@ -263,6 +264,7 @@ function Router() {
       <Route path="/users">{() => <RoleRoute component={UsersPage} roles={["super_admin"]} />}</Route>
       <Route path="/audit-logs">{() => <RoleRoute component={AuditLogsPage} roles={["super_admin", "medical_records"]} />}</Route>
       <Route path="/archive">{() => <RoleRoute component={ArchivePage} roles={["super_admin", "medical_records"]} />}</Route>
+      <Route path="/identity-review">{() => <RoleRoute component={IdentityReviewPage} roles={["super_admin", "medical_records"]} />}</Route>
       <Route path="/doctors">{() => <RoleRoute component={ActiveDoctorsPage} roles={["super_admin", "medical_records", "laboratory", "radiology"]} />}</Route>
       <Route path="/messages">{() => <RoleRoute component={StaffMessagesPage} roles={["super_admin", "medical_records", "laboratory", "radiology"]} />}</Route>
       <Route path="/notifications">{() => <RoleRoute component={StaffNotificationsPage} roles={["super_admin", "medical_records", "laboratory", "radiology"]} />}</Route>

@@ -2,15 +2,14 @@
  * Document-level (per-result) access codes.
  * Plaintext is never persisted; bcrypt hash + AES-GCM envelope support verify / print / email-retry.
  */
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { resultsRepo, type Patient, type ResultRow } from "@workspace/db";
 import {
   compareAccessCode,
   generateAccessCode,
-  getJwtSecret,
   hashAccessCode,
   maskEmail,
 } from "./auth";
+import { openSealedBytes, sealBytes } from "./sealed-bytes";
 import { isPortalEmailConfigured, sendPortalEmailDetailed } from "./portal-email";
 import {
   accessCodeExpiresAt,
@@ -67,32 +66,13 @@ export type ResultAccessCodeIssueResult =
       result?: ResultRow;
     };
 
-function accessCodeKey(): Buffer {
-  return createHash("sha256").update(`result-access-code:${getJwtSecret()}`, "utf8").digest();
-}
-
 /** Encrypt plaintext access code for staff print / email-retry only. */
 export function encryptAccessCode(plaintext: string): string {
-  const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", accessCodeKey(), iv);
-  const encrypted = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
-  const tag = cipher.getAuthTag();
-  return Buffer.concat([iv, tag, encrypted]).toString("base64url");
+  return sealBytes("result-access-code", Buffer.from(plaintext, "utf8")).toString("base64url");
 }
 
 export function decryptAccessCode(envelope: string): string | null {
-  try {
-    const buf = Buffer.from(envelope, "base64url");
-    if (buf.length < 12 + 16 + 1) return null;
-    const iv = buf.subarray(0, 12);
-    const tag = buf.subarray(12, 28);
-    const data = buf.subarray(28);
-    const decipher = createDecipheriv("aes-256-gcm", accessCodeKey(), iv);
-    decipher.setAuthTag(tag);
-    return Buffer.concat([decipher.update(data), decipher.final()]).toString("utf8");
-  } catch {
-    return null;
-  }
+  return openSealedBytes("result-access-code", Buffer.from(envelope, "base64url"))?.toString("utf8") ?? null;
 }
 
 export function isValidRecipientEmail(email: string): boolean {

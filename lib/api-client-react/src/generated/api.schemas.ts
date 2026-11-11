@@ -783,6 +783,8 @@ export const AuditLogAction = {
   download: 'download',
   access_denied: 'access_denied',
   access_code_regen: 'access_code_regen',
+  identity_capture: 'identity_capture',
+  identity_capture_declined: 'identity_capture_declined',
 } as const;
 
 export interface AuditLog {
@@ -1264,6 +1266,7 @@ export type VerifyPatientAccess200 = {
   resultId: number;
   unlockToken: string;
   expiresAt: string;
+  identityCapture: 'requested' | 'unavailable';
 };
 
 export type ListPortalNotificationsParams = {

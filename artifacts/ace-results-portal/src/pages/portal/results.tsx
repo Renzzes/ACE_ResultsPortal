@@ -4,7 +4,9 @@ import {
   getGetPortalResultsQueryKey,
   getPortalResultDownloadUrl,
   useGetPortalResults,
+  type PortalResult,
 } from "@workspace/api-client-react";
+import { IdentityCaptureDialog } from "@/components/portal/identity-capture-dialog";
 import { useAuth } from "@/lib/auth";
 import { PatientLayout } from "@/components/layout/patient-layout";
 import { DepartmentFilter } from "@/components/portal/department-filter";
@@ -55,6 +57,7 @@ export default function PortalResultsPage() {
   const [requestSucceeded, setRequestSucceeded] = useState(true);
   const [unlockResultId, setUnlockResultId] = useState<number | null>(null);
   const [unlockNotice, setUnlockNotice] = useState<string | null>(null);
+  const [captureFor, setCaptureFor] = useState<PortalResult | null>(null);
   usePortalResultGrants();
 
   const resultsQuery = useGetPortalResults({
@@ -142,7 +145,9 @@ export default function PortalResultsPage() {
     const target = (resultsQuery.data ?? []).find((row) => row.id === unlockResultId);
     setUnlockResultId(null);
     setUnlockNotice(null);
-    if (target) void openUnlockedDocument(target);
+    if (!target) return;
+    if (outcome.identityCapture === "requested") setCaptureFor(target);
+    else void openUnlockedDocument(target);
   }
 
   function handleCloseUnlock() {
@@ -199,6 +204,16 @@ export default function PortalResultsPage() {
         onClose={handleCloseUnlock}
         onRequestAccessCode={(email) => void handleRequestAccessCode(email)}
       />
+      {captureFor ? (
+        <IdentityCaptureDialog
+          resultId={captureFor.id}
+          documentTitle={`${resultCategoryLabel(captureFor.category)} · ${captureFor.originalFileName}`}
+          onDone={() => {
+            setCaptureFor(null);
+            void openUnlockedDocument(captureFor);
+          }}
+        />
+      ) : null}
       {viewer ? (
         <ResultFileViewer
           viewer={viewer}

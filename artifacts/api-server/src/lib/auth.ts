@@ -203,6 +203,33 @@ export function verifyPortalDownloadToken(token: string): PortalDownloadTokenPay
   return { resultId, subjectId, grantId };
 }
 
+/** Signed URL for a reviewer's <img>: one evidence record, one staff user, 60 seconds. */
+export interface EvidenceViewTokenPayload {
+  kind: "identity_capture" | "identity_document";
+  recordId: number;
+  staffUserId: number;
+}
+
+const EVIDENCE_VIEW_TOKEN_EXPIRY_SECONDS = 60;
+
+export function signEvidenceViewToken(payload: EvidenceViewTokenPayload): string {
+  return jwt.sign({ ...payload, type: "evidence_view" }, getJwtSecret(), {
+    expiresIn: EVIDENCE_VIEW_TOKEN_EXPIRY_SECONDS,
+  });
+}
+
+export function verifyEvidenceViewToken(token: string): EvidenceViewTokenPayload | null {
+  const payload = verifyToken(token);
+  if (!payload || payload["type"] !== "evidence_view") return null;
+  const kind = payload["kind"];
+  const recordId = Number(payload["recordId"]);
+  const staffUserId = Number(payload["staffUserId"]);
+  if (kind !== "identity_capture" && kind !== "identity_document") return null;
+  if (!Number.isInteger(recordId) || recordId <= 0) return null;
+  if (!Number.isInteger(staffUserId) || staffUserId <= 0) return null;
+  return { kind, recordId, staffUserId };
+}
+
 export function generateResultGrantId(): string {
   return randomBytes(16).toString("base64url");
 }

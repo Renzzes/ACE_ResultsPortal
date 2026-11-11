@@ -35,4 +35,6 @@ export const AuditLogAction = {
   download: 'download',
   access_denied: 'access_denied',
   access_code_regen: 'access_code_regen',
+  identity_capture: 'identity_capture',
+  identity_capture_declined: 'identity_capture_declined',
 } as const;

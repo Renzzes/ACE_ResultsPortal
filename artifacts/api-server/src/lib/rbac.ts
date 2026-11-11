@@ -120,6 +120,11 @@ export function canViewDashboardDetails(role: string): boolean {
   return role === "super_admin" || role === "medical_records";
 }
 
+/** Identity evidence (open-result photos, ID documents): Medical Records and administrators only. */
+export function canReviewIdentityEvidence(role: string): boolean {
+  return role === "super_admin" || role === "medical_records";
+}
+
 export function canSearchAsPhysician(role: string): boolean {
   return role === "physician" || role === "super_admin";
 }
