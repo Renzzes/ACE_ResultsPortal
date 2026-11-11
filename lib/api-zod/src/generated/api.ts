@@ -1108,8 +1108,9 @@ export const registerPortalPatientBodyConfirmPasswordMax = 128;
 
 export const RegisterPortalPatientBody = zod.object({
   "registrationToken": zod.string(),
-  "email": zod.string().email(),
-  "confirmEmail": zod.string().email(),
+  "useEmailOnFile": zod.boolean().optional(),
+  "email": zod.string().email().optional(),
+  "confirmEmail": zod.string().email().optional(),
   "password": zod.string().min(registerPortalPatientBodyPasswordMin).max(registerPortalPatientBodyPasswordMax),
   "confirmPassword": zod.string().min(registerPortalPatientBodyConfirmPasswordMin).max(registerPortalPatientBodyConfirmPasswordMax)
 })

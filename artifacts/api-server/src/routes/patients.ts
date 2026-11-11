@@ -32,6 +32,7 @@ import {
   verifyStaffPatientReuseToken,
 } from "../lib/auth";
 import { PORTAL_USER_ROLE } from "@workspace/db";
+import { PATIENT_EMAIL_TAKEN_ERROR, patientEmailTaken } from "../lib/patient-email";
 import { denyAccess, logAudit } from "../lib/audit";
 import { formatPatient, formatResult, physicianName, resolvePatientPortalEmail } from "../lib/formatters";
 import { listDirectoryAssignedPhysiciansForPatients } from "../lib/portal-assigned-doctors";
@@ -556,14 +557,27 @@ router.patch("/patients/:id", requireAuth, async (req, res): Promise<void> => {
     return;
   }
 
-  const patient = await patientsRepo.updatePatient(params.data.id, {
+  const nextEmail =
+    parsed.data.email == null ? parsed.data.email : parsed.data.email.trim().toLowerCase() || null;
+  if (nextEmail && (await patientEmailTaken(existing, nextEmail))) {
+    res.status(409).json({ error: PATIENT_EMAIL_TAKEN_ERROR });
+    return;
+  }
+
+  const renamed = await patientsRepo.updatePatient(params.data.id, {
     lastName: parsed.data.lastName,
     firstName: parsed.data.firstName,
     middleName: parsed.data.middleName,
     dateOfBirth: parsed.data.dateOfBirth,
-    mobileNumber: parsed.data.mobileNumber,
-    email: parsed.data.email,
   });
+  const patient =
+    renamed &&
+    (nextEmail !== undefined || parsed.data.mobileNumber !== undefined
+      ? await patientsRepo.updateContactWithPortalLogin(params.data.id, {
+          ...(nextEmail !== undefined ? { email: nextEmail } : {}),
+          ...(parsed.data.mobileNumber !== undefined ? { mobileNumber: parsed.data.mobileNumber } : {}),
+        })
+      : renamed);
   if (!patient) {
     res.status(404).json({ error: "Patient not found" });
     return;
@@ -672,7 +686,12 @@ router.patch("/patients/:id/contact", requireAuth, async (req, res): Promise<voi
     return;
   }
 
-  const patient = await patientsRepo.updatePatient(id, {
+  if (nextEmail && (await patientEmailTaken(existing, nextEmail))) {
+    res.status(409).json({ error: PATIENT_EMAIL_TAKEN_ERROR });
+    return;
+  }
+
+  const patient = await patientsRepo.updateContactWithPortalLogin(id, {
     ...(nextEmail !== undefined ? { email: nextEmail } : {}),
     ...(mobile.value !== undefined ? { mobileNumber: mobile.value } : {}),
   });
@@ -937,7 +956,11 @@ router.post("/patients/:id/email-diagnostic-access-code", requireAuth, async (re
       });
       return;
     }
-    const updated = await patientsRepo.updatePatient(existing.id, { email: normalized });
+    if (await patientEmailTaken(existing, normalized)) {
+      res.status(409).json({ error: PATIENT_EMAIL_TAKEN_ERROR, emailSaved: false, delivery: "not_attempted" });
+      return;
+    }
+    const updated = await patientsRepo.updateContactWithPortalLogin(existing.id, { email: normalized });
     if (!updated) {
       res.status(404).json({ error: "Patient not found", emailSaved: false, delivery: "not_attempted" });
       return;

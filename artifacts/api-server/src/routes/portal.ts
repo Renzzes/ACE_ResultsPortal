@@ -276,6 +276,7 @@ router.post("/portal/verify-identity", identityVerifyLimiter, async (req, res): 
       isNewPortalAccount: false,
       needsPortalActivation: true,
       registrationToken: result.registrationToken,
+      ...(result.maskedEmailOnFile ? { emailOnFile: result.maskedEmailOnFile } : {}),
     });
     return;
   }
@@ -490,6 +491,10 @@ router.post("/portal/register", identityVerifyLimiter, async (req, res): Promise
 
     if (result.kind === "email_taken") {
       res.status(409).json({ error: "That email address is not available." });
+      return;
+    }
+    if (result.kind === "email_required") {
+      res.status(400).json({ error: "There is no email on file for your record. Enter an email address." });
       return;
     }
     if (result.kind === "account_exists") {

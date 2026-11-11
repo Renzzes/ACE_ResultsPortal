@@ -12,6 +12,7 @@ import {
   generateAccessCode,
   hashAccessCode,
   hashPassword,
+  maskEmail,
   signRegistrationToken,
   verifyRegistrationToken,
 } from "./auth";
@@ -27,10 +28,10 @@ export interface VerifyIdentityInput {
   dateOfBirth: string;
 }
 
+/** `email: null` means "use the email staff already put on the hospital record". */
 export interface RegisterPortalAccountInput {
   registrationToken: string;
-  email: string;
-  confirmEmail: string;
+  email: string | null;
   password: string;
   confirmPassword: string;
 }
@@ -52,6 +53,8 @@ export type VerifyIdentityOutcome =
       patientHisId: string;
       needsPortalActivation?: true;
       registrationToken?: string;
+      /** Masked only: this answer goes to an unauthenticated page. */
+      maskedEmailOnFile?: string;
     }
   | { ok: false; kind: "not_verified" }
   | { ok: false; kind: "his_unavailable" };
@@ -63,7 +66,10 @@ export type RegisterPortalAccountOutcome =
       accessCode?: string;
       activated?: boolean;
     }
-  | { ok: false; kind: "invalid_token" | "email_taken" | "account_exists" | "his_unavailable" | "validation" };
+  | {
+      ok: false;
+      kind: "invalid_token" | "email_taken" | "email_required" | "account_exists" | "his_unavailable" | "validation";
+    };
 
 export function parseVerifyIdentityBody(body: unknown): VerifyIdentityInput | null {
   if (!body || typeof body !== "object") return null;
@@ -81,18 +87,22 @@ export function parseRegisterPortalAccountBody(body: unknown): RegisterPortalAcc
   const data = body as Record<string, unknown>;
   const registrationToken =
     typeof data.registrationToken === "string" ? data.registrationToken.trim() : "";
+  const password = typeof data.password === "string" ? data.password : "";
+  const confirmPassword = typeof data.confirmPassword === "string" ? data.confirmPassword : "";
+  if (!registrationToken || !password || !confirmPassword) return null;
+  if (registrationToken.length > 4096) return null;
+  if (password !== confirmPassword) return null;
+  if (!isValidPortalPassword(password)) return null;
+
+  if (data.useEmailOnFile === true) {
+    return { registrationToken, email: null, password, confirmPassword };
+  }
   const email = typeof data.email === "string" ? data.email.trim().toLowerCase() : "";
   const confirmEmail =
     typeof data.confirmEmail === "string" ? data.confirmEmail.trim().toLowerCase() : "";
-  const password = typeof data.password === "string" ? data.password : "";
-  const confirmPassword = typeof data.confirmPassword === "string" ? data.confirmPassword : "";
-  if (!registrationToken || !email || !confirmEmail || !password || !confirmPassword) return null;
-  if (email.length > 255 || registrationToken.length > 4096) return null;
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return null;
+  if (!email || email.length > 255 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return null;
   if (email !== confirmEmail) return null;
-  if (password !== confirmPassword) return null;
-  if (!isValidPortalPassword(password)) return null;
-  return { registrationToken, email, confirmEmail, password, confirmPassword };
+  return { registrationToken, email, password, confirmPassword };
 }
 
 async function verifyHospitalRecord(
@@ -149,12 +159,14 @@ export async function verifyIdentityForRegistration(
       const registrationToken = signRegistrationToken({
         patientHisId: verified.hospital.patientHisId,
       });
+      const emailOnFile = existing.email?.trim();
       return {
         ok: true,
         isNewPortalAccount: false,
         patientHisId: existing.patientHisId,
         needsPortalActivation: true,
         registrationToken,
+        ...(emailOnFile ? { maskedEmailOnFile: maskEmail(emailOnFile) } : {}),
       };
     }
     return { ok: true, isNewPortalAccount: false, patientHisId: existing.patientHisId };
@@ -189,13 +201,14 @@ export async function registerPortalAccount(
 
   const [existingPatient, existingEmailPatient, existingUserEmail, existingUsername] = await Promise.all([
     patientsRepo.findPatientByHisId(tokenPayload.patientHisId),
-    patientsRepo.findPatientByEmail(input.email),
-    usersRepo.findUserByEmail(input.email),
+    input.email ? patientsRepo.findPatientByEmail(input.email) : Promise.resolve(undefined),
+    input.email ? usersRepo.findUserByEmail(input.email) : Promise.resolve(undefined),
     usersRepo.findUserByUsername(username),
   ]);
 
   if (existingPatient) {
     if (existingPatient.portalUserId == null) {
+      if (input.email == null && !existingPatient.email?.trim()) return { ok: false, kind: "email_required" };
       const activated = await activatePortalUserForPatient(
         existingPatient,
         input.password,
@@ -210,6 +223,8 @@ export async function registerPortalAccount(
     }
     return { ok: false, kind: "account_exists" };
   }
+  const email = input.email;
+  if (email == null) return { ok: false, kind: "email_required" };
   if (existingEmailPatient || existingUserEmail) {
     return { ok: false, kind: "email_taken" };
   }
@@ -247,7 +262,7 @@ export async function registerPortalAccount(
       const raced = await patientsRepo.findPatientByHisId(hospital.patientHisId, tx);
       if (raced) return { kind: "existing" as const };
 
-      const emailTaken = await patientsRepo.findPatientByEmail(input.email, tx);
+      const emailTaken = await patientsRepo.findPatientByEmail(email, tx);
       if (emailTaken) return { kind: "email_taken" as const };
 
       const usernameTaken = await usersRepo.findUserByUsername(username, tx);
@@ -259,7 +274,7 @@ export async function registerPortalAccount(
           passwordHash,
           firstName: hospital.firstName,
           lastName: hospital.lastName,
-          email: input.email,
+          email,
           role: PORTAL_USER_ROLE,
         },
         tx,
@@ -273,7 +288,7 @@ export async function registerPortalAccount(
           middleName: hospital.middleName,
           dateOfBirth: hospital.dateOfBirth,
           mobileNumber: null,
-          email: input.email,
+          email,
           accessCodeHash,
           createdById: null,
           portalUserId: portalUser.id,

@@ -34,4 +34,9 @@ to `POST /portal/registration/identity-documents` with `registrationToken`; no n
 account is created.
  */
   needsIdentityResubmission?: boolean;
+  /** Activation only: the email staff already put on the hospital record, **masked**
+(e.g. `j***@gmail.com`). This endpoint is unauthenticated, so the full address is
+never returned; the patient may send `useEmailOnFile: true` to register with it.
+ */
+  emailOnFile?: string;
 }

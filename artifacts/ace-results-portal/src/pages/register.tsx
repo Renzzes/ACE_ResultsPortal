@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { DateField } from "@/components/ui/date-field";
 import { PasswordInput } from "@/components/ui/password-input";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { copyText } from "@/lib/copy-text";
@@ -26,10 +27,14 @@ const verifySchema = z.object({
     .regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a valid date of birth"),
 });
 
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** When the hospital already has the patient's email, it is used as-is unless they choose another. */
 const emailSchema = z
   .object({
-    email: z.string().trim().email("Enter a valid email address").max(255),
-    confirmEmail: z.string().trim().email("Enter a valid email address").max(255),
+    useEmailOnFile: z.boolean(),
+    email: z.string().trim().max(255),
+    confirmEmail: z.string().trim().max(255),
     password: z
       .string()
       .min(8, "Password must be at least 8 characters")
@@ -39,10 +44,14 @@ const emailSchema = z
       .regex(/[^A-Za-z0-9]/, "Include at least one special character"),
     confirmPassword: z.string().min(1, "Confirm your password"),
   })
-  .refine((values) => values.email.toLowerCase() === values.confirmEmail.toLowerCase(), {
-    message: "Email addresses must match",
-    path: ["confirmEmail"],
+  .refine((values) => values.useEmailOnFile || EMAIL_PATTERN.test(values.email), {
+    message: "Enter a valid email address",
+    path: ["email"],
   })
+  .refine(
+    (values) => values.useEmailOnFile || values.email.toLowerCase() === values.confirmEmail.toLowerCase(),
+    { message: "Email addresses must match", path: ["confirmEmail"] },
+  )
   .refine((values) => values.password === values.confirmPassword, {
     message: "Passwords must match",
     path: ["confirmPassword"],
@@ -71,6 +80,7 @@ export function RegisterDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [registrationToken, setRegistrationToken] = useState<string | null>(null);
+  const [emailOnFile, setEmailOnFile] = useState<string | null>(null);
   const [accessCode, setAccessCode] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState<string | null>(null);
@@ -81,19 +91,22 @@ export function RegisterDialog({
     defaultValues: { patientHisId: "", lastName: "", dateOfBirth: "" },
   });
 
+  const emptyEmailForm = { useEmailOnFile: false, email: "", confirmEmail: "", password: "", confirmPassword: "" };
   const emailForm = useForm<EmailValues>({
     resolver: zodResolver(emailSchema),
     mode: "onChange",
-    defaultValues: { email: "", confirmEmail: "", password: "", confirmPassword: "" },
+    defaultValues: emptyEmailForm,
   });
+  const usingEmailOnFile = emailForm.watch("useEmailOnFile");
 
   function resetAll() {
     verifyForm.reset({ patientHisId: "", lastName: "", dateOfBirth: "" });
-    emailForm.reset({ email: "", confirmEmail: "", password: "", confirmPassword: "" });
+    emailForm.reset(emptyEmailForm);
     setStep("verify");
     setBusy(false);
     setError(null);
     setRegistrationToken(null);
+    setEmailOnFile(null);
     setAccessCode(null);
     setCopied(false);
     setCopyError(null);
@@ -142,6 +155,9 @@ export function RegisterDialog({
 
       if (data.needsPortalActivation === true && typeof data.registrationToken === "string") {
         setRegistrationToken(data.registrationToken);
+        const onFile = typeof data.emailOnFile === "string" ? data.emailOnFile : null;
+        setEmailOnFile(onFile);
+        emailForm.setValue("useEmailOnFile", onFile != null, { shouldValidate: true });
         setStep("identity");
         toast({
           title: "Activate your portal account",
@@ -205,8 +221,12 @@ export function RegisterDialog({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           registrationToken,
-          email: values.email.trim().toLowerCase(),
-          confirmEmail: values.confirmEmail.trim().toLowerCase(),
+          ...(values.useEmailOnFile && emailOnFile
+            ? { useEmailOnFile: true }
+            : {
+                email: values.email.trim().toLowerCase(),
+                confirmEmail: values.confirmEmail.trim().toLowerCase(),
+              }),
           password: values.password,
           confirmPassword: values.confirmPassword,
         }),
@@ -389,11 +409,43 @@ export function RegisterDialog({
                 Create Your Patient Portal Account
               </DialogTitle>
               <DialogDescription>
-                Your hospital record has been verified. Enter an email address for account recovery and create a password to sign in.
+                {emailOnFile
+                  ? "Your hospital record has been verified. Confirm the email for account recovery and create a password to sign in."
+                  : "Your hospital record has been verified. Enter an email address for account recovery and create a password to sign in."}
               </DialogDescription>
             </DialogHeader>
             <Form {...emailForm}>
               <form onSubmit={emailForm.handleSubmit(onEmailSubmit)} className="space-y-4">
+                {emailOnFile ? (
+                  <div className="space-y-2">
+                    <p className="text-[15px] font-semibold text-gray-900">Email Address</p>
+                    <RadioGroup
+                      value={usingEmailOnFile ? "on-file" : "different"}
+                      onValueChange={(value) =>
+                        emailForm.setValue("useEmailOnFile", value === "on-file", { shouldValidate: true })
+                      }
+                      className="gap-2"
+                    >
+                      <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-[#DDE5E0] bg-[#F6F9F7] px-3 py-3 has-[[data-state=checked]]:border-[#2F7D4A]">
+                        <RadioGroupItem value="on-file" />
+                        <span className="min-w-0">
+                          <span className="block text-sm font-semibold text-[#153D2B]">Use the email on file</span>
+                          <span className="block truncate font-mono text-sm text-[#64706A]">{emailOnFile}</span>
+                        </span>
+                      </label>
+                      <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-[#DDE5E0] px-3 py-3 has-[[data-state=checked]]:border-[#2F7D4A]">
+                        <RadioGroupItem value="different" />
+                        <span className="text-sm font-semibold text-[#153D2B]">Use a different email</span>
+                      </label>
+                    </RadioGroup>
+                    <p className="text-xs text-[#64706A]">
+                      This is the email ACE Medical Center has on record. A different one replaces it for both the
+                      hospital and your portal account.
+                    </p>
+                  </div>
+                ) : null}
+                {usingEmailOnFile ? null : (
+                <>
                 <FormField
                   control={emailForm.control}
                   name="email"
@@ -424,6 +476,8 @@ export function RegisterDialog({
                     </FormItem>
                   )}
                 />
+                </>
+                )}
                 <FormField
                   control={emailForm.control}
                   name="password"

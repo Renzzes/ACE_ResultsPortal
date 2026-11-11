@@ -612,6 +612,8 @@ paths:
         Requires staff access JWT and the `patients` permission; physicians are denied.
         Department staff are limited to patients in their department scope.
         Only email and mobile number can change here; a blank value clears the field.
+        The patient's portal login carries the same email: a change is written to both in one
+        transaction, and an email already used by another patient or account is refused (409).
       parameters:
         - name: id
           in: path
@@ -646,6 +648,12 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: The email is already used by another patient or account
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /patients/{id}/access-code-request:
     get:
@@ -5190,6 +5198,12 @@ components:
             The account exists but its last ID submission was rejected. The portal goes straight
             to `POST /portal/registration/identity-documents` with `registrationToken`; no new
             account is created.
+        emailOnFile:
+          type: string
+          description: |
+            Activation only: the email staff already put on the hospital record, **masked**
+            (e.g. `j***@gmail.com`). This endpoint is unauthenticated, so the full address is
+            never returned; the patient may send `useEmailOnFile: true` to register with it.
 
     IdentityDocumentSubmission:
       type: object
@@ -5220,10 +5234,16 @@ components:
 
     PortalAccountRegistration:
       type: object
-      required: [registrationToken, email, confirmEmail, password, confirmPassword]
+      required: [registrationToken, password, confirmPassword]
+      description: |
+        Either `useEmailOnFile: true` (activation of a record that already has an email) or
+        `email` + `confirmEmail`. A different email replaces the one on the hospital record and
+        on the portal login.
       properties:
         registrationToken:
           type: string
+        useEmailOnFile:
+          type: boolean
         email:
           type: string
           format: email

@@ -517,12 +517,24 @@ to `POST /portal/registration/identity-documents` with `registrationToken`; no n
 account is created.
  */
   needsIdentityResubmission?: boolean;
+  /** Activation only: the email staff already put on the hospital record, **masked**
+(e.g. `j***@gmail.com`). This endpoint is unauthenticated, so the full address is
+never returned; the patient may send `useEmailOnFile: true` to register with it.
+ */
+  emailOnFile?: string;
 }
 
+/**
+ * Either `useEmailOnFile: true` (activation of a record that already has an email) or
+`email` + `confirmEmail`. A different email replaces the one on the hospital record and
+on the portal login.
+
+ */
 export interface PortalAccountRegistration {
   registrationToken: string;
-  email: string;
-  confirmEmail: string;
+  useEmailOnFile?: boolean;
+  email?: string;
+  confirmEmail?: string;
   /**
      * @minLength 8
      * @maxLength 128

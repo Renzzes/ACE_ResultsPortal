@@ -667,6 +667,34 @@ and verify-identity result.
   cameras (crop stays inside the video and keeps the card shape), the scanner wiring, and the
   calendar no longer rendering a native select.
 
+## One email per patient (requested 2026-11-11 afternoon)
+
+**Goal.** The email staff keep on the hospital record and the email on the patient's portal
+login are the same value, entered once, editable by staff, and never duplicated.
+
+- **Found:** the patient's own profile edit and both registration paths already wrote both
+  copies, but the three staff paths that change the email (full patient edit, contact edit,
+  "send diagnostic access code" with a new address) wrote only `dbo.patients.email`. The portal
+  login (`dbo.users.email`, used e.g. when staff issue a temporary password) kept the old
+  address, and no staff path checked whether another patient already used the email.
+- **Staff edits:** all three now go through `patientsRepo.updateContactWithPortalLogin`, which
+  updates the hospital record and that patient's portal login (only a `role = 'patient'` user
+  linked by `portal_user_id`) in one transaction, after `patientEmailTaken` refuses an address
+  belonging to another patient or account (409). Demographics in the full edit are still saved
+  by `updatePatient`; only email and mobile moved.
+- **Registration after staff entered an email:** verify-identity returns `emailOnFile` for
+  activations, **masked** (`j***@gmail.com`). Decision (operator, 2026-11-11): masked, because
+  verify-identity is public and only needs Hospital Patient ID + last name + date of birth; the
+  full address never reaches the browser. The form preselects "Use the email on file" and
+  sends `useEmailOnFile: true`; the server resolves the address itself. "Use a different email"
+  (allowed by the operator) replaces it on both copies, as before. A brand-new record (no staff
+  entry) still types an email, which staff then see on the patient record.
+- **No migration, no env keys.**
+- Proof: `test-patient-email-sync` (5 tests): parsing with and without the on-file choice; the
+  verify route never reads a full email and only forwards the masked value; every staff path
+  calls the duplicate guard and the synced update; the sync touches only the linked patient
+  login inside one transaction; the form offers the masked email first.
+
 ---
 
 ## Consolidated operator runbook (all four workstreams)

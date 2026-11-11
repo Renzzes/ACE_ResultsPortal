@@ -22,10 +22,17 @@ JSON errors use `{ "error": string }`. Oversized uploads return **400**, not 413
  * OpenAPI spec version: 0.1.0
  */
 
+/**
+ * Either `useEmailOnFile: true` (activation of a record that already has an email) or
+`email` + `confirmEmail`. A different email replaces the one on the hospital record and
+on the portal login.
+
+ */
 export interface PortalAccountRegistration {
   registrationToken: string;
-  email: string;
-  confirmEmail: string;
+  useEmailOnFile?: boolean;
+  email?: string;
+  confirmEmail?: string;
   /**
      * @minLength 8
      * @maxLength 128

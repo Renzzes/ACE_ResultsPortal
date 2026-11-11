@@ -1,7 +1,7 @@
 import type { Transaction } from "mssql";
 import type { Patient } from "../types";
 import { mapAssignedPhysician, mapPatient } from "../mappers";
-import { getPool, request, sql } from "../pool";
+import { getPool, request, sql, withTransaction } from "../pool";
 import { asBool, bindInInts, likeContains } from "../sql-helpers";
 
 const PATIENT_COLUMNS = `
@@ -408,6 +408,49 @@ export async function updatePatient(
     );
   const row = result.recordset[0] as Record<string, unknown> | undefined;
   return row ? mapPatient(row) : undefined;
+}
+
+/**
+ * Staff contact edit. The patient's portal login (users.email) carries the same address, so an
+ * email change is written to both in one transaction and the two can never drift apart.
+ */
+export async function updateContactWithPortalLogin(
+  id: number,
+  patch: { email?: string | null; mobileNumber?: string | null },
+): Promise<Patient | undefined> {
+  const setEmail = patch.email !== undefined;
+  const setMobile = patch.mobileNumber !== undefined;
+  return withTransaction(async (tx) => {
+    const result = await request(tx)
+      .input("id", sql.Int, id)
+      .input("setEmail", sql.Bit, setEmail)
+      .input("email", sql.NVarChar(255), patch.email ?? null)
+      .input("setMobile", sql.Bit, setMobile)
+      .input("mobileNumber", sql.NVarChar(32), patch.mobileNumber ?? null)
+      .query(
+        `UPDATE dbo.patients
+         SET email = CASE WHEN @setEmail = 1 THEN @email ELSE email END,
+             mobile_number = CASE WHEN @setMobile = 1 THEN @mobileNumber ELSE mobile_number END,
+             updated_at = SYSDATETIMEOFFSET()
+         OUTPUT ${PATIENT_OUTPUT}
+         WHERE id = @id`,
+      );
+    const row = result.recordset[0] as Record<string, unknown> | undefined;
+    if (!row) return undefined;
+    if (setEmail) {
+      await request(tx)
+        .input("id", sql.Int, id)
+        .input("email", sql.NVarChar(255), patch.email ?? null)
+        .query(
+          `UPDATE u
+           SET email = @email, updated_at = SYSDATETIMEOFFSET()
+           FROM dbo.users u
+           INNER JOIN dbo.patients p ON p.portal_user_id = u.id
+           WHERE p.id = @id AND u.role = N'patient'`,
+        );
+    }
+    return mapPatient(row);
+  });
 }
 
 /** Bump updated_at so department-linked existing patients rise in the Staff Patients list. */
