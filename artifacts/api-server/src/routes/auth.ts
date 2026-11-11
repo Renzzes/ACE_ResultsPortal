@@ -1,6 +1,7 @@
 import { Router } from "express";
-import rateLimit from "express-rate-limit";
 import { authSessionsRepo, patientsRepo, PORTAL_USER_ROLE, usersRepo } from "@workspace/db";
+import { createRateLimiter } from "../lib/rate-limit";
+import { requestSessionOrigin } from "../lib/issue-auth-session";
 import {
   LoginBody,
   ChangePasswordBody,
@@ -106,19 +107,15 @@ async function signRotatedAccessToken(session: {
   });
 }
 
-const authLimiter = rateLimit({
+const authLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
   limit: 20,
-  standardHeaders: true,
-  legacyHeaders: false,
   message: { error: "Too many attempts. Try again later.", reason: "RATE_LIMITED" },
 });
 
-const patientVerifyLimiter = rateLimit({
+const patientVerifyLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
   limit: 10,
-  standardHeaders: true,
-  legacyHeaders: false,
   message: { error: "Too many attempts. Try again later.", reason: "RATE_LIMITED" },
 });
 
@@ -172,7 +169,7 @@ router.post("/auth/login", authLimiter, async (req, res): Promise<void> => {
 
   await usersRepo.recordSuccessfulLogin(user.id);
 
-  const issued = await issueAuthSession({ userId: user.id, portal });
+  const issued = await issueAuthSession({ userId: user.id, portal, origin: requestSessionOrigin(req) });
   const accessToken = signAccessToken({
     userId: user.id,
     username: user.username,
@@ -360,6 +357,7 @@ router.post("/auth/session/:sessionPublicId/refresh", authLimiter, async (req, r
     publicId,
     currentHash: session.refreshTokenHash,
     nextHash: hashRefreshToken(nextSecret),
+    origin: requestSessionOrigin(req),
   });
   if (!rotated || rotated.publicId !== publicId) {
     res.status(401).json({ error: "Invalid or expired session" });

@@ -8,7 +8,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import router from "./routes";
 import { logger } from "./lib/logger";
+import { trustProxySetting } from "./lib/client-ip";
 import { errorHandler } from "./middlewares/error";
+import { originPeerGuard } from "./middlewares/origin-peer-guard";
 
 function resolveProductionClientDir(): string | null {
   if (process.env.NODE_ENV !== "production") {
@@ -54,7 +56,7 @@ function parseCorsOrigins(): string[] {
 
 const app: Express = express();
 
-app.set("trust proxy", 1);
+app.set("trust proxy", trustProxySetting);
 
 app.use(
   helmet({
@@ -82,6 +84,8 @@ app.use(
     },
   }),
 );
+
+app.use(originPeerGuard);
 
 const allowedOrigins = parseCorsOrigins();
 app.use(

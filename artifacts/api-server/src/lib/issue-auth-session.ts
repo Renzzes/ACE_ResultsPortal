@@ -1,5 +1,6 @@
 import { authSessionsRepo } from "@workspace/db";
-import type { AuthSession } from "@workspace/db";
+import type { AuthSession, AuthSessionOrigin } from "@workspace/db";
+import type { Request } from "express";
 import {
   REFRESH_COOKIE_MAX_AGE_MS,
   generateRefreshSecret,
@@ -7,12 +8,17 @@ import {
   hashRefreshToken,
   type PortalChannel,
 } from "./auth";
+import { clientIp, clientUserAgent } from "./client-ip";
 
 export interface IssuedAuthSession {
   session: AuthSession;
   publicId: string;
   refreshSecret: string;
   expiresAt: Date;
+}
+
+export function requestSessionOrigin(req: Pick<Request, "headers" | "socket">): AuthSessionOrigin {
+  return { ipAddress: clientIp(req), userAgent: clientUserAgent(req) };
 }
 
 function isUniqueViolation(err: unknown): boolean {
@@ -25,6 +31,7 @@ function isUniqueViolation(err: unknown): boolean {
 export async function issueAuthSession(input: {
   userId: number;
   portal: PortalChannel;
+  origin: AuthSessionOrigin;
 }): Promise<IssuedAuthSession> {
   const refreshSecret = generateRefreshSecret();
   const refreshTokenHash = hashRefreshToken(refreshSecret);
@@ -39,6 +46,7 @@ export async function issueAuthSession(input: {
         expiresAt,
         publicId,
         portal: input.portal,
+        origin: input.origin,
       });
       return { session, publicId, refreshSecret, expiresAt };
     } catch (err) {

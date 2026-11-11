@@ -1,6 +1,7 @@
 import { Router } from "express";
-import rateLimit from "express-rate-limit";
 import { patientsRepo, patientSupportRequestsRepo } from "@workspace/db";
+import { clientIp } from "../lib/client-ip";
+import { createRateLimiter } from "../lib/rate-limit";
 import { requireAuth, requireRole } from "../middlewares/auth";
 import { logAudit, logAuditBestEffort } from "../lib/audit";
 import { DOCTOR_RECOVERY_ACK_MESSAGE, issueDoctorTemporaryPassword } from "../lib/doctor-recovery";
@@ -18,11 +19,9 @@ import {
 
 const router = Router();
 
-const supportSubmitLimiter = rateLimit({
+const supportSubmitLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
-  max: 10,
-  standardHeaders: true,
-  legacyHeaders: false,
+  limit: 10,
   message: { error: "Too many requests. Please wait before submitting again." },
 });
 
@@ -41,7 +40,7 @@ router.post("/portal/support-requests", supportSubmitLimiter, async (req, res): 
     return;
   }
 
-  const ipHash = hashRequesterIp(req.ip);
+  const ipHash = hashRequesterIp(clientIp(req));
   const limits = await assertSupportRateLimits({
     patientHisId: parsed.patientHisId,
     ipHash,

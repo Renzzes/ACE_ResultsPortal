@@ -1,11 +1,11 @@
 import { auditLogsRepo, type AuditAction, type DbTransaction } from "@workspace/db";
 import type { Request, Response } from "express";
 import { logger } from "./logger";
-import { clientIp } from "./errors";
+import { clientIp } from "./client-ip";
 
 interface LogAuditParams {
   action: AuditAction;
-  req: Request;
+  req: Pick<Request, "headers" | "socket">;
   userId?: number | null;
   userName?: string | null;
   patientHisId?: string | null;
@@ -13,20 +13,21 @@ interface LogAuditParams {
   details?: string | null;
 }
 
+export function auditRowFor(params: LogAuditParams): Parameters<typeof auditLogsRepo.insertAuditLog>[0] {
+  return {
+    action: params.action,
+    userId: params.userId ?? null,
+    userName: params.userName ?? null,
+    patientHisId: params.patientHisId ?? null,
+    resultId: params.resultId ?? null,
+    ipAddress: clientIp(params.req),
+    details: params.details ?? null,
+  };
+}
+
 export async function logAudit(params: LogAuditParams, tx?: DbTransaction): Promise<void> {
   try {
-    await auditLogsRepo.insertAuditLog(
-      {
-        action: params.action,
-        userId: params.userId ?? null,
-        userName: params.userName ?? null,
-        patientHisId: params.patientHisId ?? null,
-        resultId: params.resultId ?? null,
-        ipAddress: clientIp(params.req),
-        details: params.details ?? null,
-      },
-      tx,
-    );
+    await auditLogsRepo.insertAuditLog(auditRowFor(params), tx);
   } catch (err) {
     logger.error({ err, action: params.action }, "Audit log write failed");
     throw err;

@@ -76,6 +76,7 @@
     "test-admin-his-doctor-search": "tsx --test ./src/test-admin-his-doctor-search.ts",
     "test-get-result-appointments": "tsx --test ./src/test-get-result-appointments.ts",
     "test-patient-care-history-security": "tsx --test ./src/test-patient-care-history-security.ts",
+    "test-client-ip-integrity": "tsx --test ./src/test-client-ip-integrity.ts",
     "inspect-shanscheduler": "tsx ./src/inspect-shanscheduler-schema.ts",
     "inspect-livedb": "tsx ./src/inspect-livedb-schema.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.tests.json --noEmit",

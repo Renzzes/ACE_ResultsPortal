@@ -6,7 +6,7 @@ import {
   type AppointmentServeRow,
   type Patient,
 } from "@workspace/db";
-import { clientIp } from "./errors";
+import { clientIp } from "./client-ip";
 import { logger } from "./logger";
 import { hospitalTodayIso } from "./portal-appointments";
 

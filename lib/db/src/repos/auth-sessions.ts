@@ -1,7 +1,26 @@
 import type { Transaction } from "mssql";
-import type { AuthSession } from "../types";
+import type { AuthSession, AuthSessionOrigin } from "../types";
 import { mapAuthSession } from "../mappers";
 import { getPool, request, sql } from "../pool";
+
+let originColumns: boolean | null = null;
+
+/** True once migration 030 added auth_sessions.ip_address and user_agent. */
+export async function originColumnsExist(): Promise<boolean> {
+  if (originColumns !== null) return originColumns;
+  try {
+    await getPool();
+    const result = await request().query(
+      `SELECT CASE WHEN COL_LENGTH(N'dbo.auth_sessions', N'ip_address') IS NOT NULL
+                     AND COL_LENGTH(N'dbo.auth_sessions', N'user_agent') IS NOT NULL
+                   THEN 1 ELSE 0 END AS present`,
+    );
+    originColumns = Number((result.recordset[0] as { present: number } | undefined)?.present ?? 0) === 1;
+  } catch {
+    originColumns = false;
+  }
+  return originColumns;
+}
 
 const SESSION_COLUMNS = `
   id, user_id, refresh_token_hash, expires_at, revoked_at, created_at, last_used_at,
@@ -20,20 +39,32 @@ export async function insertSession(input: {
   expiresAt: Date;
   publicId: string;
   portal: string;
+  origin: AuthSessionOrigin;
 }): Promise<AuthSession> {
   await getPool();
-  const result = await request()
+  const withOrigin = await originColumnsExist();
+  const req = request()
     .input("userId", sql.Int, input.userId)
     .input("refreshTokenHash", sql.Char(64), input.refreshTokenHash)
     .input("expiresAt", sql.DateTimeOffset, input.expiresAt)
     .input("publicId", sql.Char(22), input.publicId)
-    .input("portal", sql.VarChar(16), input.portal)
-    .query(
-      `INSERT INTO dbo.auth_sessions
-         (user_id, refresh_token_hash, expires_at, public_id, portal)
-       OUTPUT ${INSERTED_COLUMNS}
-       VALUES (@userId, @refreshTokenHash, @expiresAt, @publicId, @portal)`,
-    );
+    .input("portal", sql.VarChar(16), input.portal);
+  if (withOrigin) {
+    req
+      .input("ipAddress", sql.NVarChar(64), input.origin.ipAddress)
+      .input("userAgent", sql.NVarChar(512), input.origin.userAgent);
+  }
+  const result = await req.query(
+    withOrigin
+      ? `INSERT INTO dbo.auth_sessions
+           (user_id, refresh_token_hash, expires_at, public_id, portal, ip_address, user_agent)
+         OUTPUT ${INSERTED_COLUMNS}
+         VALUES (@userId, @refreshTokenHash, @expiresAt, @publicId, @portal, @ipAddress, @userAgent)`
+      : `INSERT INTO dbo.auth_sessions
+           (user_id, refresh_token_hash, expires_at, public_id, portal)
+         OUTPUT ${INSERTED_COLUMNS}
+         VALUES (@userId, @refreshTokenHash, @expiresAt, @publicId, @portal)`,
+  );
   return mapAuthSession(result.recordset[0] as Record<string, unknown>);
 }
 
@@ -66,21 +97,38 @@ export async function findUsableByPublicId(publicId: string): Promise<AuthSessio
   return row ? mapAuthSession(row) : undefined;
 }
 
-/** Replaces the refresh hash only when the presented hash still matches. public_id stays the same. */
+/**
+ * Replaces the refresh hash only when the presented hash still matches. public_id stays the same.
+ * The session's origin is written only where it is still NULL (sessions opened before migration
+ * 030), so a refresh from elsewhere never overwrites where the session was opened.
+ */
 export async function rotateRefreshSecret(input: {
   publicId: string;
   currentHash: string;
   nextHash: string;
+  origin: AuthSessionOrigin;
 }): Promise<AuthSession | undefined> {
   await getPool();
-  const result = await request()
+  const withOrigin = await originColumnsExist();
+  const req = request()
     .input("publicId", sql.Char(22), input.publicId)
     .input("currentHash", sql.Char(64), input.currentHash)
-    .input("nextHash", sql.Char(64), input.nextHash)
+    .input("nextHash", sql.Char(64), input.nextHash);
+  if (withOrigin) {
+    req
+      .input("ipAddress", sql.NVarChar(64), input.origin.ipAddress)
+      .input("userAgent", sql.NVarChar(512), input.origin.userAgent);
+  }
+  const originAssignments = withOrigin
+    ? `,
+           ip_address = COALESCE(ip_address, @ipAddress),
+           user_agent = CASE WHEN ip_address IS NULL THEN @userAgent ELSE user_agent END`
+    : "";
+  const result = await req
     .query(
       `UPDATE dbo.auth_sessions
        SET refresh_token_hash = @nextHash,
-           last_used_at = SYSDATETIMEOFFSET()
+           last_used_at = SYSDATETIMEOFFSET()${originAssignments}
        OUTPUT ${INSERTED_COLUMNS}
        WHERE public_id = @publicId
          AND refresh_token_hash = @currentHash

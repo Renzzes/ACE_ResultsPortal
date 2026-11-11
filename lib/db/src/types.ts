@@ -199,6 +199,12 @@ export interface AuthSession {
   portal: string | null;
 }
 
+/** Where a session was opened. Stored on auth_sessions once migration 030 has run. */
+export interface AuthSessionOrigin {
+  ipAddress: string;
+  userAgent: string | null;
+}
+
 export type NotificationPriority = "normal" | "important" | "urgent";
 
 export interface NotificationRow {

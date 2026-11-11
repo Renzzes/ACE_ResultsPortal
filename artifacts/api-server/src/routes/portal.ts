@@ -1,6 +1,5 @@
 import { Router } from "express";
 import fs from "fs";
-import rateLimit from "express-rate-limit";
 import {
   announcementsRepo,
   authSessionsRepo,
@@ -31,7 +30,8 @@ import {
   REFRESH_COOKIE_NAME,
 } from "../lib/auth";
 import { expireLegacyRefreshCookie, refreshCookieOptions } from "../lib/cookies";
-import { issueAuthSession } from "../lib/issue-auth-session";
+import { issueAuthSession, requestSessionOrigin } from "../lib/issue-auth-session";
+import { createRateLimiter } from "../lib/rate-limit";
 import { getFilePath, storedFileExists } from "../lib/storage";
 import { denyAccess, logAudit, logAuditBestEffort } from "../lib/audit";
 import { canPortalAccessResult } from "../lib/result-access";
@@ -101,19 +101,15 @@ import { logger } from "../lib/logger";
 
 const router = Router();
 
-const portalLimiter = rateLimit({
+const portalLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
   limit: 20,
-  standardHeaders: true,
-  legacyHeaders: false,
   message: { error: "Too many attempts. Try again later.", reason: "RATE_LIMITED" },
 });
 
-const identityVerifyLimiter = rateLimit({
+const identityVerifyLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
   limit: 10,
-  standardHeaders: true,
-  legacyHeaders: false,
   message: { error: "Too many attempts. Try again later.", reason: "RATE_LIMITED" },
 });
 
@@ -544,7 +540,11 @@ router.post("/portal/login", portalLimiter, async (req, res): Promise<void> => {
     details: "portal_login_succeeded",
   });
 
-  const issued = await issueAuthSession({ userId: portalAccount.user.id, portal: "patient" });
+  const issued = await issueAuthSession({
+    userId: portalAccount.user.id,
+    portal: "patient",
+    origin: requestSessionOrigin(req),
+  });
   const sessionToken = signPortalToken({
     patientId: resolved.patient.id,
     patientHisId: resolved.patient.patientHisId,

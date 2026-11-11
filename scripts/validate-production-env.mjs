@@ -50,6 +50,8 @@ export const OPTIONAL = [
   "SCHEDULER_DB_PASSWORD",
   "RESULT_MAX_FILE_BYTES",
   "ACERPTS_ROOT",
+  "TRUST_PROXY_ADDRESSES",
+  "ORIGIN_PEER_GUARD_MODE",
 ];
 
 export function parseEnvKeys(filePath) {

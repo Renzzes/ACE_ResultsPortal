@@ -3,7 +3,7 @@
  * Mounted alongside other portal routes via the portal router.
  */
 import { Router, type Request, type Response } from "express";
-import rateLimit from "express-rate-limit";
+import { createRateLimiter } from "../lib/rate-limit";
 import {
   messagesRepo,
   notificationsRepo,
@@ -38,11 +38,9 @@ const router = Router();
 const SCHEMA_MSG =
   "Messaging schema is not installed. Run docs/migration/sql/007_create_notifications_messaging.sql against ACE_ResultsPortal.";
 
-const portalMessageSendLimiter = rateLimit({
+const portalMessageSendLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
   limit: 60,
-  standardHeaders: true,
-  legacyHeaders: false,
   message: { error: "Too many messages. Try again later." },
 });
 
