@@ -363,6 +363,19 @@ function tsxFiles(dir: string): string[] {
   });
 }
 
+test("no ui primitive uses the Tailwind v3 custom-property shorthand", () => {
+  const uiDir = path.join(repoRoot, "artifacts/ace-results-portal/src/components/ui");
+  const offenders = tsxFiles(uiDir).filter((file) => {
+    const source = fs.readFileSync(file, "utf8");
+    return /(?:^|[\s"'`])(?:[a-z-]+)?-\[--[a-z]/.test(source);
+  });
+  assert.deepEqual(
+    offenders.map((file) => path.relative(repoRoot, file)),
+    [],
+    "on Tailwind v4, w-[--cell-size] compiles to the invalid width:--cell-size and the browser drops it; use w-(--cell-size)",
+  );
+});
+
 test("no page or feature component ships a native dropdown or date picker", () => {
   const srcRoot = path.join(repoRoot, "artifacts/ace-results-portal/src");
   const scanned = [...tsxFiles(path.join(srcRoot, "pages")), ...tsxFiles(path.join(srcRoot, "components"))].filter(
