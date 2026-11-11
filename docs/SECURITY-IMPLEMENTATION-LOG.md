@@ -629,6 +629,34 @@ and verify-identity result.
 
 ---
 
+## Follow-up after first test (2026-11-11 afternoon)
+
+- **"Portal registration is temporarily unavailable" on the ID step.** Diagnosed from
+  `E:\ACERPTS\logs\service.log`: every upload logged `identity_documents_unavailable` with
+  `patient_identity_documents missing`. The deployed code was correct; migration 032 had not
+  been applied to `ACE_ResultsPortal`. No code change; run 030 → 031 → 032 (runbook step 1).
+  The API re-checks for a missing table on every request, so no restart is needed after 031
+  and 032 (030 still needs one).
+- **ID scanner with crop.** Phones (and any device with a camera on https) now get *Scan*: a
+  full-screen rear-camera view with an ID-1-card-shaped frame (85.60 × 53.98 mm), corner guides,
+  optional torch, capture → review → *Use photo*. Only the framed region is kept: the crop maps
+  the on-screen frame back through the video's `object-fit: cover` scaling
+  (`lib/id-card-frame.ts`). *Upload* opens the file picker / gallery (no `capture` attribute
+  any more) for desktops or when the camera is refused. Both paths still re-encode to JPEG and
+  drop EXIF. The scanner renders into `document.body` and the registration dialog ignores taps
+  and Escape inside it. Rejected: automatic card-edge detection — it needs a computer-vision
+  library (new dependency); a fixed frame with guides gives the same cropped output when the
+  card is lined up.
+- **Dropdowns.** The calendar's month and year pickers were react-day-picker's native select
+  elements, which open the operating system's list (a long blue panel on desktop). They now use
+  the app's `OptionSelect`, so every date picker (date of birth at registration, audit filters,
+  staff month views) has the same rounded, scrollable list as the other dropdowns.
+- Proof: `test-identity-documents` (10 tests) adds the crop geometry for portrait and landscape
+  cameras (crop stays inside the video and keeps the card shape), the scanner wiring, and the
+  calendar no longer rendering a native select.
+
+---
+
 ## Consolidated operator runbook (all four workstreams)
 
 Do these in order. Nothing here is run by the application.

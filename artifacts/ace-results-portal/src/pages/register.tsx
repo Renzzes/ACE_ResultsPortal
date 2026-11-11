@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { useToast } from "@/hooks/use-toast";
 import { copyText } from "@/lib/copy-text";
 import { IdDocumentStep, uploadIdDocuments } from "@/components/portal/id-document-step";
+import { idScannerOpen, isInsideIdScanner } from "@/components/portal/id-card-scanner";
 
 const fieldClass =
   "h-12 w-full rounded-md border-gray-200 bg-white text-[15px] placeholder:text-gray-400 focus-visible:ring-[#97ab96]";
@@ -261,7 +262,15 @@ export function RegisterDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="ace-scroll max-h-[90vh] w-[calc(100%-1.5rem)] max-w-lg overflow-y-auto sm:rounded-2xl">
+      <DialogContent
+        className="ace-scroll max-h-[90vh] w-[calc(100%-1.5rem)] max-w-lg overflow-y-auto sm:rounded-2xl"
+        onInteractOutside={(event) => {
+          if (isInsideIdScanner(event.target)) event.preventDefault();
+        }}
+        onEscapeKeyDown={(event) => {
+          if (idScannerOpen()) event.preventDefault();
+        }}
+      >
         {step === "verify" && (
           <>
             <DialogHeader>

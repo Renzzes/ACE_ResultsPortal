@@ -298,6 +298,49 @@ test("submissions are grouped front first for the reviewer", () => {
   assert.deepEqual(grouped[0]!.sides.map((s) => s.side), ["front", "back"]);
 });
 
+test("the ID scanner keeps exactly the card-shaped frame, for portrait and landscape cameras", async () => {
+  const frameMath = await import("../../artifacts/ace-results-portal/src/lib/id-card-frame.ts");
+  const views = [
+    { width: 390, height: 700 },
+    { width: 1280, height: 720 },
+  ];
+  const videos = [
+    { width: 1080, height: 1920 },
+    { width: 1920, height: 1080 },
+  ];
+  for (const view of views) {
+    const frame = frameMath.idCardFrame(view);
+    assert.ok(Math.abs(frame.width / frame.height - frameMath.ID_CARD_RATIO) < 1e-9, "frame is ID-1 shaped");
+    assert.ok(frame.x >= 0 && frame.y >= 0 && frame.x + frame.width <= view.width && frame.y + frame.height <= view.height);
+    for (const video of videos) {
+      const crop = frameMath.frameToVideoRect(frame, view, video);
+      assert.ok(Math.abs(crop.width / crop.height - frameMath.ID_CARD_RATIO) < 1e-9, "crop keeps the card shape");
+      assert.ok(crop.x >= 0 && crop.y >= 0, `crop starts inside the ${video.width}x${video.height} video`);
+      assert.ok(crop.x + crop.width <= video.width + 1e-6 && crop.y + crop.height <= video.height + 1e-6, "crop ends inside the video");
+    }
+  }
+  // A centred frame on a same-shaped, same-size view maps to the same pixels.
+  const same = frameMath.frameToVideoRect({ x: 10, y: 20, width: 100, height: 50 }, { width: 200, height: 100 }, { width: 200, height: 100 });
+  assert.deepEqual(same, { x: 10, y: 20, width: 100, height: 50 });
+
+  const scanner = read("artifacts/ace-results-portal/src/components/portal/id-card-scanner.tsx");
+  assert.match(scanner, /drawImage\(video, source\.x, source\.y, source\.width, source\.height/, "only the framed region is kept");
+  assert.match(scanner, /facingMode: \{ ideal: "environment" \}/);
+  assert.match(scanner, /createPortal\(/);
+  const step = read("artifacts/ace-results-portal/src/components/portal/id-document-step.tsx");
+  assert.match(step, /<IdCardScanner/);
+  assert.doesNotMatch(step, /capture="environment"/, "the upload button opens the file picker or gallery");
+  const register = read("artifacts/ace-results-portal/src/pages/register.tsx");
+  assert.match(register, /onInteractOutside=\{\(event\) => \{\s*if \(isInsideIdScanner\(event\.target\)\) event\.preventDefault\(\);/);
+});
+
+test("calendar month and year pickers use the app dropdown, not a native select", () => {
+  const calendar = read("artifacts/ace-results-portal/src/components/ui/calendar.tsx");
+  assert.match(calendar, /Dropdown: CalendarDropdown/);
+  assert.match(calendar, /<OptionSelect/);
+  assert.doesNotMatch(calendar, /<select/);
+});
+
 test("migration 032 creates the document table and keeps every audit action", () => {
   const sql = read("docs/migration/sql/032_patient_identity_documents.sql");
   assert.match(sql, /USE \[ACE_ResultsPortal\]/);

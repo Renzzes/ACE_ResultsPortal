@@ -6,10 +6,35 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
 } from "lucide-react"
-import { DayButton, DayPicker, getDefaultClassNames } from "react-day-picker"
+import { DayButton, DayPicker, getDefaultClassNames, type DropdownProps } from "react-day-picker"
 
 import { cn } from "@/lib/utils"
 import { Button, buttonVariants } from "@/components/ui/button"
+import { OptionSelect } from "@/components/ui/option-select"
+
+/**
+ * Month and year pickers in the caption. react-day-picker renders a native select element, which
+ * opens the operating system's list; this uses the app's dropdown instead and reports the
+ * choice through the same change event shape the calendar expects.
+ */
+function CalendarDropdown({ options, value, onChange, disabled, "aria-label": ariaLabel }: DropdownProps) {
+  return (
+    <OptionSelect
+      value={value == null ? "" : String(value)}
+      onChange={(next) =>
+        onChange?.({ target: { value: next } } as React.ChangeEvent<HTMLSelectElement>)
+      }
+      options={(options ?? []).map((option) => ({
+        value: String(option.value),
+        label: option.label,
+        disabled: option.disabled,
+      }))}
+      disabled={disabled}
+      ariaLabel={ariaLabel}
+      className="h-8 min-w-0 gap-1 rounded-lg px-2.5 text-sm font-semibold"
+    />
+  )
+}
 
 function Calendar({
   className,
@@ -68,14 +93,6 @@ function Calendar({
         dropdowns: cn(
           "flex h-(--cell-size) w-full items-center justify-center gap-1.5 text-sm font-medium",
           defaultClassNames.dropdowns
-        ),
-        dropdown_root: cn(
-          "has-focus:border-ring border-input shadow-xs has-focus:ring-ring/50 has-focus:ring-[3px] relative rounded-md border",
-          defaultClassNames.dropdown_root
-        ),
-        dropdown: cn(
-          "bg-popover absolute inset-0 opacity-0",
-          defaultClassNames.dropdown
         ),
         caption_label: cn(
           "select-none font-medium",
@@ -156,6 +173,7 @@ function Calendar({
           )
         },
         DayButton: CalendarDayButton,
+        Dropdown: CalendarDropdown,
         WeekNumber: ({ children, ...props }) => {
           return (
             <td {...props}>

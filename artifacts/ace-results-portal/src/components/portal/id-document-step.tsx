@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { Camera, IdCard, RotateCcw } from "lucide-react";
+import { Camera, IdCard, ImageUp, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { IdCardScanner, cameraScanAvailable } from "@/components/portal/id-card-scanner";
 
 /** Longest edge kept for an ID photo, and the JPEG qualities tried to stay under the cap. */
 const ID_MAX_EDGE = 1600;
@@ -10,10 +11,18 @@ const JPEG_QUALITIES = [0.85, 0.72, 0.6];
 type Side = "front" | "back";
 
 /**
- * Re-encodes the photo in the browser: bounded size, JPEG only, and no EXIF metadata
+ * Every ID photo leaves the browser as a re-encoded JPEG: bounded size, and no EXIF metadata
  * (camera photos carry GPS location) is ever uploaded.
  */
-async function normaliseIdPhoto(file: File, side: Side): Promise<File | null> {
+async function canvasToIdJpeg(canvas: HTMLCanvasElement, side: Side): Promise<File | null> {
+  for (const quality of JPEG_QUALITIES) {
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+    if (blob && blob.size <= ID_MAX_BYTES) return new File([blob], `${side}.jpg`, { type: "image/jpeg" });
+  }
+  return null;
+}
+
+async function normaliseUploadedPhoto(file: File, side: Side): Promise<File | null> {
   let bitmap: ImageBitmap;
   try {
     bitmap = await createImageBitmap(file);
@@ -26,11 +35,7 @@ async function normaliseIdPhoto(file: File, side: Side): Promise<File | null> {
   canvas.height = Math.round(bitmap.height * scale);
   canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close();
-  for (const quality of JPEG_QUALITIES) {
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
-    if (blob && blob.size <= ID_MAX_BYTES) return new File([blob], `${side}.jpg`, { type: "image/jpeg" });
-  }
-  return null;
+  return canvasToIdJpeg(canvas, side);
 }
 
 function SideSlot({
@@ -48,6 +53,8 @@ function SideSlot({
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const canScan = cameraScanAvailable();
 
   useEffect(() => {
     if (!photo) {
@@ -61,12 +68,22 @@ function SideSlot({
 
   async function handleFile(file: File | undefined) {
     if (!file) return;
-    const normalised = await normaliseIdPhoto(file, side);
+    const normalised = await normaliseUploadedPhoto(file, side);
     if (!normalised) {
       onError(`That ${side} photo could not be read. Use a clear JPEG or PNG photo.`);
       return;
     }
     onPhoto(normalised);
+  }
+
+  async function handleScan(canvas: HTMLCanvasElement) {
+    setScanning(false);
+    const photo = await canvasToIdJpeg(canvas, side);
+    if (!photo) {
+      onError(`That ${side} photo could not be saved. Try again.`);
+      return;
+    }
+    onPhoto(photo);
   }
 
   const label = side === "front" ? "Front of ID" : "Back of ID";
@@ -84,7 +101,6 @@ function SideSlot({
         ref={inputRef}
         type="file"
         accept="image/jpeg,image/png"
-        capture="environment"
         className="sr-only"
         aria-label={`${label} photo`}
         onChange={(event) => {
@@ -92,16 +108,36 @@ function SideSlot({
           event.target.value = "";
         }}
       />
-      <Button
-        type="button"
-        variant="outline"
-        className="mt-2 h-10 w-full"
-        disabled={disabled}
-        onClick={() => inputRef.current?.click()}
-      >
-        {photo ? <RotateCcw className="mr-1.5 h-4 w-4" /> : <Camera className="mr-1.5 h-4 w-4" />}
-        {photo ? "Retake" : "Take or choose photo"}
-      </Button>
+      <div className="mt-2 flex gap-2">
+        {canScan ? (
+          <Button type="button" className="h-10 flex-1" disabled={disabled} onClick={() => setScanning(true)}>
+            {photo ? <RotateCcw className="mr-1.5 h-4 w-4" /> : <Camera className="mr-1.5 h-4 w-4" />}
+            {photo ? "Scan again" : "Scan"}
+          </Button>
+        ) : null}
+        <Button
+          type="button"
+          variant="outline"
+          className="h-10 flex-1"
+          disabled={disabled}
+          onClick={() => inputRef.current?.click()}
+          aria-label={`Upload a photo of the ${label.toLowerCase()}`}
+        >
+          <ImageUp className="mr-1.5 h-4 w-4" />
+          Upload
+        </Button>
+      </div>
+      {scanning ? (
+        <IdCardScanner
+          sideLabel={label}
+          onCapture={(canvas) => void handleScan(canvas)}
+          onClose={() => setScanning(false)}
+          onFallback={() => {
+            setScanning(false);
+            inputRef.current?.click();
+          }}
+        />
+      ) : null}
     </div>
   );
 }
@@ -153,7 +189,8 @@ export function IdDocumentStep({
         <SideSlot side="back" photo={back} onPhoto={setBack} onError={onError} disabled={busy} />
       </div>
       <p className="text-xs text-[#64706A]">
-        Use a valid government-issued ID. Make sure all text is readable and nothing is covered. ACE Medical
+        Use a valid government-issued ID. Scan fits the card inside a frame and keeps only the card. Make sure all
+        text is readable and nothing is covered. ACE Medical
         Records reviews it once; after approval the photos are deleted and only the review result is kept.
       </p>
       <Button type="button" className="h-12 w-full" disabled={!front || !back || busy} onClick={() => front && back && onSubmit(front, back)}>
