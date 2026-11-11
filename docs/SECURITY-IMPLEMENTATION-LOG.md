@@ -18,6 +18,22 @@ Ground rules that apply to every entry:
   key never stops the service.
 - `pnpm run build` was green at `d104456` before any change (baseline).
 
+Commits (local only, not pushed):
+
+| Workstream | Commit |
+| --- | --- |
+| 1 — Client IP integrity and origin exposure | `6b2ec03` |
+| 2 — Short-lived result reveal | `5d49445` |
+| 3 — Camera photo as an accountability record | `4d162cb` |
+| 4 — Valid ID front and back at onboarding | `0c7cb32` |
+
+Test suites added: `test-client-ip-integrity`, `test-result-reveal-grants`,
+`test-identity-capture`, `test-identity-documents` (all run without a database:
+`pnpm -C scripts run <name>`). Suites updated for renamed APIs: `test-portal-document-access-fix`,
+`test-staff-desk-document-header`, `test-result-document-access-codes`, `test-contract`.
+Database-backed suites in `scripts/` were **not** run: this clone has no database configured,
+and running them would execute SQL against `ACE_ResultsPortal`.
+
 ---
 
 ## Operator runbook (what to click, in order)
