@@ -695,6 +695,22 @@ login are the same value, entered once, editable by staff, and never duplicated.
   calls the duplicate guard and the synced update; the sync touches only the linked patient
   login inside one transaction; the form offers the masked email first.
 
+## Staff account creation refused with "HIS Datacenter ID must be a whole number…" (2026-11-11)
+
+Not part of the security workstreams; pre-existing since `bb2d7d49` (2026-11-10).
+Root cause, proven: the staff form correctly omits `hisDatacenterId`. On `POST /api/users`,
+`parseHisDatacenterIdInput` short-circuited only `null`, so the missing value reached
+`normalizeHisDatacenterId(undefined)`, which computes `Number("") === 0` and reports it as invalid
+→ 400. Every account created without a payroll link (all staff, and doctors not yet linked)
+failed. Fix: absent and `null` both mean "no link" (`value == null`), as the neighbouring
+ShanScheduler parser already did; `PATCH /api/users/:id` was unaffected because it guards
+`undefined` first. Test: `test-account-create-his-link` (fails on the old code);
+`test-doctor-payments` still passes (26).
+
+The browser console's "Refused to apply style … MIME type text/html" in the same report was a
+tab left open across a deploy: its old page asked for an asset hash that no longer exists and
+the SPA fallback answered with `index.html`. A hard refresh (Ctrl+F5) clears it.
+
 ---
 
 ## Consolidated operator runbook (all four workstreams)

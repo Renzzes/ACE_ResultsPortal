@@ -78,10 +78,11 @@ async function schedulerDoctorLinkProblem(
 const HIS_DATACENTER_ID_SCHEMA_MSG =
   "Doctor payment records need docs/migration/sql/025_user_his_datacenter_id.sql run against ACE_ResultsPortal before an account can be linked to the hospital payroll record.";
 
-function parseHisDatacenterIdInput(value: unknown):
+/** Absent (staff accounts, doctors not yet linked) and null both mean "no payroll link". */
+export function parseHisDatacenterIdInput(value: unknown):
   | { ok: true; value: number | null }
   | { ok: false; error: string } {
-  if (value === null) return { ok: true, value: null };
+  if (value == null) return { ok: true, value: null };
   const normalized = usersRepo.normalizeHisDatacenterId(value);
   if (normalized === null) {
     return {

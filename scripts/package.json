@@ -81,6 +81,7 @@
     "test-identity-capture": "tsx --test ./src/test-identity-capture.ts",
     "test-identity-documents": "tsx --test ./src/test-identity-documents.ts",
     "test-patient-email-sync": "tsx --test ./src/test-patient-email-sync.ts",
+    "test-account-create-his-link": "tsx --test ./src/test-account-create-his-link.ts",
     "inspect-shanscheduler": "tsx ./src/inspect-shanscheduler-schema.ts",
     "inspect-livedb": "tsx ./src/inspect-livedb-schema.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.tests.json --noEmit",
