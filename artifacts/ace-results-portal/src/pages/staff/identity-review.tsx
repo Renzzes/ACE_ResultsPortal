@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Camera, Search } from "lucide-react";
+import { Camera, MapPin, Search } from "lucide-react";
 import { StaffLayout } from "@/components/layout/staff-layout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -45,21 +45,64 @@ function OriginCell({ ip, userAgent }: { ip: string | null; userAgent: string | 
   );
 }
 
+const LOCATION_STATUS_LABELS: Record<string, string> = {
+  denied: "Not shared (permission denied)",
+  unavailable: "Unavailable on the device",
+  timeout: "Not found in time",
+  unsupported: "Browser cannot share location",
+};
+
+/** What the patient's device reported; a map opens only when staff click it. */
+function LocationCell({ location }: { location: IdentityCaptureReviewRow["location"] }) {
+  if (!location) return <span className="text-muted-foreground">—</span>;
+  if (location.status !== "captured" || location.latitude == null || location.longitude == null) {
+    return <span className="text-xs text-muted-foreground">{LOCATION_STATUS_LABELS[location.status] ?? location.status}</span>;
+  }
+  const lat = location.latitude.toFixed(6);
+  const lng = location.longitude.toFixed(6);
+  return (
+    <div className="min-w-0 text-xs">
+      <p className="font-mono">
+        {lat}, {lng}
+      </p>
+      <p className="text-muted-foreground">
+        {location.accuracyM != null ? `±${location.accuracyM} m` : "accuracy not reported"}
+        {location.recordedAt ? ` · ${when(location.recordedAt)}` : ""}
+      </p>
+      <a
+        href={`https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=18/${lat}/${lng}`}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex items-center gap-1 font-semibold text-[#2F7D4A] underline underline-offset-2"
+      >
+        <MapPin className="h-3 w-3" /> Open map
+      </a>
+    </div>
+  );
+}
+
+/** Shared by the Medical Records page (staff layout) and the Admin dashboard page. */
+export function IdentityReviewContent() {
+  return (
+    <Tabs defaultValue="documents" className="flex h-full min-h-0 flex-col">
+      <TabsList className="self-start">
+        <TabsTrigger value="documents">ID documents</TabsTrigger>
+        <TabsTrigger value="captures">Result-open photos</TabsTrigger>
+      </TabsList>
+      <TabsContent value="documents" className="min-h-0 flex-1">
+        <IdDocumentQueue />
+      </TabsContent>
+      <TabsContent value="captures" className="min-h-0 flex-1">
+        <CaptureRecords />
+      </TabsContent>
+    </Tabs>
+  );
+}
+
 export default function IdentityReviewPage() {
   return (
     <StaffLayout title="Identity Review" fill>
-      <Tabs defaultValue="documents" className="flex h-full min-h-0 flex-col">
-        <TabsList className="self-start">
-          <TabsTrigger value="documents">ID documents</TabsTrigger>
-          <TabsTrigger value="captures">Result-open photos</TabsTrigger>
-        </TabsList>
-        <TabsContent value="documents" className="min-h-0 flex-1">
-          <IdDocumentQueue />
-        </TabsContent>
-        <TabsContent value="captures" className="min-h-0 flex-1">
-          <CaptureRecords />
-        </TabsContent>
-      </Tabs>
+      <IdentityReviewContent />
     </StaffLayout>
   );
 }
@@ -138,6 +181,7 @@ function CaptureRecords() {
                   <th className="px-4 py-3 text-left font-medium text-muted-foreground">Record</th>
                   <th className="px-4 py-3 text-left font-medium text-muted-foreground">Unlocked from</th>
                   <th className="px-4 py-3 text-left font-medium text-muted-foreground">Photo / decline from</th>
+                  <th className="px-4 py-3 text-left font-medium text-muted-foreground">Location (device-reported)</th>
                   <th className="px-4 py-3 text-left font-medium text-muted-foreground">Photo</th>
                 </tr>
               </thead>
@@ -162,6 +206,9 @@ function CaptureRecords() {
                     </td>
                     <td className="px-4 py-3">
                       <OriginCell ip={row.captureIpAddress} userAgent={row.captureUserAgent} />
+                    </td>
+                    <td className="px-4 py-3">
+                      <LocationCell location={row.location} />
                     </td>
                     <td className="px-4 py-3">
                       {row.hasImage ? (

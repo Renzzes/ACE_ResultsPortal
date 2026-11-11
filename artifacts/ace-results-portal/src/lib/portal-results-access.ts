@@ -181,14 +181,23 @@ function grantHeaders(resultId: number): Record<string, string> | null {
   return { Authorization: `Bearer ${portalBearer()}`, "X-Portal-Result-Unlock": grant.token };
 }
 
-/** Uploads the photo for the current grant. Never throws; the caller always proceeds to the document. */
-export async function submitIdentityCapture(resultId: number, photo: Blob): Promise<boolean> {
+/** What the device reported about where it was when the photo was taken. */
+export type CaptureLocationTag =
+  | { status: "captured"; latitude: number; longitude: number; accuracy: number; at: string }
+  | { status: "denied" | "unavailable" | "timeout" | "unsupported" };
+
+/** Uploads the photo for the current grant. Never throws; false means the upload did not land. */
+export async function submitIdentityCapture(
+  resultId: number,
+  photo: Blob,
+  location: CaptureLocationTag,
+): Promise<boolean> {
   const headers = grantHeaders(resultId);
   if (!headers) return false;
   try {
     const response = await fetch(`/api/portal/results/${resultId}/identity-capture`, {
       method: "POST",
-      headers: { ...headers, "Content-Type": "image/jpeg" },
+      headers: { ...headers, "Content-Type": "image/jpeg", "X-Capture-Location": JSON.stringify(location) },
       body: photo,
     });
     return response.ok;

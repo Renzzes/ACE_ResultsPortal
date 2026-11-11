@@ -19,6 +19,24 @@ export const IDENTITY_CAPTURE_DECLINE_REASONS = [
 ] as const;
 export type IdentityCaptureDeclineReason = (typeof IDENTITY_CAPTURE_DECLINE_REASONS)[number];
 
+export const IDENTITY_CAPTURE_LOCATION_STATUSES = [
+  "captured",
+  "denied",
+  "unavailable",
+  "timeout",
+  "unsupported",
+] as const;
+export type IdentityCaptureLocationStatus = (typeof IDENTITY_CAPTURE_LOCATION_STATUSES)[number];
+
+/** Device-reported position at the moment of the photo (migration 033). */
+export interface IdentityCaptureLocation {
+  status: IdentityCaptureLocationStatus;
+  latitude: number | null;
+  longitude: number | null;
+  accuracyM: number | null;
+  recordedAt: Date | null;
+}
+
 export interface IdentityCaptureRow {
   id: number;
   grantId: string;
@@ -39,13 +57,49 @@ export interface IdentityCaptureRow {
   unlockedAt: Date;
   resolvedAt: Date | null;
   imagePurgedAt: Date | null;
+  /** Null when the row predates migration 033 or no location was sent. */
+  location: IdentityCaptureLocation | null;
 }
 
-const COLUMNS = `
+const BASE_COLUMNS = `
   id, grant_id, patient_id, patient_his_id, result_id, result_label, session_public_id, status,
   decline_reason, file_key, sha256, size_bytes, unlock_ip_address, unlock_user_agent,
   capture_ip_address, capture_user_agent, unlocked_at, resolved_at, image_purged_at
 `;
+const LOCATION_COLUMNS = `, location_status, latitude, longitude, location_accuracy_m, location_recorded_at`;
+
+let locationColumnsPresent: boolean | null = null;
+
+/** True once migration 033 added the location tag columns. */
+export async function locationColumnsExist(): Promise<boolean> {
+  if (locationColumnsPresent) return true;
+  try {
+    await getPool();
+    const result = await request().query(
+      `SELECT CASE WHEN COL_LENGTH(N'dbo.identity_captures', N'location_status') IS NULL THEN 0 ELSE 1 END AS present`,
+    );
+    locationColumnsPresent = Number((result.recordset[0] as { present: number } | undefined)?.present ?? 0) === 1;
+  } catch {
+    locationColumnsPresent = false;
+  }
+  return locationColumnsPresent;
+}
+
+async function columns(): Promise<string> {
+  return (await locationColumnsExist()) ? BASE_COLUMNS + LOCATION_COLUMNS : BASE_COLUMNS;
+}
+
+function mapLocation(row: Record<string, unknown>): IdentityCaptureLocation | null {
+  if (row.location_status == null) return null;
+  const number = (value: unknown) => (value == null ? null : Number(value));
+  return {
+    status: String(row.location_status) as IdentityCaptureLocationStatus,
+    latitude: number(row.latitude),
+    longitude: number(row.longitude),
+    accuracyM: number(row.location_accuracy_m),
+    recordedAt: date(row.location_recorded_at),
+  };
+}
 
 function date(value: unknown): Date | null {
   return value == null ? null : new Date(value as string | Date);
@@ -72,6 +126,7 @@ function mapRow(row: Record<string, unknown>): IdentityCaptureRow {
     unlockedAt: date(row.unlocked_at)!,
     resolvedAt: date(row.resolved_at),
     imagePurgedAt: date(row.image_purged_at),
+    location: mapLocation(row),
   };
 }
 
@@ -124,7 +179,7 @@ export async function findByGrantId(grantId: string): Promise<IdentityCaptureRow
   await getPool();
   const result = await request()
     .input("grantId", sql.Char(22), grantId)
-    .query(`SELECT ${COLUMNS} FROM dbo.identity_captures WHERE grant_id = @grantId`);
+    .query(`SELECT ${await columns()} FROM dbo.identity_captures WHERE grant_id = @grantId`);
   const row = result.recordset[0] as Record<string, unknown> | undefined;
   return row ? mapRow(row) : undefined;
 }
@@ -139,9 +194,11 @@ export async function resolvePending(input: {
   sizeBytes: number | null;
   ipAddress: string;
   userAgent: string | null;
+  location: IdentityCaptureLocation | null;
 }): Promise<boolean> {
   await getPool();
-  const result = await request()
+  const withLocation = input.location != null && (await locationColumnsExist());
+  const req = request()
     .input("grantId", sql.Char(22), input.grantId)
     .input("status", sql.VarChar(16), input.status)
     .input("declineReason", sql.VarChar(32), input.declineReason)
@@ -149,14 +206,26 @@ export async function resolvePending(input: {
     .input("sha256", sql.Char(64), input.sha256)
     .input("sizeBytes", sql.Int, input.sizeBytes)
     .input("ipAddress", sql.NVarChar(64), input.ipAddress)
-    .input("userAgent", sql.NVarChar(512), input.userAgent)
-    .query(
-      `UPDATE dbo.identity_captures
-       SET status = @status, decline_reason = @declineReason, file_key = @fileKey, sha256 = @sha256,
-           size_bytes = @sizeBytes, capture_ip_address = @ipAddress, capture_user_agent = @userAgent,
-           resolved_at = SYSDATETIMEOFFSET()
-       WHERE grant_id = @grantId AND status = 'pending'`,
-    );
+    .input("userAgent", sql.NVarChar(512), input.userAgent);
+  if (withLocation) {
+    req
+      .input("locationStatus", sql.VarChar(16), input.location!.status)
+      .input("latitude", sql.Decimal(9, 6), input.location!.latitude)
+      .input("longitude", sql.Decimal(9, 6), input.location!.longitude)
+      .input("accuracyM", sql.Int, input.location!.accuracyM)
+      .input("locationAt", sql.DateTimeOffset, input.location!.recordedAt);
+  }
+  const locationSet = withLocation
+    ? `, location_status = @locationStatus, latitude = @latitude, longitude = @longitude,
+           location_accuracy_m = @accuracyM, location_recorded_at = @locationAt`
+    : "";
+  const result = await req.query(
+    `UPDATE dbo.identity_captures
+     SET status = @status, decline_reason = @declineReason, file_key = @fileKey, sha256 = @sha256,
+         size_bytes = @sizeBytes, capture_ip_address = @ipAddress, capture_user_agent = @userAgent,
+         resolved_at = SYSDATETIMEOFFSET()${locationSet}
+     WHERE grant_id = @grantId AND status = 'pending'`,
+  );
   return (result.rowsAffected[0] ?? 0) > 0;
 }
 
@@ -178,7 +247,7 @@ export async function listForPatientHisId(patientHisId: string, limit: number): 
     .input("patientHisId", sql.NVarChar(64), patientHisId)
     .input("limit", sql.Int, limit)
     .query(
-      `SELECT TOP (@limit) ${COLUMNS} FROM dbo.identity_captures
+      `SELECT TOP (@limit) ${await columns()} FROM dbo.identity_captures
        WHERE patient_his_id = @patientHisId
        ORDER BY unlocked_at DESC`,
     );
@@ -189,7 +258,7 @@ export async function findById(id: number): Promise<IdentityCaptureRow | undefin
   await getPool();
   const result = await request()
     .input("id", sql.Int, id)
-    .query(`SELECT ${COLUMNS} FROM dbo.identity_captures WHERE id = @id`);
+    .query(`SELECT ${await columns()} FROM dbo.identity_captures WHERE id = @id`);
   const row = result.recordset[0] as Record<string, unknown> | undefined;
   return row ? mapRow(row) : undefined;
 }
@@ -201,7 +270,7 @@ export async function listImagesCapturedBefore(before: Date, limit: number): Pro
     .input("before", sql.DateTimeOffset, before)
     .input("limit", sql.Int, limit)
     .query(
-      `SELECT TOP (@limit) ${COLUMNS} FROM dbo.identity_captures
+      `SELECT TOP (@limit) ${await columns()} FROM dbo.identity_captures
        WHERE status = 'captured' AND file_key IS NOT NULL AND resolved_at < @before
        ORDER BY resolved_at`,
     );

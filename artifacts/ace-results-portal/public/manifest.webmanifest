@@ -1,7 +1,7 @@
 {
   "name": "ACE Results Portal",
   "short_name": "ACE Portal",
-  "description": "ACE Medical Center Cebu — Patient Results Portal",
+  "description": "ACE Medical Center Cebu — Patient and Physician Portal",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

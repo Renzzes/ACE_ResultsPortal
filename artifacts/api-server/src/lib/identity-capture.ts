@@ -1,6 +1,8 @@
 import {
   IDENTITY_CAPTURE_DECLINE_REASONS,
+  IDENTITY_CAPTURE_LOCATION_STATUSES,
   type IdentityCaptureDeclineReason,
+  type IdentityCaptureLocation,
   type IdentityCaptureRow,
 } from "@workspace/db";
 import { createSealedEvidenceStore } from "./sealed-evidence-store";
@@ -48,6 +50,46 @@ export function parseDeclineReason(value: unknown): IdentityCaptureDeclineReason
   return typeof value === "string" && (IDENTITY_CAPTURE_DECLINE_REASONS as readonly string[]).includes(value)
     ? (value as IdentityCaptureDeclineReason)
     : null;
+}
+
+export const CAPTURE_LOCATION_HEADER = "x-capture-location";
+const MAX_ACCURACY_M = 100_000;
+const MAX_FIX_AGE_MS = 24 * 60 * 60 * 1000;
+
+function round6(value: number): number {
+  return Math.round(value * 1e6) / 1e6;
+}
+
+/**
+ * The location tag sent with a photo, as the device reported it. Anything malformed is treated
+ * as "not sent" (null) rather than guessed; a fix time far from now is kept without its time.
+ */
+export function parseCaptureLocation(header: unknown, now = new Date()): IdentityCaptureLocation | null {
+  if (typeof header !== "string" || header.length > 300) return null;
+  let raw: Record<string, unknown>;
+  try {
+    raw = JSON.parse(header) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  if (!raw || typeof raw !== "object") return null;
+  const status = raw.status;
+  if (typeof status !== "string" || !(IDENTITY_CAPTURE_LOCATION_STATUSES as readonly string[]).includes(status)) {
+    return null;
+  }
+  if (status !== "captured") {
+    return { status: status as IdentityCaptureLocation["status"], latitude: null, longitude: null, accuracyM: null, recordedAt: null };
+  }
+  const { latitude, longitude, accuracy } = raw;
+  if (typeof latitude !== "number" || !Number.isFinite(latitude) || latitude < -90 || latitude > 90) return null;
+  if (typeof longitude !== "number" || !Number.isFinite(longitude) || longitude < -180 || longitude > 180) return null;
+  const accuracyM =
+    typeof accuracy === "number" && Number.isFinite(accuracy) && accuracy >= 0 && accuracy <= MAX_ACCURACY_M
+      ? Math.round(accuracy)
+      : null;
+  const at = typeof raw.at === "string" ? new Date(raw.at) : null;
+  const recordedAt = at && !Number.isNaN(at.getTime()) && Math.abs(now.getTime() - at.getTime()) <= MAX_FIX_AGE_MS ? at : null;
+  return { status: "captured", latitude: round6(latitude), longitude: round6(longitude), accuracyM, recordedAt };
 }
 
 export interface IdentityCapturePurgeDeps {
@@ -107,5 +149,14 @@ export function formatIdentityCaptureForReview(row: IdentityCaptureRow) {
     captureIpAddress: row.captureIpAddress,
     captureUserAgent: row.captureUserAgent,
     imagePurgedAt: row.imagePurgedAt?.toISOString() ?? null,
+    location: row.location
+      ? {
+          status: row.location.status,
+          latitude: row.location.latitude,
+          longitude: row.location.longitude,
+          accuracyM: row.location.accuracyM,
+          recordedAt: row.location.recordedAt?.toISOString() ?? null,
+        }
+      : null,
   };
 }

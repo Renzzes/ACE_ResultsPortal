@@ -1,7 +1,8 @@
+import { readSessionPublicId } from "./workflow-stability";
+
 const INSTALLED_KEY = "ace_portal_pwa_installed";
-const SESSION_DISMISS_KEY = "ace_portal_pwa_prompt_dismissed";
-/** Set when the patient chooses Later — enables Install in the profile menu. */
-const DEFERRED_KEY = "ace_portal_pwa_deferred";
+/** Holds the session public id of the sign-in whose install popup was answered with Later. */
+const DISMISSED_FOR_KEY = "ace_portal_pwa_prompt_dismissed_for";
 
 export type BeforeInstallPromptEvent = Event & {
   prompt: () => Promise<void>;
@@ -22,6 +23,12 @@ export function initPortalPwaCapture(): void {
   window.addEventListener("beforeinstallprompt", (event) => {
     event.preventDefault();
     deferredPrompt = event as BeforeInstallPromptEvent;
+    // Browsers only offer installation when the app is not installed, so an old flag is stale.
+    try {
+      localStorage.removeItem(INSTALLED_KEY);
+    } catch {
+      /* ignore */
+    }
     notify();
   });
 
@@ -70,45 +77,44 @@ export function isPortalPwaInstalled(): boolean {
 export function markPortalPwaInstalled(): void {
   try {
     localStorage.setItem(INSTALLED_KEY, "1");
-    localStorage.removeItem(DEFERRED_KEY);
   } catch {
     /* ignore */
   }
   notify();
 }
 
-export function wasPortalPwaPromptDismissedThisSession(): boolean {
+/** Every login creates a new server session, so its public id identifies "this sign-in". */
+export function currentPortalSignInId(): string | null {
   try {
-    return sessionStorage.getItem(SESSION_DISMISS_KEY) === "1";
+    return readSessionPublicId(window.sessionStorage);
   } catch {
-    return false;
+    return null;
   }
 }
 
-export function isPortalPwaInstallDeferred(): boolean {
+function dismissedForSignIn(): string | null {
   try {
-    return localStorage.getItem(DEFERRED_KEY) === "1";
+    return sessionStorage.getItem(DISMISSED_FOR_KEY);
   } catch {
-    return false;
+    return null;
   }
 }
 
-/** Call when the patient chooses Later on the install popup. */
-export function deferPortalPwaInstall(): void {
+/** Later hides the popup for the rest of this sign-in only; the next login asks again. */
+export function deferPortalPwaInstall(signInId: string | null = currentPortalSignInId()): void {
+  if (!signInId) return;
   try {
-    localStorage.setItem(DEFERRED_KEY, "1");
-    sessionStorage.setItem(SESSION_DISMISS_KEY, "1");
+    sessionStorage.setItem(DISMISSED_FOR_KEY, signInId);
   } catch {
     /* ignore */
   }
   notify();
 }
 
-export function shouldOfferPortalPwaInstall(): boolean {
+export function shouldOfferPortalPwaInstall(signInId: string | null = currentPortalSignInId()): boolean {
+  if (!signInId) return false;
   if (isPortalPwaInstalled()) return false;
-  if (wasPortalPwaPromptDismissedThisSession()) return false;
-  if (isPortalPwaInstallDeferred()) return false;
-  return true;
+  return dismissedForSignIn() !== signInId;
 }
 
 /** Profile menu: show Install anytime until the app is installed. */

@@ -20,6 +20,14 @@ export type IdentityCaptureReviewRow = {
   captureIpAddress: string | null;
   captureUserAgent: string | null;
   imagePurgedAt: string | null;
+  /** Null for records made before the location tag existed. */
+  location: {
+    status: "captured" | "denied" | "unavailable" | "timeout" | "unsupported";
+    latitude: number | null;
+    longitude: number | null;
+    accuracyM: number | null;
+    recordedAt: string | null;
+  } | null;
 };
 
 export function fetchIdentityCaptures(patientHisId: string) {

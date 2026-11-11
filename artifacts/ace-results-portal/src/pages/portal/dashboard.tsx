@@ -45,7 +45,11 @@ import {
   unlockPortalResult,
   usePortalResultGrants,
 } from "@/lib/portal-results-access";
-import { fetchPortalMessageThreads, fetchPortalMessageUnreadCount } from "@/lib/comms-api";
+import {
+  fetchPortalMessageThreads,
+  fetchPortalMessageUnreadCount,
+  usePortalMessagesEnabled,
+} from "@/lib/comms-api";
 import { formatRelativeTime } from "@/lib/notification-utils";
 import {
   ageFromDob,
@@ -134,9 +138,11 @@ export default function PortalDashboardPage() {
       retry: false,
     },
   });
+  const messages = usePortalMessagesEnabled(Boolean(portalAuth.token));
   const messageUnreadQuery = useQuery({
     queryKey: ["portal-messages-unread", "dashboard"],
     queryFn: fetchPortalMessageUnreadCount,
+    enabled: messages.enabled,
     refetchInterval: 45_000,
     refetchOnWindowFocus: true,
   });
@@ -145,6 +151,7 @@ export default function PortalDashboardPage() {
   const messageThreadsQuery = useQuery({
     queryKey: ["portal-messages-threads", "dashboard"],
     queryFn: () => fetchPortalMessageThreads({ page: 1, limit: 3 }),
+    enabled: messages.enabled,
     refetchInterval: 45_000,
     refetchOnWindowFocus: true,
   });
@@ -590,6 +597,7 @@ export default function PortalDashboardPage() {
               )}
             </section>
 
+            {messages.enabled ? (
             <section className="rounded-2xl border border-[#DFE9E4] bg-white p-4 shadow-[0_4px_16px_rgb(21_61_43_/_0.05)]">
               <div className="mb-3 flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -650,6 +658,7 @@ export default function PortalDashboardPage() {
                 </div>
               )}
             </section>
+            ) : null}
 
             <section className="rounded-2xl border border-[#DFE9E4] bg-white p-4 shadow-[0_4px_16px_rgb(21_61_43_/_0.05)]">
               <div className="mb-3 flex items-center gap-2">

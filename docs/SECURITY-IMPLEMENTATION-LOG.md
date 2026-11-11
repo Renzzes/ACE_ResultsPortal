@@ -750,6 +750,74 @@ instruction, all files were restored to `22cbd4d` before this change was made.
 
 ---
 
+## Follow-up — location tag, patient Messages switch, admin Identity review, install popup
+
+**Location tag on the result-open photo.** Goal: every photo also says where the device was,
+like a GPS-camera stamp.
+
+- Optional, by the operator's choice: the browser asks for location when the camera starts. If
+  the patient refuses, the device has no fix, or nobody answers the prompt within 12 seconds,
+  the photo is still taken and the record says why there is no position (`denied`,
+  `unavailable`, `timeout`, `unsupported`). The browser's own geolocation timeout only starts
+  after the prompt is answered, hence the separate hard deadline.
+- The position is **what the device reported**, not a verified location (it can be spoofed),
+  and the review screen labels it "Location (device-reported)" with its accuracy radius.
+- Sent as `X-Capture-Location` (JSON) with the photo. `parseCaptureLocation` accepts only real
+  numbers in range; a missing or malformed coordinate is stored as "no tag", never as 0,0. An
+  out-of-range accuracy and a fix time more than a day from server time are dropped and the
+  rest kept. Coordinates are rounded to 6 decimals (about 0.1 m).
+- The stored JPEG gets a stamp band **below** the picture (so it never covers the face):
+  "ACE Results Portal · result opened", date/time with offset, `Lat … Long … ±… m` or the
+  reason there is none, and the document title.
+- Identity review shows the tag per photo with an "Open map" link (OpenStreetMap, opened by the
+  reviewer only; nothing is sent to a map service by the app).
+- Migration `033_capture_location_and_portal_settings.sql` adds the five columns and a CHECK
+  that a `captured` status always has both coordinates in range and the other statuses have
+  none. Until it runs, photos are stored without the tag (detected by `COL_LENGTH`).
+
+**Patient Messages switch.** Goal: administrators decide whether patients have Messages.
+Patients are not a staff role in the permission matrix, so this is a hospital-wide switch in
+Admin → Roles & Permissions → *Patient portal*.
+
+- Server-enforced: every `/portal/messages` route sits behind `portalMessagesGate`, which
+  answers 403 `PORTAL_MESSAGES_DISABLED` when the switch is off. `GET /portal/features` tells
+  the patient app; the app hides the menu item, the dashboard card and the "Messages" links in
+  the doctors popover, and stops polling the unread count. Opening `/portal/messages` directly
+  shows "Messages are not available".
+- The app shows Messages only after the server has said it is on (no flash of a page that would
+  then be refused).
+- The value is cached for 30 s per server process; a change made on the same server applies at
+  once. A read failure keeps the last known value (on by default).
+- `GET`/`PUT /admin/portal-settings`, `super_admin` only, changes audited as `edit`
+  (`portal_setting`). Stored in `dbo.portal_settings` (migration 033). Before the migration
+  Messages stay on and the switch is shown disabled with the script name.
+- Staff and doctor messaging are not affected.
+
+**Admin Identity review.** The admin sidebar linked to the staff page `/identity-review`, which
+renders inside the staff layout. It now opens `/admin/identity-review` (super_admin), the same
+review content inside the admin layout. The staff route is unchanged for Medical Records.
+
+**Install popup (PWA) on every sign-in, patients and doctors.** The popup used to stop for good
+after one "Later". It is now keyed to the sign-in: each login creates a new server session, and
+"Later" hides the popup only for that session's public id, so the next login asks again until
+the app is installed. Doctors get the same popup (own wording) in the physician layout, but not
+on top of a forced password change. A stale "installed" flag is cleared when the browser offers
+installation again (it only does that when the app is not installed). One manifest with scope
+`/` serves both portals; the installed app opens at `/`, which routes by sign-in.
+
+**Selfie guide.** The camera view is a mirrored portrait preview with an oval face guide, an
+animated ring, a scan line and mesh points. It is an alignment aid only: **nothing detects or
+recognises a face**, and the copy says "Take a selfie", not "verifying". Animations are off
+under `prefers-reduced-motion`.
+
+- Env keys: none.
+- Tests: `test-portal-switches-and-location` (13): location parsing (no invented coordinates,
+  dropped accuracy/time), review formatting, stamp/header wiring, migration 033 shape, the
+  Messages gate with the switch off and on, auth on the new endpoints, the hidden menu and
+  stopped polling, admin Identity review layout, and the per-sign-in install popup.
+
+---
+
 ## Consolidated operator runbook (all four workstreams)
 
 Do these in order. Nothing here is run by the application.
@@ -758,6 +826,7 @@ Do these in order. Nothing here is run by the application.
    1. `docs/migration/sql/030_auth_sessions_origin.sql`
    2. `docs/migration/sql/031_identity_captures.sql`
    3. `docs/migration/sql/032_patient_identity_documents.sql`
+   4. `docs/migration/sql/033_capture_location_and_portal_settings.sql`
    Each is idempotent; re-running is harmless. None touches LiveDB_ACE.
 2. **Append to `E:\ACERPTS\app\.env`** (all optional; these are the recommended lines — use
    your own absolute paths on the data drive, outside `RESULT_STORAGE_ROOT`):
@@ -772,14 +841,17 @@ Do these in order. Nothing here is run by the application.
 3. **Deploy** this branch with the deploy tool and **restart** the service (the API detects the
    new columns and tables at startup).
 4. **Smoke test** (≈10 minutes):
-   1. Patient on a phone: unlock a result → photo step appears → *Skip* → result opens.
-      Unlock another → *Take photo* → *Use this photo* → result opens.
+   1. Patient on a phone: unlock a result → selfie step with the oval guide appears → allow
+      location → *Take photo* → *Use this photo* → result opens full screen. *Close* → the
+      code is asked again. Unlock another and refuse location → the photo is still accepted.
    2. Leave the document open 15 minutes → it closes and asks for the code again.
    3. Register a test patient: verify → ID front/back → account → sign-in shows "ID review in
       progress".
    4. Medical Records → *Identity review*: *ID documents* shows the test patient; open images,
-      approve → test patient can sign in. *Result-open photos* for the first patient shows one
-      "Declined" and one "Photo on file".
+      approve → test patient can sign in. *Result-open photos* for the first patient shows both
+      photos, one with a location and map link and one "Not shared (permission denied)".
+   5. Admin → Roles & Permissions → *Patient portal* → turn Messages off → the patient's
+      Messages menu disappears within a minute; turn it back on.
 5. **After one full working day**, read the service log for `origin_peer_guard_observed`
    (workstream 1). When satisfied, append `ORIGIN_PEER_GUARD_MODE=enforce` to
    `E:\ACERPTS\app\.env` and restart. That is the only network-facing flip, and it is

@@ -136,6 +136,7 @@ import StaffNotificationsPage from "@/pages/staff/notifications";
 import ActiveDoctorsPage from "@/pages/staff/doctors";
 import GetResultAppointmentsPage from "@/pages/staff/get-result-appointments";
 import IdentityReviewPage from "@/pages/staff/identity-review";
+import AdminIdentityReviewPage from "@/pages/admin/identity-review";
 import PortalHomePage from "@/pages/portal/home";
 import PatientPortalPage from "@/pages/portal/index";
 import PortalDashboardPage from "@/pages/portal/dashboard";
@@ -289,6 +290,7 @@ function Router() {
       <Route path="/admin/reports">{() => <RoleRoute component={AdminReportsPage} roles={["super_admin"]} />}</Route>
       <Route path="/admin/monitor">{() => <RoleRoute component={AdminMonitorPage} roles={["super_admin"]} />}</Route>
       <Route path="/admin/settings">{() => <RoleRoute component={AdminSettingsPage} roles={["super_admin"]} />}</Route>
+      <Route path="/admin/identity-review">{() => <RoleRoute component={AdminIdentityReviewPage} roles={["super_admin"]} />}</Route>
       <Route path="/admin">{() => <RoleRoute component={AdminOverviewPage} roles={["super_admin"]} />}</Route>
 
       {/* Physician Portal */}

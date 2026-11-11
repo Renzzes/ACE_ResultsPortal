@@ -1,4 +1,5 @@
 import { customFetch } from "@workspace/api-client-react";
+import { useQuery } from "@tanstack/react-query";
 
 export type PortalNotification = {
   id: number;
@@ -65,6 +66,24 @@ export async function fetchPortalMessageRecipients(search?: string) {
   return customFetch<{
     data: Array<{ id: number; name: string; role: string; category: string }>;
   }>(`/api/portal/messages/recipients${q}`);
+}
+
+export type PortalFeatures = { messages: boolean };
+
+export async function fetchPortalFeatures() {
+  return customFetch<PortalFeatures>("/api/portal/features");
+}
+
+/** Messages stay hidden until the server confirms the administrator has them switched on. */
+export function usePortalMessagesEnabled(enabled: boolean) {
+  const query = useQuery({
+    queryKey: ["portal-features"],
+    queryFn: fetchPortalFeatures,
+    enabled,
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+  });
+  return { enabled: query.data?.messages === true, settled: query.isSuccess || query.isError };
 }
 
 export async function fetchPortalMessageUnreadCount() {

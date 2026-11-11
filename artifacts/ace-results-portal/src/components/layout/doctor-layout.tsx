@@ -5,6 +5,7 @@ import { revokeCurrentTabSession, useAuth } from "@/lib/auth";
 import { publicAsset } from "@/components/layout/auth-split-layout";
 import { PhysicianSettingsDialog } from "@/components/doctor/settings-dialog";
 import { ForcedPasswordChangeDialog } from "@/components/doctor/forced-password-dialog";
+import { PortalPwaInstallDialog } from "@/components/portal/pwa-install-dialog";
 import { NotificationsMenu } from "@/components/doctor/notifications-menu";
 import { doctorInitials, useDoctorPhoto } from "@/lib/doctor-photo";
 import { fetchMessageUnreadCount } from "@/lib/comms-api";
@@ -317,6 +318,7 @@ function DoctorLayoutInner({
 
       <PhysicianSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
       <ForcedPasswordChangeDialog />
+      {auth.user.mustChangePassword === true ? null : <PortalPwaInstallDialog audience="doctor" />}
     </div>
   );
 }

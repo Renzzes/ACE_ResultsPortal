@@ -80,6 +80,7 @@
     "test-result-reveal-grants": "tsx --test ./src/test-result-reveal-grants.ts",
     "test-identity-capture": "tsx --test ./src/test-identity-capture.ts",
     "test-identity-documents": "tsx --test ./src/test-identity-documents.ts",
+    "test-portal-switches-and-location": "tsx --test ./src/test-portal-switches-and-location.ts",
     "test-patient-email-sync": "tsx --test ./src/test-patient-email-sync.ts",
     "test-account-create-his-link": "tsx --test ./src/test-account-create-his-link.ts",
     "inspect-shanscheduler": "tsx ./src/inspect-shanscheduler-schema.ts",

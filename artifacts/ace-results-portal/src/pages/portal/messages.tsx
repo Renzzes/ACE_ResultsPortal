@@ -28,6 +28,7 @@ import {
   fetchPortalMessageThread,
   fetchPortalMessageThreads,
   sendPortalMessage,
+  usePortalMessagesEnabled,
   type MessageResultAttachment,
 } from "@/lib/comms-api";
 import { enterSendsMessage, messageBodyToSend } from "@/lib/message-composer";
@@ -66,6 +67,28 @@ function initials(name: string) {
 }
 
 export default function PortalMessagesPage() {
+  const { portalAuth } = useAuth();
+  const messages = usePortalMessagesEnabled(Boolean(portalAuth.token));
+  if (messages.enabled) return <PortalMessagesContent />;
+  return (
+    <PatientLayout title="MESSAGES">
+      {messages.settled ? (
+        <div className="mx-auto mt-10 max-w-md rounded-2xl border border-[#DFE9E4] bg-white p-6 text-center">
+          <MessageCircle className="mx-auto h-8 w-8 text-[#9AA9A0]" aria-hidden />
+          <p className="mt-3 text-sm font-semibold text-[#101D3A]">Messages are not available</p>
+          <p className="mt-1 text-[13px] text-[#687A93]">
+            The hospital has turned off portal messaging. For questions about your results, please use Help &amp;
+            Support or contact the hospital directly.
+          </p>
+        </div>
+      ) : (
+        <div className="mx-auto mt-10 h-32 max-w-md animate-pulse rounded-2xl bg-[#E4F5EC]" />
+      )}
+    </PatientLayout>
+  );
+}
+
+function PortalMessagesContent() {
   const { portalAuth } = useAuth();
   const queryClient = useQueryClient();
   const [, setLocation] = useLocation();

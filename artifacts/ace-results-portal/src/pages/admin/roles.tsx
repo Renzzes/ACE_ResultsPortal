@@ -3,11 +3,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AdminLayout } from "@/components/layout/admin-layout";
 import { useToast } from "@/hooks/use-toast";
 import {
+  fetchPortalSettings,
   fetchRolePermissions,
+  savePortalSettings,
   saveRolePermissions,
   type RolePermissionRow,
 } from "@/lib/admin-api";
 import { Check } from "lucide-react";
+import { Switch } from "@/components/ui/switch";
 
 const ROLE_LABELS: Record<string, string> = {
   super_admin: "Administrator",
@@ -23,6 +26,55 @@ const COLS = [
   { key: "archive", label: "Archive" },
   { key: "settings", label: "System settings" },
 ] as const;
+
+/** Patients are not a staff role; their portal pages are switched on or off for everyone. */
+function PatientPortalPermissions() {
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const settings = useQuery({ queryKey: ["admin-portal-settings"], queryFn: fetchPortalSettings });
+  const save = useMutation({
+    mutationFn: (enabled: boolean) => savePortalSettings(enabled),
+    onSuccess: (next) => {
+      queryClient.setQueryData(["admin-portal-settings"], next);
+      toast({
+        title: next.patientMessagesEnabled ? "Patient Messages turned on" : "Patient Messages turned off",
+      });
+    },
+    onError: (err) =>
+      toast({
+        title: "Could not change patient Messages",
+        description: err instanceof Error ? err.message : undefined,
+        variant: "destructive",
+      }),
+  });
+  const enabled = settings.data?.patientMessagesEnabled ?? true;
+
+  return (
+    <section className="ad-card mt-4 rounded-xl p-4">
+      <h2 className="text-sm font-semibold text-[#17251E]">Patient portal</h2>
+      <div className="mt-3 flex items-start justify-between gap-4">
+        <div>
+          <p className="text-sm font-medium text-[#17251E]">Messages</p>
+          <p className="text-[12px] text-[#66756C]">
+            Patients can read and send messages to their care team. When off, the Messages page disappears from the
+            patient portal and its API refuses every request. Staff messaging is not affected.
+          </p>
+          {settings.data && !settings.data.installed ? (
+            <p className="mt-1 text-[12px] text-[#8B3A46]">
+              Run docs/migration/sql/033_capture_location_and_portal_settings.sql in SSMS to change this setting.
+            </p>
+          ) : null}
+        </div>
+        <Switch
+          checked={enabled}
+          disabled={settings.isLoading || save.isPending || settings.data?.installed === false}
+          onCheckedChange={(next) => save.mutate(next)}
+          aria-label="Patient Messages"
+        />
+      </div>
+    </section>
+  );
+}
 
 export default function AdminRolesPage() {
   const { toast } = useToast();
@@ -162,6 +214,8 @@ export default function AdminRolesPage() {
           </tbody>
         </table>
       </section>
+      <PatientPortalPermissions />
+
       <p className="mt-3 text-[12px] text-[#66756C]">
         Optional SQL persistence: run <code>docs/migration/sql/003_create_role_permissions.sql</code> in SSMS. For the
         Upload Results column on an existing database, also run{" "}

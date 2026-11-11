@@ -6,7 +6,11 @@ import {
   useGetPortalOverview,
 } from "@workspace/api-client-react";
 import { revokeCurrentTabSession, useAuth } from "@/lib/auth";
-import { fetchPortalNotificationUnreadCount, fetchPortalMessageUnreadCount } from "@/lib/comms-api";
+import {
+  fetchPortalNotificationUnreadCount,
+  fetchPortalMessageUnreadCount,
+  usePortalMessagesEnabled,
+} from "@/lib/comms-api";
 import { PatientProfileAvatar } from "@/components/portal/patient-profile-avatar";
 import { PatientAccountDialog } from "@/components/portal/patient-account-dialog";
 import { PortalPwaInstallDialog } from "@/components/portal/pwa-install-dialog";
@@ -84,16 +88,18 @@ function NavLinks({
   onSignOut,
   onHelp,
   messageUnreadCount = 0,
+  messagesEnabled,
 }: {
   location: string;
   onNavigate?: () => void;
   onSignOut: () => void;
   onHelp: () => void;
   messageUnreadCount?: number;
+  messagesEnabled: boolean;
 }) {
   return (
     <>
-      {NAV.map((item) => {
+      {NAV.filter((item) => messagesEnabled || item.href !== "/portal/messages").map((item) => {
         const Icon = item.icon;
         const active = isActive(location, item.href);
         const showBadge = item.href === "/portal/messages" && messageUnreadCount > 0;
@@ -158,12 +164,14 @@ function SidebarBrand({
   onSignOut,
   onHelp,
   messageUnreadCount = 0,
+  messagesEnabled,
 }: {
   location: string;
   onNavigate?: () => void;
   onSignOut: () => void;
   onHelp: () => void;
   messageUnreadCount?: number;
+  messagesEnabled: boolean;
 }) {
   return (
     <div className="relative flex h-full flex-col overflow-hidden">
@@ -188,6 +196,7 @@ function SidebarBrand({
           onSignOut={onSignOut}
           onHelp={onHelp}
           messageUnreadCount={messageUnreadCount}
+          messagesEnabled={messagesEnabled}
         />
       </nav>
 
@@ -241,10 +250,11 @@ export function PatientLayout({
   });
   const unreadCount = unreadQuery.data?.count ?? 0;
 
+  const messages = usePortalMessagesEnabled(Boolean(portalAuth.token));
   const messageUnreadQuery = useQuery({
     queryKey: ["portal-messages-unread"],
     queryFn: fetchPortalMessageUnreadCount,
-    enabled: Boolean(portalAuth.token),
+    enabled: Boolean(portalAuth.token) && messages.enabled,
     refetchInterval: 45_000,
     refetchOnWindowFocus: true,
   });
@@ -320,6 +330,7 @@ export function PatientLayout({
           onSignOut={signOut}
           onHelp={() => setHelpOpen(true)}
           messageUnreadCount={messageUnreadCount}
+          messagesEnabled={messages.enabled}
         />
       </aside>
 
@@ -439,6 +450,7 @@ export function PatientLayout({
             onSignOut={signOut}
             onHelp={() => setHelpOpen(true)}
             messageUnreadCount={messageUnreadCount}
+            messagesEnabled={messages.enabled}
           />
         </SheetContent>
       </Sheet>

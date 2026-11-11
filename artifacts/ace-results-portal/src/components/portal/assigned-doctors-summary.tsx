@@ -3,6 +3,7 @@ import { Link } from "wouter";
 import type { PortalAssignedDoctor } from "@workspace/api-client-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ChevronDown, ChevronUp, ExternalLink, Users } from "lucide-react";
+import { usePortalMessagesEnabled } from "@/lib/comms-api";
 
 const SUMMARY_AVATAR_LIMIT = 3;
 const PANEL_LIST_LIMIT = 3;
@@ -48,6 +49,7 @@ export function AssignedDoctorsSummary({
   onRetry?: () => void;
 }) {
   const [open, setOpen] = useState(false);
+  const messages = usePortalMessagesEnabled(true);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const titleId = useId();
   const sorted = useMemo(() => sortByAssignedAt(doctors), [doctors]);
@@ -205,7 +207,7 @@ export function AssignedDoctorsSummary({
           ))}
         </ul>
 
-        {panelOverflow > 0 ? (
+        {!messages.enabled ? null : panelOverflow > 0 ? (
           <div className="flex items-center justify-between gap-3 bg-[#EAF7F0] px-4 py-3">
             <div className="flex min-w-0 items-start gap-2">
               <Users className="mt-0.5 h-4 w-4 flex-shrink-0 text-[#07864B]" aria-hidden />

@@ -3,40 +3,47 @@ import { MonitorDown, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import {
+  currentPortalSignInId,
   deferPortalPwaInstall,
   runPortalPwaInstall,
   shouldOfferPortalPwaInstall,
   subscribePortalPwaPrompt,
 } from "@/lib/portal-pwa";
 
+const AUDIENCE_COPY = {
+  patient: "Add this app to your home screen for quicker access to your results — no App Store needed.",
+  doctor: "Add this app to your home screen for quicker access to your patients and messages — no App Store needed.",
+} as const;
+
 /**
- * After patient login, offer PWA install once. "Later" closes the popup and adds
- * Install app to the profile menu until the app is installed.
+ * Offered after every sign-in until the app is installed. "Later" closes it for
+ * this sign-in only; Install app also stays in the profile menu where there is one.
  */
-export function PortalPwaInstallDialog() {
+export function PortalPwaInstallDialog({ audience = "patient" }: { audience?: keyof typeof AUDIENCE_COPY }) {
   const { toast } = useToast();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [signInId] = useState(() => currentPortalSignInId());
 
   useEffect(() => {
-    if (!shouldOfferPortalPwaInstall()) {
+    if (!shouldOfferPortalPwaInstall(signInId)) {
       setOpen(false);
       return;
     }
     const timer = window.setTimeout(() => setOpen(true), 600);
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [signInId]);
 
   useEffect(() => {
     return subscribePortalPwaPrompt(() => {
-      if (!shouldOfferPortalPwaInstall()) setOpen(false);
+      if (!shouldOfferPortalPwaInstall(signInId)) setOpen(false);
     });
-  }, []);
+  }, [signInId]);
 
   if (!open) return null;
 
   function chooseLater() {
-    deferPortalPwaInstall();
+    deferPortalPwaInstall(signInId);
     setOpen(false);
   }
 
@@ -97,9 +104,7 @@ export function PortalPwaInstallDialog() {
         <h2 id="portal-pwa-install-title" className="mt-4 pr-8 text-xl font-bold text-[#17221D]">
           Install ACE Results Portal
         </h2>
-        <p className="mt-2 text-sm text-[#64706A]">
-          Add this app to your home screen for quicker access to your results — no App Store needed.
-        </p>
+        <p className="mt-2 text-sm text-[#64706A]">{AUDIENCE_COPY[audience]}</p>
 
         <div className="mt-6 flex flex-col gap-2 sm:flex-row">
           <Button

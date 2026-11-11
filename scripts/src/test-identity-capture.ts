@@ -61,6 +61,7 @@ function row(overrides: Partial<import("@workspace/db").IdentityCaptureRow>): im
     unlockedAt: new Date("2026-11-01T01:00:00Z"),
     resolvedAt: null,
     imagePurgedAt: null,
+    location: null,
     ...overrides,
   };
 }

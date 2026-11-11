@@ -285,6 +285,33 @@
   }
 }
 
+/* Result-open selfie: oval face guide. Decorative alignment aid, not face detection. */
+@keyframes ace-face-scan {
+  0%, 100% { transform: translateY(-46%); opacity: 0.35; }
+  50% { transform: translateY(46%); opacity: 1; }
+}
+
+@keyframes ace-face-ring {
+  to { stroke-dashoffset: -120; }
+}
+
+@keyframes ace-face-point {
+  0%, 100% { opacity: 0.35; transform: scale(0.85); }
+  50% { opacity: 1; transform: scale(1.15); }
+}
+
+.ace-face-scan-line { animation: ace-face-scan 2.6s ease-in-out infinite; }
+.ace-face-ring { animation: ace-face-ring 3s linear infinite; }
+.ace-face-point { animation: ace-face-point 1.8s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ace-face-scan-line,
+  .ace-face-ring,
+  .ace-face-point {
+    animation: none;
+  }
+}
+
 .admin-shell {
   --ad-rail: #0f3d2e;
   --ad-green: #1f6b45;

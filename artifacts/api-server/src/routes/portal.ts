@@ -89,7 +89,9 @@ import {
 } from "../lib/result-grants";
 import { clientIp, clientUserAgent } from "../lib/client-ip";
 import {
+  CAPTURE_LOCATION_HEADER,
   IDENTITY_CAPTURE_DAILY_LIMIT,
+  parseCaptureLocation,
   identityCaptureMaxBytes,
   identityCaptureStore,
   parseDeclineReason,
@@ -104,6 +106,7 @@ import {
   identityLoginDecision,
 } from "../lib/identity-documents";
 import multer from "multer";
+import { patientMessagesEnabled } from "../lib/portal-features";
 import {
   isValidRecipientEmail,
   normalizeRecipientEmail,
@@ -836,6 +839,7 @@ router.post(
         sizeBytes: stored.sizeBytes,
         ipAddress: clientIp(req),
         userAgent: clientUserAgent(req),
+        location: parseCaptureLocation(req.headers[CAPTURE_LOCATION_HEADER]),
       });
     } finally {
       if (!recorded) identityCaptureStore.remove(stored.fileKey);
@@ -889,6 +893,7 @@ router.post(
       sizeBytes: null,
       ipAddress: clientIp(req),
       userAgent: clientUserAgent(req),
+      location: null,
     });
     if (!recorded) {
       res.status(409).json({ error: "A photo or a decline is already recorded for this unlock.", code: "CAPTURE_ALREADY_RECORDED" });
@@ -1441,6 +1446,11 @@ router.patch("/portal/profile", requirePortalAuth, async (req, res): Promise<voi
   }
 
   res.json(formatPortalProfile(result.patient, result.portalUser));
+});
+
+/** Which optional patient-portal pages the hospital has turned on. */
+router.get("/portal/features", requirePortalAuth, async (_req, res): Promise<void> => {
+  res.json({ messages: await patientMessagesEnabled() });
 });
 
 /**

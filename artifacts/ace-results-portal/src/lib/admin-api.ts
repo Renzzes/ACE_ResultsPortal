@@ -109,6 +109,20 @@ export function fetchAdminNotifications() {
   return customFetch<{ data: AdminNotificationItem[] }>("/api/admin/notifications");
 }
 
+export type PortalSettings = { installed: boolean; patientMessagesEnabled: boolean };
+
+export function fetchPortalSettings() {
+  return customFetch<PortalSettings>("/api/admin/portal-settings");
+}
+
+export function savePortalSettings(patientMessagesEnabled: boolean) {
+  return customFetch<PortalSettings>("/api/admin/portal-settings", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ patientMessagesEnabled }),
+  });
+}
+
 export function fetchRolePermissions() {
   return customFetch<RolePermissionsMatrix>("/api/admin/role-permissions");
 }

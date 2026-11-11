@@ -46,6 +46,8 @@ export type {
 export * as authSessionsRepo from "./repos/auth-sessions";
 export * as identityCapturesRepo from "./repos/identity-captures";
 export * as identityDocumentsRepo from "./repos/identity-documents";
+export * as portalSettingsRepo from "./repos/portal-settings";
+export type { PortalSettingKey } from "./repos/portal-settings";
 export type {
   IdentityDocumentRow,
   IdentityDocumentSide,
@@ -53,6 +55,9 @@ export type {
 } from "./repos/identity-documents";
 export {
   IDENTITY_CAPTURE_DECLINE_REASONS,
+  IDENTITY_CAPTURE_LOCATION_STATUSES,
+  type IdentityCaptureLocation,
+  type IdentityCaptureLocationStatus,
   type IdentityCaptureDeclineReason,
   type IdentityCaptureRow,
   type IdentityCaptureStatus,

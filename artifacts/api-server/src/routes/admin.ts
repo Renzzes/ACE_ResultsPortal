@@ -2,6 +2,7 @@ import { Router } from "express";
 import {
   adminOverviewRepo,
   adminOpsRepo,
+  portalSettingsRepo,
   rolePermissionsRepo,
   departmentsRepo,
   patientsRepo,
@@ -19,7 +20,8 @@ import {
 } from "@workspace/db";
 import { ListPatientsQueryParams } from "@workspace/api-zod";
 import { requireAuth, requireRole } from "../middlewares/auth";
-import { logAuditBestEffort } from "../lib/audit";
+import { logAudit, logAuditBestEffort } from "../lib/audit";
+import { setPatientMessagesEnabled } from "../lib/portal-features";
 import { logger } from "../lib/logger";
 import { formatPatient, physicianName } from "../lib/formatters";
 import {
@@ -385,6 +387,38 @@ router.get("/admin/notifications", requireAuth, requireRole("super_admin"), asyn
   } catch {
     res.status(500).json({ error: "Unable to load notifications." });
   }
+});
+
+/** Patient-portal switches shown under Roles & Permissions → Patient portal. */
+router.get("/admin/portal-settings", requireAuth, requireRole("super_admin"), async (_req, res): Promise<void> => {
+  res.json({
+    installed: await portalSettingsRepo.schemaReady(),
+    patientMessagesEnabled: await portalSettingsRepo.getSetting("patient_messages_enabled"),
+  });
+});
+
+router.put("/admin/portal-settings", requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {
+  const enabled = req.body?.patientMessagesEnabled;
+  if (typeof enabled !== "boolean") {
+    res.status(400).json({ error: "patientMessagesEnabled must be true or false." });
+    return;
+  }
+  if (!(await portalSettingsRepo.schemaReady())) {
+    res.status(503).json({
+      error: "Patient portal switches need docs/migration/sql/033_capture_location_and_portal_settings.sql run against ACE_ResultsPortal.",
+      code: "PORTAL_SETTINGS_UNAVAILABLE",
+    });
+    return;
+  }
+  await setPatientMessagesEnabled(enabled, { id: req.user!.userId, name: req.user!.username });
+  await logAudit({
+    action: "edit",
+    req,
+    userId: req.user!.userId,
+    userName: req.user!.username,
+    details: JSON.stringify({ operation: "portal_setting", key: "patient_messages_enabled", enabled }),
+  });
+  res.json({ installed: true, patientMessagesEnabled: enabled });
 });
 
 router.get("/admin/role-permissions", requireAuth, requireRole("super_admin"), async (_req, res): Promise<void> => {

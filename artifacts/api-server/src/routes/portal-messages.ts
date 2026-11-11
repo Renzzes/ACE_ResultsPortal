@@ -4,6 +4,7 @@
  */
 import { Router, type Request, type Response } from "express";
 import { createRateLimiter } from "../lib/rate-limit";
+import { portalMessagesGate } from "../lib/portal-features";
 import {
   messagesRepo,
   notificationsRepo,
@@ -81,6 +82,9 @@ async function loadAuthorizedPortalThread(
   }
   return { ok: true as const, thread };
 }
+
+/** Administrators can turn patient Messages off hospital-wide (Roles & Permissions). */
+router.use("/portal/messages", portalMessagesGate());
 
 router.get("/portal/messages/recipients", requirePortalAuth, async (req, res): Promise<void> => {
   const identity = await requirePortalMessagingIdentity(req, res);

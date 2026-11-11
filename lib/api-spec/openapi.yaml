@@ -1565,6 +1565,10 @@ paths:
         Stored AES-256-GCM encrypted under `IDENTITY_EVIDENCE_ROOT` with a random name.
         Audited as `identity_capture`. Required: `GET /portal/results/{id}/download` refuses
         (403 `CAPTURE_REQUIRED`) until this grant has a captured photo.
+
+        Optional `X-Capture-Location` carries the location tag as the device reported it. It is
+        stored only when migration 033 has run. A malformed header is stored as "no tag" rather
+        than guessed; a fix time more than 24 hours from server time is kept without its time.
       security:
         - portalBearer: []
       parameters:
@@ -1572,6 +1576,14 @@ paths:
           in: path
           required: true
           schema: { type: integer }
+        - name: X-Capture-Location
+          in: header
+          required: false
+          description: |
+            JSON, at most 300 characters. Either
+            `{"status":"captured","latitude":10.31,"longitude":123.89,"accuracy":25,"at":"<ISO time>"}`
+            or `{"status":"denied"|"unavailable"|"timeout"|"unsupported"}` when the device gave no fix.
+          schema: { type: string, maxLength: 300 }
       requestBody:
         required: true
         content:
@@ -1835,6 +1847,30 @@ paths:
                         name: { type: string }
                         role: { type: string }
                         category: { type: string, enum: [doctor, staff, admin] }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /portal/features:
+    get:
+      operationId: getPortalFeatures
+      tags: [patient-portal]
+      summary: Patient portal pages the administrator has switched on
+      description: |
+        `messages` is false when Admin → Roles & Permissions has turned patient Messages off;
+        every `/portal/messages` route then answers 403 `PORTAL_MESSAGES_DISABLED`.
+        Defaults to true until migration 033 has run.
+      security:
+        - portalBearer: []
+      responses:
+        "200":
+          description: Feature switches
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [messages]
+                properties:
+                  messages: { type: boolean }
         "401":
           $ref: "#/components/responses/Unauthorized"
 
@@ -2961,6 +2997,17 @@ paths:
                         captureIpAddress: { type: string, nullable: true }
                         captureUserAgent: { type: string, nullable: true }
                         imagePurgedAt: { type: string, format: date-time, nullable: true }
+                        location:
+                          type: object
+                          nullable: true
+                          description: Device-reported location tag; null for records without one (or before migration 033).
+                          required: [status, latitude, longitude, accuracyM, recordedAt]
+                          properties:
+                            status: { type: string, enum: [captured, denied, unavailable, timeout, unsupported] }
+                            latitude: { type: number, nullable: true }
+                            longitude: { type: number, nullable: true }
+                            accuracyM: { type: integer, nullable: true }
+                            recordedAt: { type: string, format: date-time, nullable: true }
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -3815,6 +3862,65 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "500":
           description: Unable to load dashboard data
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /admin/portal-settings:
+    get:
+      operationId: getAdminPortalSettings
+      tags: [admin]
+      summary: Patient portal switches (Roles & Permissions)
+      description: |
+        Role `super_admin` only. `installed` is false until migration 033 has created
+        `dbo.portal_settings`; the defaults (Messages on) apply until then.
+      security:
+        - staffBearer: []
+      responses:
+        "200":
+          description: Current switches
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminPortalSettings"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    put:
+      operationId: updateAdminPortalSettings
+      tags: [admin]
+      summary: Turn patient portal Messages on or off for every patient
+      description: |
+        Role `super_admin` only. Audited as `edit` (`portal_setting`). Takes effect for
+        patients within 30 seconds; the Messages API refuses with 403 `PORTAL_MESSAGES_DISABLED`.
+      security:
+        - staffBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [patientMessagesEnabled]
+              properties:
+                patientMessagesEnabled: { type: boolean }
+      responses:
+        "200":
+          description: Saved switches
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminPortalSettings"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          description: "`PORTAL_SETTINGS_UNAVAILABLE` (migration 033 not run)"
           content:
             application/json:
               schema:
@@ -5906,6 +6012,14 @@ components:
         error:
           type: ["string", "null"]
 
+    AdminPortalSettings:
+      type: object
+      required: [installed, patientMessagesEnabled]
+      properties:
+        installed:
+          type: boolean
+          description: False until migration 033 creates dbo.portal_settings.
+        patientMessagesEnabled: { type: boolean }
     AdminOverview:
       type: object
       required:
