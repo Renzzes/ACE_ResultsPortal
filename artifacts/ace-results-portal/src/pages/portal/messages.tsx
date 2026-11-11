@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Redirect, useLocation } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -10,6 +10,7 @@ import { PatientLayout } from "@/components/layout/patient-layout";
 import { ConversationActionSheet, DeleteConversationDialog } from "@/components/comms/delete-conversation-dialog";
 import {
   ResultFileViewer,
+  useCloseViewerWhenGrantEnds,
   type ResultViewerState,
 } from "@/components/portal/result-preview";
 import {
@@ -34,8 +35,8 @@ import { useMessageLive } from "@/lib/message-live";
 import {
   beginPortalResultDownload,
   endPortalResultDownload,
-  getStoredPortalResultAccessCode,
-  getStoredPortalResultUnlockToken,
+  hasPortalResultGrant,
+  relockIfGrantRefused,
 } from "@/lib/portal-results-access";
 import { resultCategoryLabel } from "@/lib/patient-identity";
 import { usePersistedThreadId } from "@/lib/thread-selection";
@@ -135,18 +136,24 @@ export default function PortalMessagesPage() {
     },
   });
 
-  async function openAttachment(attachment: MessageResultAttachment) {
-    if (openingResultId != null) return;
-    const unlocked =
-      Boolean(getStoredPortalResultUnlockToken(attachment.resultId)) ||
-      Boolean(getStoredPortalResultAccessCode(attachment.resultId));
-    if (!unlocked) {
-      // Access codes are held in memory only, so hand off to My Results to unlock.
+  /** Documents are unlocked with their code in My Results; the grant is never kept past its window. */
+  const sendToResultsForCode = useCallback(
+    (resultId: number) => {
       toast({
         title: "Access code needed",
-        description: "Unlock this document in My Results to open it.",
+        description: "Enter this document's access code in My Results to open it.",
       });
-      setLocation(`/portal/results?resultId=${attachment.resultId}`);
+      setLocation(`/portal/results?resultId=${resultId}`);
+    },
+    [setLocation, toast],
+  );
+  const closeViewer = useCallback(() => setViewer(null), []);
+  useCloseViewerWhenGrantEnds(viewer, closeViewer, sendToResultsForCode);
+
+  async function openAttachment(attachment: MessageResultAttachment) {
+    if (openingResultId != null) return;
+    if (!hasPortalResultGrant(attachment.resultId)) {
+      sendToResultsForCode(attachment.resultId);
       return;
     }
     setOpeningResultId(attachment.resultId);
@@ -163,13 +170,18 @@ export default function PortalMessagesPage() {
         return;
       }
       setViewer({
+        resultId: attachment.resultId,
         url: data.url,
         fileType: catalog?.fileType ?? "pdf",
         fileName: catalog?.originalFileName ?? attachment.originalFileName,
         title: catalog?.originalFileName ?? attachment.originalFileName,
         meta: resultCategoryLabel(catalog?.category ?? attachment.category),
       });
-    } catch {
+    } catch (err) {
+      if (relockIfGrantRefused(err, attachment.resultId)) {
+        sendToResultsForCode(attachment.resultId);
+        return;
+      }
       toast({
         title: "Document unavailable",
         description: "The authorized file could not be opened. Try again from My Results.",

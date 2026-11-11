@@ -1,99 +1,119 @@
+import { useSyncExternalStore } from "react";
 import { ApiError } from "@workspace/api-client-react";
 
-const STORAGE_PREFIX = "ace_portal_results_access_code:";
-const LEGACY_SESSION_KEY = "ace_portal_results_access_code";
+/**
+ * Short-lived document grants held in memory for this tab.
+ *
+ * The access code typed by the patient is sent once to POST /portal/verify and never kept:
+ * only the grant that comes back is held, and only until it expires, the patient goes idle,
+ * or the server refuses it. Then the document is locked again and the code prompt returns.
+ */
 
-/** In-memory only. Document codes are never written to browser storage. */
-const memoryCodesByResult = new Map<number, string>();
-/** Short-lived unlock grants from POST /portal/verify (not plaintext codes). */
-const memoryUnlockTokensByResult = new Map<number, string>();
-/** @deprecated patient-wide key; cleared on use */
-const memoryLegacy = new Map<string, string>();
+/** Matches the server's grant lifetime; also the inactivity window that drops every grant. */
+export const PORTAL_RESULT_IDLE_LOCK_MS = 15 * 60 * 1000;
+const IDLE_CHECK_INTERVAL_MS = 30 * 1000;
+const PORTAL_TOKEN_KEY = "ace_portal_token";
 
-function currentPatientHisId(): string | null {
-  try {
-    const patient = JSON.parse(sessionStorage.getItem("ace_portal_patient") || "null") as {
-      patientHisId?: string;
-    } | null;
-    const hisId = patient?.patientHisId?.trim();
-    return hisId || null;
-  } catch {
+export type PortalResultLockReason = "expired" | "idle" | "refused";
+
+type HeldGrant = { token: string; expiresAt: number };
+
+const grants = new Map<number, HeldGrant>();
+const expiryTimers = new Map<number, ReturnType<typeof setTimeout>>();
+const lockReasons = new Map<number, PortalResultLockReason>();
+const listeners = new Set<() => void>();
+let version = 0;
+let lastActivityAt = Date.now();
+
+function emit(): void {
+  version += 1;
+  for (const listener of listeners) listener();
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/** Re-renders the caller whenever a grant is added, expires, or is dropped. */
+export function usePortalResultGrants(): number {
+  return useSyncExternalStore(subscribe, () => version, () => version);
+}
+
+function clearExpiryTimer(resultId: number): void {
+  const timer = expiryTimers.get(resultId);
+  if (timer !== undefined) clearTimeout(timer);
+  expiryTimers.delete(resultId);
+}
+
+export function holdPortalResultGrant(resultId: number, token: string, expiresAtIso: string): void {
+  const expiresAt = Date.parse(expiresAtIso);
+  const trimmed = token.trim();
+  if (!trimmed || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) return;
+  clearExpiryTimer(resultId);
+  grants.set(resultId, { token: trimmed, expiresAt });
+  lockReasons.delete(resultId);
+  expiryTimers.set(
+    resultId,
+    setTimeout(() => dropPortalResultGrant(resultId, "expired"), expiresAt - Date.now()),
+  );
+  emit();
+}
+
+export function heldPortalResultGrant(resultId: number): HeldGrant | null {
+  const grant = grants.get(resultId);
+  if (!grant) return null;
+  if (grant.expiresAt <= Date.now()) {
+    dropPortalResultGrant(resultId, "expired");
     return null;
   }
+  return grant;
 }
 
-function storageKey(patientHisId?: string | null): string | null {
-  const hisId = patientHisId?.trim() || currentPatientHisId();
-  return hisId ? `${STORAGE_PREFIX}${hisId}` : null;
+export function hasPortalResultGrant(resultId: number): boolean {
+  return heldPortalResultGrant(resultId) !== null;
 }
 
-function forgetPersistedCode(patientHisId?: string | null): void {
+export function dropPortalResultGrant(resultId: number, reason: PortalResultLockReason): void {
+  clearExpiryTimer(resultId);
+  if (!grants.delete(resultId)) return;
+  lockReasons.set(resultId, reason);
+  emit();
+}
+
+export function dropAllPortalResultGrants(reason: PortalResultLockReason | null): void {
+  for (const resultId of [...grants.keys()]) {
+    clearExpiryTimer(resultId);
+    if (reason) lockReasons.set(resultId, reason);
+  }
+  if (!reason) lockReasons.clear();
+  grants.clear();
+  emit();
+}
+
+/** Why this document was locked again, read once so the prompt explains it a single time. */
+export function takePortalResultLockReason(resultId: number): PortalResultLockReason | null {
+  const reason = lockReasons.get(resultId) ?? null;
+  lockReasons.delete(resultId);
+  return reason;
+}
+
+export function portalResultLockNotice(reason: PortalResultLockReason | null): string | null {
+  if (reason === "idle") {
+    return "Your documents were locked after 15 minutes without activity. Enter the access code again to open this document.";
+  }
+  if (reason === "expired" || reason === "refused") {
+    return "Your 15-minute access to this document has ended. Enter the access code again to open it.";
+  }
+  return null;
+}
+
+function portalBearer(): string {
   try {
-    const key = storageKey(patientHisId);
-    if (key) localStorage.removeItem(key);
-    sessionStorage.removeItem(LEGACY_SESSION_KEY);
+    return sessionStorage.getItem(PORTAL_TOKEN_KEY) ?? "";
   } catch {
-    /* storage may be blocked */
+    return "";
   }
-}
-
-export function getStoredPortalResultAccessCode(resultId: number): string | null {
-  forgetPersistedCode();
-  return memoryCodesByResult.get(resultId) ?? null;
-}
-
-export function setStoredPortalResultAccessCode(resultId: number, code: string): void {
-  memoryCodesByResult.set(resultId, code.trim());
-  forgetPersistedCode();
-}
-
-export function getStoredPortalResultUnlockToken(resultId: number): string | null {
-  return memoryUnlockTokensByResult.get(resultId) ?? null;
-}
-
-export function setStoredPortalResultUnlockToken(resultId: number, token: string): void {
-  const trimmed = token.trim();
-  if (trimmed) memoryUnlockTokensByResult.set(resultId, trimmed);
-}
-
-export function clearStoredPortalResultAccessCode(resultId?: number): void {
-  if (resultId != null) {
-    memoryCodesByResult.delete(resultId);
-    memoryUnlockTokensByResult.delete(resultId);
-  } else {
-    memoryCodesByResult.clear();
-    memoryUnlockTokensByResult.clear();
-  }
-  forgetPersistedCode();
-}
-
-/** @deprecated Patient-wide unlock is retired. */
-export function getStoredPortalResultsAccessCode(patientHisId?: string | null): string | null {
-  forgetPersistedCode(patientHisId);
-  const key = storageKey(patientHisId);
-  if (!key) return null;
-  return memoryLegacy.get(key) ?? null;
-}
-
-/** @deprecated */
-export function setStoredPortalResultsAccessCode(code: string, patientHisId?: string | null): void {
-  const key = storageKey(patientHisId);
-  if (!key) return;
-  memoryLegacy.set(key, code.trim());
-  forgetPersistedCode(patientHisId);
-}
-
-export function clearStoredPortalResultsAccessCode(patientHisId?: string | null): void {
-  const key = storageKey(patientHisId);
-  if (key) memoryLegacy.delete(key);
-  else memoryLegacy.clear();
-  memoryCodesByResult.clear();
-  memoryUnlockTokensByResult.clear();
-  forgetPersistedCode(patientHisId);
-}
-
-export function clearStoredPortalResultsAccessCodeOnLock(): void {
-  clearStoredPortalResultsAccessCode();
 }
 
 export async function unlockPortalResult(
@@ -104,7 +124,7 @@ export async function unlockPortalResult(
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${sessionStorage.getItem("ace_portal_token") ?? ""}`,
+      Authorization: `Bearer ${portalBearer()}`,
     },
     body: JSON.stringify({ accessCode: accessCode.trim(), resultId }),
   });
@@ -112,17 +132,67 @@ export async function unlockPortalResult(
     error?: string;
     code?: string;
     unlocked?: boolean;
-    resultId?: number;
     unlockToken?: string;
+    expiresAt?: string;
   };
   if (!response.ok || data.unlocked !== true) {
     return { ok: false, error: data.error ?? "Invalid access code.", code: data.code };
   }
-  setStoredPortalResultAccessCode(resultId, accessCode);
-  if (typeof data.unlockToken === "string" && data.unlockToken.trim()) {
-    setStoredPortalResultUnlockToken(resultId, data.unlockToken);
+  if (typeof data.unlockToken !== "string" || typeof data.expiresAt !== "string") {
+    return { ok: false, error: "The document could not be unlocked. Try again." };
   }
+  holdPortalResultGrant(resultId, data.unlockToken, data.expiresAt);
   return { ok: true };
+}
+
+/** Tells the server to drop every grant this session holds. Best effort: grants expire anyway. */
+async function lockPortalResultsOnServer(): Promise<void> {
+  const bearer = portalBearer();
+  if (!bearer) return;
+  await fetch("/api/portal/results/lock", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${bearer}` },
+  }).catch(() => undefined);
+}
+
+export function notePortalActivity(now = Date.now()): void {
+  lastActivityAt = now;
+}
+
+/** Drops every grant once the patient has been inactive for the full window. */
+export function checkPortalResultIdle(now = Date.now()): boolean {
+  if (grants.size === 0 || now - lastActivityAt < PORTAL_RESULT_IDLE_LOCK_MS) return false;
+  dropAllPortalResultGrants("idle");
+  void lockPortalResultsOnServer();
+  return true;
+}
+
+const ACTIVITY_EVENTS = ["pointerdown", "keydown", "touchstart", "wheel", "scroll"] as const;
+
+/** Starts the idle re-lock for the patient portal; returns the cleanup. */
+export function startPortalResultIdleLock(): () => void {
+  const onActivity = () => notePortalActivity();
+  const onVisibility = () => {
+    if (document.visibilityState === "visible") checkPortalResultIdle();
+  };
+  for (const event of ACTIVITY_EVENTS) {
+    window.addEventListener(event, onActivity, { passive: true, capture: true });
+  }
+  document.addEventListener("visibilitychange", onVisibility);
+  const interval = setInterval(() => checkPortalResultIdle(), IDLE_CHECK_INTERVAL_MS);
+  notePortalActivity();
+  return () => {
+    for (const event of ACTIVITY_EVENTS) {
+      window.removeEventListener(event, onActivity, { capture: true });
+    }
+    document.removeEventListener("visibilitychange", onVisibility);
+    clearInterval(interval);
+  };
+}
+
+/** Signs out: drop every grant without a lock notice. */
+export function clearPortalResultGrants(): void {
+  dropAllPortalResultGrants(null);
 }
 
 /**
@@ -138,7 +208,7 @@ export async function requestPortalAccessCode(input: {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${sessionStorage.getItem("ace_portal_token") ?? ""}`,
+        Authorization: `Bearer ${portalBearer()}`,
       },
       body: JSON.stringify({
         email: input.email.trim(),
@@ -158,13 +228,7 @@ export async function requestPortalAccessCode(input: {
   }
 }
 
-/** @deprecated Use unlockPortalResult(resultId, code). */
-export async function unlockPortalResults(accessCode: string): Promise<{ ok: boolean; error?: string }> {
-  void accessCode;
-  return { ok: false, error: "Select a document to unlock." };
-}
-
-/** Which result's credentials customFetch should prefer when URL parse fails. */
+/** Which result's grant customFetch should use when the URL carries no result id. */
 let activeDownloadResultId: number | null = null;
 
 export function beginPortalResultDownload(resultId: number): void {
@@ -175,7 +239,7 @@ export function endPortalResultDownload(): void {
   activeDownloadResultId = null;
 }
 
-/** Extract result id from portal result download / list URLs. */
+/** Extract result id from portal result download URLs. */
 export function parsePortalResultIdFromUrl(url: string): number | null {
   const match = url.match(/\/portal\/results\/(\d+)(?:\/|$|\?)/);
   if (!match) return null;
@@ -183,31 +247,29 @@ export function parsePortalResultIdFromUrl(url: string): number | null {
   return Number.isFinite(id) && id > 0 ? id : null;
 }
 
-export type PortalResultRequestAuth = {
-  accessCode: string | null;
-  unlockToken: string | null;
-};
-
 /**
- * Auth material for the next portal download request.
- * Prefers URL-bound result id so React Query races cannot drop the header
- * when beginPortalResultDownload was cleared early.
+ * Grant for the next portal document request. Prefers the URL-bound result id so React
+ * Query races cannot attach another document's grant.
  */
-export function getPortalResultAuthForRequest(url?: string): PortalResultRequestAuth {
-  const fromUrl = url ? parsePortalResultIdFromUrl(url) : null;
-  const resultId = fromUrl ?? activeDownloadResultId;
-  if (resultId == null) {
-    return { accessCode: null, unlockToken: null };
-  }
-  return {
-    accessCode: getStoredPortalResultAccessCode(resultId),
-    unlockToken: getStoredPortalResultUnlockToken(resultId),
-  };
+export function getPortalResultGrantForRequest(url?: string): string | null {
+  const resultId = (url ? parsePortalResultIdFromUrl(url) : null) ?? activeDownloadResultId;
+  if (resultId == null) return null;
+  return heldPortalResultGrant(resultId)?.token ?? null;
 }
 
-/** @deprecated Prefer getPortalResultAuthForRequest(url). */
-export function getPortalAccessCodeForRequest(url?: string): string | null {
-  return getPortalResultAuthForRequest(url).accessCode;
+const GRANT_REFUSAL_CODES = new Set(["RESULTS_LOCKED", "UNLOCK_EXPIRED", "DOWNLOAD_TOKEN_INVALID"]);
+
+/**
+ * When the server refused the grant, drop it so the page shows the code prompt again.
+ * Returns true when the error was such a refusal.
+ */
+export function relockIfGrantRefused(err: unknown, resultId: number): boolean {
+  if (!(err instanceof ApiError)) return false;
+  const code = (err.data as { code?: string } | null)?.code;
+  if (!code || !GRANT_REFUSAL_CODES.has(code)) return false;
+  if (hasPortalResultGrant(resultId)) dropPortalResultGrant(resultId, "refused");
+  else lockReasons.set(resultId, "refused");
+  return true;
 }
 
 export function portalDocumentOpenErrorMessage(err: unknown): {
@@ -221,6 +283,12 @@ export function portalDocumentOpenErrorMessage(err: unknown): {
       return {
         title: "Access code expired",
         description: data?.error ?? "This document's access code has expired. Request a new code to open it.",
+      };
+    }
+    if (code === "UNLOCK_EXPIRED") {
+      return {
+        title: "Document locked again",
+        description: data?.error ?? "Your access to this document has ended. Enter the access code again.",
       };
     }
     if (err.status === 403 || code === "RESULTS_LOCKED") {
@@ -254,6 +322,6 @@ export function portalDocumentOpenErrorMessage(err: unknown): {
   }
   return {
     title: "Unable to open document",
-    description: "Authorization failed or the file is missing. Try unlocking again.",
+    description: "The document could not be opened. Enter the access code to try again.",
   };
 }

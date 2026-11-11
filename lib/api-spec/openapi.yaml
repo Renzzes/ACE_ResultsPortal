@@ -1394,6 +1394,10 @@ paths:
         Requires portal JWT. Rate limited (20 / 15 minutes â†’ 429).
         Validates the per-document (result) access code and returns a short-lived
         unlock token scoped to that resultId for subsequent download/file requests.
+        This is the only endpoint that compares the access code. The unlock token
+        (grant) lives 15 minutes, is bound to the patient, the result and the sign-in
+        session, and is held server-side in process memory: sign-out, `POST /portal/results/lock`
+        and a service restart all end it early. The audit `view` row records the grant id.
         Portal sign-in uses `POST /portal/login` with Hospital Patient ID and password instead.
       security:
         - portalBearer: []
@@ -1414,11 +1418,15 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [unlocked, resultId, unlockToken]
+                required: [unlocked, resultId, unlockToken, expiresAt]
                 properties:
                   unlocked: { type: boolean, enum: [true] }
                   resultId: { type: integer }
                   unlockToken: { type: string }
+                  expiresAt:
+                    type: string
+                    format: date-time
+                    description: When the grant ends; the portal asks for the code again after this.
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -1435,6 +1443,31 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+
+  /portal/results/lock:
+    post:
+      operationId: lockPortalResults
+      tags: [patient-portal]
+      summary: Drop every document unlock grant held by this sign-in session
+      description: |
+        Requires portal JWT. Called by the portal after 15 minutes without activity.
+        Grants minted for this session stop working at once; the patient re-enters each
+        document's access code to open it again. Sign-out has the same effect.
+      security:
+        - portalBearer: []
+      responses:
+        "200":
+          description: Grants revoked
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [locked, revoked]
+                properties:
+                  locked: { type: boolean, enum: [true] }
+                  revoked: { type: integer, minimum: 0 }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
 
   /portal/announcements/pending:
     get:
@@ -1989,7 +2022,13 @@ paths:
       operationId: getPortalResultDownloadUrl
       tags: [patient-portal]
       summary: Get signed download URL for patient (portal)
-      description: Requires portal JWT. Own patient and `released` only. Returns `/api/portal/file/{token}`.
+      description: |
+        Requires portal JWT **and** a live unlock grant for this result in the
+        `X-Portal-Result-Unlock` header (from `POST /portal/verify`; the generated client's
+        fetch layer attaches it, so it is not a declared parameter). The access code itself is not
+        accepted here; `X-Portal-Access-Code` is ignored. Own patient and `released` only.
+        Returns `/api/portal/file/{token}`; that token is bound to the grant and expires at
+        the earlier of 5 minutes or the grant's end.
       security:
         - portalBearer: []
       parameters:
@@ -2007,6 +2046,15 @@ paths:
                 $ref: "#/components/schemas/DownloadUrlResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: |
+            `RESULTS_LOCKED` (no grant, or a grant for another patient, result or session),
+            `UNLOCK_EXPIRED` (the grant ended: time, sign-out, lock, or service restart),
+            or `ACCESS_CODE_EXPIRED`. The portal shows the access-code prompt again.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
           $ref: "#/components/responses/NotFound"
 
@@ -2016,8 +2064,9 @@ paths:
       tags: [patient-portal]
       summary: Stream a released result file for the authenticated patient
       description: |
-        No Bearer header. Download JWT `forType=portal`. Re-checks own patient + `released`.
-        Does not expose storage paths.
+        No Bearer header. Download JWT `forType=portal` carrying the unlock grant id.
+        Answers 401 `DOWNLOAD_TOKEN_INVALID` once that grant has ended, even inside the
+        token's own 5 minutes. Re-checks own patient + `released`. Does not expose storage paths.
       security: []
       parameters:
         - name: token

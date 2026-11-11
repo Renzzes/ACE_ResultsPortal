@@ -21,126 +21,94 @@ if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
   process.env.JWT_SECRET = "test-jwt-secret-portal-document-access-fix-32ch";
 }
 
-test("1. verify issues unlockToken after valid code (source contract)", () => {
+test("1. verify issues a registered unlock grant after valid code (source contract)", () => {
   const portal = read("artifacts/api-server/src/routes/portal.ts");
   const verifyStart = portal.indexOf('router.post("/portal/verify"');
   const verifyEnd = portal.indexOf('router.post("/portal/results/unlock"');
   const verify = portal.slice(verifyStart, verifyEnd);
   assert.match(verify, /verifyResultAccessCode/);
-  assert.match(verify, /signPortalResultUnlockToken/);
+  assert.match(verify, /issueResultGrant/);
   assert.match(verify, /unlockToken/);
   assert.match(verify, /unlocked:\s*true/);
 });
 
-test("2–4. download accepts access code or unlock grant; missing/invalid denied", async () => {
-  const authPath = path.join(root, "artifacts/api-server/src/lib/auth.ts");
-  const accessPath = path.join(root, "artifacts/api-server/src/lib/portal-result-access.ts");
-  const codePath = path.join(root, "artifacts/api-server/src/lib/result-access-code.ts");
-  const auth = (await import(pathToFileURL(authPath).href)) as {
-    hashAccessCode: (code: string) => Promise<string>;
-    signPortalResultUnlockToken: (p: { patientId: number; resultId: number }) => string;
-    verifyPortalResultUnlockToken: (t: string) => { patientId: number; resultId: number } | null;
+type GrantCheck = { ok: true; grant: { grantId: string } } | { ok: false; code: string };
+
+async function loadGrantModules() {
+  const auth = (await import(
+    pathToFileURL(path.join(root, "artifacts/api-server/src/lib/auth.ts")).href
+  )) as { hashAccessCode: (code: string) => Promise<string> };
+  const grants = (await import(
+    pathToFileURL(path.join(root, "artifacts/api-server/src/lib/result-grants.ts")).href
+  )) as {
+    issueResultGrant: (p: { patientId: number; resultId: number; sessionPublicId: string | null }) => {
+      unlockToken: string;
+    };
   };
-  const access = (await import(pathToFileURL(accessPath).href)) as {
-    verifyPortalResultAccessCode: (
+  const access = (await import(
+    pathToFileURL(path.join(root, "artifacts/api-server/src/lib/portal-result-access.ts")).href
+  )) as {
+    authorizePortalResultGrant: (
       req: { headers: Record<string, string | undefined> },
-      result: { id: number; accessCodeHash: string | null },
-      patientId: number,
-    ) => Promise<boolean>;
-    PORTAL_ACCESS_CODE_HEADER: string;
+      resultId: number,
+      portalUser: { patientId: number; sessionPublicId?: string },
+    ) => GrantCheck;
     PORTAL_RESULT_UNLOCK_HEADER: string;
   };
-  const codes = (await import(pathToFileURL(codePath).href)) as {
-    verifyResultAccessCode: (
-      result: { accessCodeHash: string | null },
-      accessCode: string,
-    ) => Promise<boolean>;
+  const codes = (await import(
+    pathToFileURL(path.join(root, "artifacts/api-server/src/lib/result-access-code.ts")).href
+  )) as {
+    verifyResultAccessCode: (result: { accessCodeHash: string | null }, accessCode: string) => Promise<boolean>;
   };
+  return { auth, grants, access, codes };
+}
 
+test("2–4. download accepts only a live unlock grant; the raw access code is refused", async () => {
+  const { auth, grants, access, codes } = await loadGrantModules();
   const plaintext = "ACE-DOC-TEST-9999";
   const hash = await auth.hashAccessCode(plaintext);
-  const result = { id: 42, accessCodeHash: hash };
 
-  assert.equal(await codes.verifyResultAccessCode(result, plaintext), true);
-  assert.equal(await codes.verifyResultAccessCode(result, "WRONG-CODE"), false);
+  assert.equal(await codes.verifyResultAccessCode({ accessCodeHash: hash }, plaintext), true);
+  assert.equal(await codes.verifyResultAccessCode({ accessCodeHash: hash }, "WRONG-CODE"), false);
 
-  assert.equal(
-    await access.verifyPortalResultAccessCode({ headers: {} }, result, 7),
-    false,
+  const patient = { patientId: 7, sessionPublicId: "AAAAAAAAAAAAAAAAAAAAAA" };
+  assert.deepEqual(access.authorizePortalResultGrant({ headers: {} }, 42, patient), {
+    ok: false,
+    code: "RESULTS_LOCKED",
+    error: "Access code required to view this document.",
+  });
+  const codeOnly = access.authorizePortalResultGrant(
+    { headers: { "x-portal-access-code": plaintext } },
+    42,
+    patient,
   );
+  assert.equal(codeOnly.ok, false, "the correct plaintext code alone never authorizes a document read");
+
+  const { unlockToken } = grants.issueResultGrant({ patientId: 7, resultId: 42, sessionPublicId: patient.sessionPublicId });
   assert.equal(
-    await access.verifyPortalResultAccessCode(
-      { headers: { [access.PORTAL_ACCESS_CODE_HEADER]: "WRONG-CODE" } },
-      result,
-      7,
-    ),
-    false,
-  );
-  assert.equal(
-    await access.verifyPortalResultAccessCode(
-      { headers: { [access.PORTAL_ACCESS_CODE_HEADER]: plaintext } },
-      result,
-      7,
-    ),
+    access.authorizePortalResultGrant({ headers: { [access.PORTAL_RESULT_UNLOCK_HEADER]: unlockToken } }, 42, patient).ok,
     true,
   );
 
-  const grant = auth.signPortalResultUnlockToken({ patientId: 7, resultId: 42 });
-  assert.ok(auth.verifyPortalResultUnlockToken(grant));
-  assert.equal(
-    await access.verifyPortalResultAccessCode(
-      { headers: { [access.PORTAL_RESULT_UNLOCK_HEADER]: grant } },
-      result,
-      7,
-    ),
-    true,
+  // 4. A grant for another result cannot authorize the target
+  const other = grants.issueResultGrant({ patientId: 7, resultId: 99, sessionPublicId: patient.sessionPublicId });
+  const crossResult = access.authorizePortalResultGrant(
+    { headers: { [access.PORTAL_RESULT_UNLOCK_HEADER]: other.unlockToken } },
+    42,
+    patient,
   );
-
-  // 4. Code/grant for another result cannot authorize target
-  const otherGrant = auth.signPortalResultUnlockToken({ patientId: 7, resultId: 99 });
-  assert.equal(
-    await access.verifyPortalResultAccessCode(
-      { headers: { [access.PORTAL_RESULT_UNLOCK_HEADER]: otherGrant } },
-      result,
-      7,
-    ),
-    false,
-  );
+  assert.equal(crossResult.ok, false);
 });
 
-test("5. unlock grant bound to patient — other patient denied", async () => {
-  const authPath = path.join(root, "artifacts/api-server/src/lib/auth.ts");
-  const accessPath = path.join(root, "artifacts/api-server/src/lib/portal-result-access.ts");
-  const auth = (await import(pathToFileURL(authPath).href)) as {
-    hashAccessCode: (code: string) => Promise<string>;
-    signPortalResultUnlockToken: (p: { patientId: number; resultId: number }) => string;
-  };
-  const access = (await import(pathToFileURL(accessPath).href)) as {
-    verifyPortalResultAccessCode: (
-      req: { headers: Record<string, string | undefined> },
-      result: { id: number; accessCodeHash: string | null },
-      patientId: number,
-    ) => Promise<boolean>;
-    PORTAL_RESULT_UNLOCK_HEADER: string;
-  };
-
-  const hash = await auth.hashAccessCode("ACE-DOC-BOUND-1111");
-  const result = { id: 5, accessCodeHash: hash };
-  const grant = auth.signPortalResultUnlockToken({ patientId: 10, resultId: 5 });
+test("5. unlock grant bound to patient and session — other patient or session denied", async () => {
+  const { grants, access } = await loadGrantModules();
+  const sid = "BBBBBBBBBBBBBBBBBBBBBB";
+  const { unlockToken } = grants.issueResultGrant({ patientId: 10, resultId: 5, sessionPublicId: sid });
+  const headers = { [access.PORTAL_RESULT_UNLOCK_HEADER]: unlockToken };
+  assert.equal(access.authorizePortalResultGrant({ headers }, 5, { patientId: 10, sessionPublicId: sid }).ok, true);
+  assert.equal(access.authorizePortalResultGrant({ headers }, 5, { patientId: 99, sessionPublicId: sid }).ok, false);
   assert.equal(
-    await access.verifyPortalResultAccessCode(
-      { headers: { [access.PORTAL_RESULT_UNLOCK_HEADER]: grant } },
-      result,
-      10,
-    ),
-    true,
-  );
-  assert.equal(
-    await access.verifyPortalResultAccessCode(
-      { headers: { [access.PORTAL_RESULT_UNLOCK_HEADER]: grant } },
-      result,
-      99,
-    ),
+    access.authorizePortalResultGrant({ headers }, 5, { patientId: 10, sessionPublicId: "CCCCCCCCCCCCCCCCCCCCCC" }).ok,
     false,
   );
 });
@@ -194,18 +162,20 @@ test("9. path traversal rejected by getStoredFilePath", async () => {
 test("10. FE attaches unlock grant from URL-bound result id; errors are distinct", () => {
   const access = read("artifacts/ace-results-portal/src/lib/portal-results-access.ts");
   assert.match(access, /unlockToken/);
-  assert.match(access, /getPortalResultAuthForRequest/);
+  assert.match(access, /getPortalResultGrantForRequest/);
   assert.match(access, /parsePortalResultIdFromUrl/);
   assert.match(access, /portalDocumentOpenErrorMessage/);
   assert.match(access, /RESULTS_LOCKED/);
+  assert.match(access, /UNLOCK_EXPIRED/);
   assert.match(access, /FILE_MISSING/);
 
   const customFetch = read("lib/api-client-react/src/custom-fetch.ts");
   assert.match(customFetch, /x-portal-result-unlock/);
-  assert.match(customFetch, /_portalAccessCodeGetter\(url\)/);
+  assert.doesNotMatch(customFetch, /x-portal-access-code/);
+  assert.match(customFetch, /_portalResultGrantGetter\(requestInfo\.url\)/);
 
   const app = read("artifacts/ace-results-portal/src/App.tsx");
-  assert.match(app, /getPortalResultAuthForRequest\(url\)/);
+  assert.match(app, /getPortalResultGrantForRequest\(url\)/);
 
   const resultsPage = read("artifacts/ace-results-portal/src/pages/portal/results.tsx");
   assert.match(resultsPage, /portalDocumentOpenErrorMessage/);
@@ -222,7 +192,7 @@ test("download route still requires portal auth and never public-lists storage",
     portal.indexOf('router.get("/portal/file/:token"'),
   );
   assert.match(dl, /requirePortalAuth/);
-  assert.match(dl, /verifyPortalResultAccessCode\(req, result, req\.portalUser!\.patientId\)/);
+  assert.match(dl, /authorizePortalResultGrant\(req, params\.data\.id, req\.portalUser!\)/);
   assert.doesNotMatch(dl, /express\.static/);
   assert.doesNotMatch(dl, /RESULT_STORAGE_ROOT/);
 });
@@ -257,14 +227,16 @@ test("11. OpenAPI PortalResult + verify contract matches runtime and generated c
   );
   assert.match(verify, /resultId/);
   assert.match(verify, /unlockToken/);
-  assert.match(verify, /signPortalResultUnlockToken/);
+  assert.match(verify, /issueResultGrant/);
+  assert.match(verify, /expiresAt/);
 
   assert.match(openapi, /required:\s*\[accessCode,\s*resultId\]/);
   assert.match(openapi, /unlockToken:\s*\{\s*type:\s*string\s*\}/);
+  assert.match(openapi, /required:\s*\[unlocked, resultId, unlockToken, expiresAt\]/);
 
   assert.match(schemas, /export interface PortalResult \{[\s\S]*locked:\s*boolean;[\s\S]*hasAccessCode:\s*boolean;/);
   assert.match(schemas, /export type VerifyPatientAccessBody = \{[\s\S]*resultId:\s*number;/);
-  assert.match(schemas, /export type VerifyPatientAccess200 = \{[\s\S]*unlockToken:\s*string;/);
+  assert.match(schemas, /export type VerifyPatientAccess200 = \{[\s\S]*unlockToken:\s*string;[\s\S]*expiresAt:\s*string;/);
   assert.match(zodPortal, /locked:\s*boolean;/);
   assert.match(zodPortal, /hasAccessCode:\s*boolean;/);
 });

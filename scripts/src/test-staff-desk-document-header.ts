@@ -378,9 +378,9 @@ test("print-ready route denies unauthorized access and requires revealable code"
 test("patient portal unlock/download still independent of staff print-ready", () => {
   const portalAccess = read("artifacts/ace-results-portal/src/lib/portal-results-access.ts");
   assert.match(portalAccess, /unlockPortalResult/);
-  assert.match(portalAccess, /getPortalResultAuthForRequest/);
+  assert.match(portalAccess, /getPortalResultGrantForRequest/);
   assert.doesNotMatch(portalAccess, /print-ready/);
   const portalRoute = read("artifacts/api-server/src/routes/portal.ts");
-  assert.match(portalRoute, /verifyPortalResultAccessCode/);
+  assert.match(portalRoute, /authorizePortalResultGrant/);
   assert.doesNotMatch(portalRoute, /buildPrintReadyPdf/);
 });

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Redirect, useSearch } from "wouter";
 import {
   getGetPortalResultsQueryKey,
@@ -12,16 +12,20 @@ import { PortalResultsUnlockDialog } from "@/components/portal/results-unlock-di
 import {
   beginPortalResultDownload,
   endPortalResultDownload,
-  getStoredPortalResultAccessCode,
-  getStoredPortalResultUnlockToken,
+  hasPortalResultGrant,
   portalDocumentOpenErrorMessage,
+  portalResultLockNotice,
+  relockIfGrantRefused,
   requestPortalAccessCode,
+  takePortalResultLockReason,
   unlockPortalResult,
+  usePortalResultGrants,
 } from "@/lib/portal-results-access";
 import {
   ResultDownloadButton,
   ResultFileViewer,
   ResultViewButton,
+  useCloseViewerWhenGrantEnds,
   type ResultViewerState,
 } from "@/components/portal/result-preview";
 import {
@@ -50,7 +54,8 @@ export default function PortalResultsPage() {
   const [requestMessage, setRequestMessage] = useState<string | null>(null);
   const [requestSucceeded, setRequestSucceeded] = useState(true);
   const [unlockResultId, setUnlockResultId] = useState<number | null>(null);
-  const [unlockedResultIds, setUnlockedResultIds] = useState<Set<number>>(() => new Set());
+  const [unlockNotice, setUnlockNotice] = useState<string | null>(null);
+  usePortalResultGrants();
 
   const resultsQuery = useGetPortalResults({
     query: {
@@ -62,13 +67,35 @@ export default function PortalResultsPage() {
 
   const unlockOpen = unlockResultId != null;
 
+  const openUnlockFor = useCallback((resultId: number) => {
+    setUnlockNotice(portalResultLockNotice(takePortalResultLockReason(resultId)));
+    setUnlockResultId(resultId);
+    setUnlockError(null);
+    setRequestMessage(null);
+  }, []);
+
+  const closeViewer = useCallback(() => setViewer(null), []);
+  useCloseViewerWhenGrantEnds(viewer, closeViewer, openUnlockFor);
+
+  const handleDocumentError = useCallback(
+    (err: unknown, resultId: number) => {
+      if (relockIfGrantRefused(err, resultId)) {
+        openUnlockFor(resultId);
+        return;
+      }
+      const message = portalDocumentOpenErrorMessage(err);
+      toast({ title: message.title, description: message.description, variant: "destructive" });
+    },
+    [openUnlockFor, toast],
+  );
+
   async function openUnlockedDocument(result: {
     id: number;
     originalFileName: string;
     fileType: string;
     category: string;
   }) {
-    if (!getStoredPortalResultUnlockToken(result.id) && !getStoredPortalResultAccessCode(result.id)) {
+    if (!hasPortalResultGrant(result.id)) {
       openUnlockFor(result.id);
       return;
     }
@@ -84,6 +111,7 @@ export default function PortalResultsPage() {
         return;
       }
       setViewer({
+        resultId: result.id,
         url: data.url,
         fileType: result.fileType,
         fileName: result.originalFileName,
@@ -91,29 +119,10 @@ export default function PortalResultsPage() {
         meta: resultCategoryLabel(result.category),
       });
     } catch (err) {
-      const message = portalDocumentOpenErrorMessage(err);
-      toast({
-        title: message.title,
-        description: message.description,
-        variant: "destructive",
-      });
+      handleDocumentError(err, result.id);
     } finally {
       endPortalResultDownload();
     }
-  }
-
-  function openUnlockFor(resultId: number) {
-    setUnlockResultId(resultId);
-    setUnlockError(null);
-    setRequestMessage(null);
-  }
-
-  function isResultUnlocked(resultId: number): boolean {
-    // Only treat as unlocked when download credentials are in memory (code or unlock grant).
-    return (
-      Boolean(getStoredPortalResultUnlockToken(resultId)) ||
-      Boolean(getStoredPortalResultAccessCode(resultId))
-    );
   }
 
   async function handleUnlock(accessCode: string) {
@@ -131,13 +140,14 @@ export default function PortalResultsPage() {
       return;
     }
     const target = (resultsQuery.data ?? []).find((row) => row.id === unlockResultId);
-    setUnlockedResultIds((prev) => new Set(prev).add(unlockResultId));
     setUnlockResultId(null);
+    setUnlockNotice(null);
     if (target) void openUnlockedDocument(target);
   }
 
   function handleCloseUnlock() {
     setUnlockResultId(null);
+    setUnlockNotice(null);
   }
 
   async function handleRequestAccessCode(email: string) {
@@ -183,6 +193,7 @@ export default function PortalResultsPage() {
         documentTitle={unlockDocumentTitle}
         codeExpiresAt={unlockRow?.accessCodeExpiresAt ?? null}
         codeExpired={unlockRow?.accessCodeExpired === true}
+        notice={unlockNotice}
         defaultEmail={typeof portalAuth.patient?.email === "string" ? portalAuth.patient.email : null}
         onSubmit={(code) => void handleUnlock(code)}
         onClose={handleCloseUnlock}
@@ -246,7 +257,7 @@ export default function PortalResultsPage() {
             {resultList.map((result) => {
               const sizeLabel = formatFileSize(result.fileSizeBytes);
               const codeExpired = result.accessCodeExpired === true;
-              const unlocked = !codeExpired && isResultUnlocked(result.id);
+              const unlocked = !codeExpired && hasPortalResultGrant(result.id);
               return (
                 <article
                   key={result.id}
@@ -303,6 +314,7 @@ export default function PortalResultsPage() {
                           <ResultViewButton
                             result={result}
                             onView={setViewer}
+                            onError={(err) => handleDocumentError(err, result.id)}
                             className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md bg-[#2F7D4A] px-3 py-2 text-[12px] font-semibold text-white sm:flex-none disabled:opacity-70"
                           >
                             <Eye className="h-4 w-4" />
@@ -310,6 +322,7 @@ export default function PortalResultsPage() {
                           </ResultViewButton>
                           <ResultDownloadButton
                             result={result}
+                            onError={(err) => handleDocumentError(err, result.id)}
                             className="inline-flex items-center justify-center rounded-md border border-[#DDE5E0] px-3 py-2 text-[#17221D] disabled:opacity-70"
                           >
                             <Download className="h-4 w-4" />

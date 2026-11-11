@@ -9,21 +9,10 @@ export type BodyType<T> = T;
 export type AuthTokenGetter = () => Promise<string | null> | string | null;
 
 /**
- * Supplies portal document auth for result download requests.
- * May return a plaintext access code string (legacy) or structured auth.
+ * Supplies the short-lived unlock grant for portal document requests. The access code
+ * itself is sent only to POST /portal/verify and is never attached by this client.
  */
-export type PortalResultRequestAuth = {
-  accessCode?: string | null;
-  unlockToken?: string | null;
-};
-
-export type PortalAccessCodeGetter = (
-  url: string,
-) =>
-  | Promise<string | null | PortalResultRequestAuth>
-  | string
-  | null
-  | PortalResultRequestAuth;
+export type PortalResultGrantGetter = (url: string) => string | null;
 
 /**
  * Invoked when a request receives a 401. If it resolves to `true`, the original
@@ -41,7 +30,7 @@ const DEFAULT_JSON_ACCEPT = "application/json, application/problem+json";
 
 let _baseUrl: string | null = null;
 let _authTokenGetter: AuthTokenGetter | null = null;
-let _portalAccessCodeGetter: PortalAccessCodeGetter | null = null;
+let _portalResultGrantGetter: PortalResultGrantGetter | null = null;
 let _unauthorizedHandler: UnauthorizedHandler | null = null;
 
 /**
@@ -71,11 +60,11 @@ export function setAuthTokenGetter(getter: AuthTokenGetter | null): void {
 }
 
 /**
- * Register a getter that supplies the patient results access code header
- * (`X-Portal-Access-Code`) for portal result endpoints.
+ * Register a getter that supplies the unlock grant (`X-Portal-Result-Unlock`) for portal
+ * result document requests.
  */
-export function setPortalAccessCodeGetter(getter: PortalAccessCodeGetter | null): void {
-  _portalAccessCodeGetter = getter;
+export function setPortalResultGrantGetter(getter: PortalResultGrantGetter | null): void {
+  _portalResultGrantGetter = getter;
 }
 
 /**
@@ -407,28 +396,13 @@ export async function customFetch<T = unknown>(
         finalHeaders.set("authorization", `Bearer ${token}`);
       }
     }
-    if (_portalAccessCodeGetter) {
-      const url = requestInfo.url;
-      // Results list/download and message attachments both need unlock credentials when present.
-      if (url.includes("/portal/results") || url.includes("/portal/messages") || url.includes("/portal/file/")) {
-        const auth = await _portalAccessCodeGetter(url);
-        const accessCode =
-          typeof auth === "string"
-            ? auth
-            : auth && typeof auth === "object"
-              ? auth.accessCode
-              : null;
-        const unlockToken =
-          auth && typeof auth === "object" ? auth.unlockToken : null;
-        if (accessCode && !finalHeaders.has("x-portal-access-code")) {
-          finalHeaders.set("x-portal-access-code", accessCode);
-        }
-        if (unlockToken && !finalHeaders.has("x-portal-result-unlock")) {
-          finalHeaders.set("x-portal-result-unlock", unlockToken);
-        }
+    if (_portalResultGrantGetter && requestInfo.url.includes("/portal/results/")) {
+      const unlockToken = _portalResultGrantGetter(requestInfo.url);
+      if (unlockToken && !finalHeaders.has("x-portal-result-unlock")) {
+        finalHeaders.set("x-portal-result-unlock", unlockToken);
       }
     }
-      return fetch(input, {
+    return fetch(input, {
       credentials: "include",
       ...init,
       method,

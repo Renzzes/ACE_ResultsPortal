@@ -149,3 +149,168 @@ bucket or a false audit trail by writing its own headers.
 - A "last seen from" column on sessions.
 
 ---
+
+## Workstream 2 — Short-lived result reveal
+
+**Goal.** The long-lived access code is spent once. Every document read is authorised by a
+fresh, result-bound, short-lived grant. Opening a result after the grant ends needs the code
+again.
+
+### What was wrong (verified at `6b2ec03`)
+
+- `verifyPortalResultAccessCode` accepted either the unlock grant **or** the raw
+  `X-Portal-Access-Code` header, so the long-lived code itself worked as a bearer credential
+  on the download route, forever.
+- The browser kept the plaintext code in a per-result `Map` and `customFetch` attached it to
+  every document request, alongside the grant.
+- The grant was a bare 15-minute JWT: the server could not refuse it early (sign-out, idle),
+  and the 5-minute download URL was not tied to it.
+- When a grant died, the results page still showed the document as unlocked and the View
+  button failed silently (the React Query hooks swallowed the 403).
+- Callers of the verifier: only `GET /portal/results/:id/download`. Staff and doctor paths use
+  their own routes (`/results/:id/download`, `/physician/results/:id/download`) with their own
+  download tokens (`forType` staff/physician) and are untouched.
+
+### Decision
+
+- **Only the grant opens a document.** `lib/portal-result-access.ts →
+  authorizePortalResultGrant()` reads `X-Portal-Result-Unlock` and nothing else. The bcrypt
+  comparison (`verifyResultAccessCode`) is called exactly once in `routes/portal.ts`, on
+  `POST /portal/verify`. `PORTAL_ACCESS_CODE_HEADER` and the dead patient-level
+  `verifyPortalResultsAccessCode` are deleted.
+- **Grants are registered server-side**, `lib/result-grants.ts`. A grant has a random id
+  (JWT `jti`), patient, result, the sign-in session id (`sid`) and an absolute 15-minute life.
+  The download route checks signature **and** registry **and** that patient, result and
+  session all match. Refusals are distinct: `RESULTS_LOCKED` (no grant, or someone else's) and
+  `UNLOCK_EXPIRED` (a grant that has ended). The grant check now runs before any database
+  lookup, so a code-only request is refused without touching SQL Server.
+- **Bearer URL bound to its grant.** `signPortalDownloadToken` carries the grant id and expires
+  at the earlier of 5 minutes or the grant's end. `GET /portal/file/:token` re-checks the grant
+  in the registry, so the URL dies the moment its grant does, even inside its own 5 minutes.
+  It stays usable for repeated fetches within that window (the viewer probes the first bytes,
+  then the iframe, "Open" and "Save" fetch the same URL), so it is not single-use.
+- **Mechanism: in-process registry, not a database table.** This is a single-instance Windows
+  service. A `Map` keyed by grant id costs nothing per read, needs no migration, and has the
+  right failure direction: **on process restart every grant and every outstanding file URL
+  is refused** (`UNLOCK_EXPIRED` / `DOWNLOAD_TOKEN_INVALID`) and patients simply type the code
+  again. Expired grants are pruned on every issue and the map is capped at 20 000 entries
+  (oldest dropped first). *Rejected:* a `dbo.result_unlock_grants` table (adds a write per
+  unlock, a migration, and survives restarts, which is not wanted); single-use file tokens
+  (break the viewer's probe → iframe → save sequence); keeping the JWT-only design (cannot be
+  revoked).
+- **Revocation.** `POST /portal/logout`, `POST /auth/session/:sid/logout` and the new
+  `POST /portal/results/lock` drop every grant of that session.
+- **Idle re-lock: 15 minutes.** The client (`startPortalResultIdleLock`, mounted in
+  `PatientLayout`) treats pointer, key, touch, wheel and scroll as activity; after 15 minutes
+  without any it drops every held grant, closes an open document, and calls
+  `POST /portal/results/lock` so the server refuses those grants too. Each grant also has its
+  own client timer at its `expiresAt`, so an open document closes and the prompt returns the
+  moment the 15 minutes end. *Why 15:* it matches the grant, so a patient never sees a document
+  locked by idleness that the server would still have honoured; the absolute 15-minute grant is
+  the server-side bound. A shorter idle window was rejected because activity inside the PDF
+  iframe is invisible to the parent page, so a patient reading a long report would be locked
+  out mid-read.
+- **Client holds only the grant.** `portal-results-access.ts` stores `{token, expiresAt}` per
+  result, never the code. `customFetch` attaches only `X-Portal-Result-Unlock`
+  (`setPortalResultGrantGetter`; the old `setPortalAccessCodeGetter` is gone). The unlock
+  dialog clears its input whenever it closes.
+- **Re-prompt instead of silent failure.** View/Download buttons fetch a fresh URL on every
+  click (no cached URL from an older grant can be replayed) and report errors to the page. On
+  `RESULTS_LOCKED`, `UNLOCK_EXPIRED` or `DOWNLOAD_TOKEN_INVALID` the page drops the grant and
+  reopens the code prompt with: "Your 15-minute access to this document has ended. Enter the
+  access code again to open it." (or the idle wording). No retries.
+- **Login, refresh, the 4-hour portal token and the 7-day session are unchanged.**
+
+### Proposal for a separate reviewed change (not implemented)
+
+Server-enforced idle for the *whole portal session* (not just documents) would need either a
+shorter portal access token (e.g. 15 minutes, refreshed silently on activity — staff already
+work this way) or a `last_activity_at` check on `auth_sessions` in `requirePortalAuth`. Both
+change login/refresh behaviour, which this workstream must not touch. Recommendation: shorten
+`PORTAL_TOKEN_EXPIRY` from 4h to 15m and let the existing refresh path renew it, so an
+abandoned tab loses its session after 15 minutes plus one refresh window. Review separately.
+
+### Correction to the brief / incidental fix
+
+- `GET /portal/file/:token`'s denial path wrote the **patient id** into `audit_logs.user_id`,
+  which is a foreign key to `dbo.users`. That attributes the event to an unrelated staff or
+  patient *user* with the same number. It now records no user id (the grant, not a user, is
+  the actor there). This is an identity-accuracy fix, recorded here because it touches audit.
+
+### Files
+
+`artifacts/api-server/src/lib/auth.ts`, `lib/result-grants.ts` (new),
+`lib/portal-result-access.ts` (rewritten), `routes/portal.ts`, `routes/auth.ts`,
+`lib/api-client-react/src/custom-fetch.ts`, `lib/api-client-react/src/index.ts`,
+generated verify-response types (hand-aligned: `expiresAt`), `lib/api-spec/openapi.yaml`,
+`artifacts/ace-results-portal/src/lib/portal-results-access.ts` (rewritten), `App.tsx`,
+`lib/auth.tsx`, `components/layout/patient-layout.tsx`,
+`components/portal/result-preview.tsx`, `components/portal/results-unlock-dialog.tsx`,
+`pages/portal/results.tsx`, `pages/portal/dashboard.tsx`, `pages/portal/messages.tsx`.
+
+### Contract (`lib/api-spec/openapi.yaml`)
+
+- `POST /portal/verify`: response gains required `expiresAt`; description states it is the
+  only code comparison and how grants end.
+- `GET /portal/results/{id}/download`: requires `X-Portal-Result-Unlock` (described, not a
+  declared parameter, because `customFetch` attaches it and a declared header would change the
+  generated function signature on the next regeneration); documents 403 codes.
+- `GET /portal/file/{token}`: bound to the grant.
+- `POST /portal/results/lock`: new.
+
+Generated code note: `orval` at the pinned version does **not** reproduce the committed
+generated files from the committed spec (2 229 changed lines on an unchanged spec), so the
+generated files were edited by hand for the one changed schema rather than regenerated.
+
+### Env keys / migrations
+
+None.
+
+### Proof
+
+`pnpm -C scripts run test-result-reveal-grants` (8 tests):
+
+- **A1** (real Express app): `GET /api/portal/results/42/download` with a valid portal token
+  and only `x-portal-access-code` → 403 `RESULTS_LOCKED`; a forged grant → 403
+  `UNLOCK_EXPIRED`. No database is involved.
+- **A2** (real app): a file URL whose grant was revoked → 401 `DOWNLOAD_TOKEN_INVALID`.
+- **B1** end to end at the grant layer: real client store + real `customFetch` over HTTP:
+  unlock → read bytes → server clock +15 min → 403 `UNLOCK_EXPIRED` → client drops the grant
+  and produces the "15-minute access … ended" prompt → the earlier file URL is now 401 →
+  re-enter code → read bytes. Every document request is checked to carry no
+  `x-portal-access-code`.
+- **B2** no getter/setter for a stored code exists; the store holds only the grant.
+- **B3** idle: no lock at 14:59, every grant dropped at 15:00 with reason `idle`, and the server
+  lock endpoint called.
+- **B4** restart (`clearResultGrants`) and session revocation refuse grants and file URLs.
+- **B5** a download URL never outlives its grant.
+- **C** wiring: grant check precedes the first DB lookup on `/download`; `/file` uses
+  `authorizePortalFileToken`; both logouts revoke; exactly one `verifyResultAccessCode(` call
+  in `routes/portal.ts`; no `x-portal-access-code` anywhere server-side.
+
+Updated stale assertions (coverage kept, names changed to the grant API):
+`test-portal-document-access-fix` (tests 1–5, 10, 11 and the download-route test now assert
+the raw code is *refused*), `test-staff-desk-document-header`,
+`test-result-document-access-codes`. `test-contract`: the "pre-existing undocumented routes"
+list was already stale at `d104456` (11 routes added since without documentation, one of them
+registered twice); the list now reflects reality and is compared order-independently, so any
+*new* undocumented route still fails.
+
+Known environment-only failure, unchanged from baseline: `test-result-document-access-codes →
+"code A verifies only hash A"` needs a `JWT_SECRET` this clone does not have.
+
+### Release notes for staff
+
+- After a patient types a document's access code, the document stays open for **15 minutes**.
+  After that — or after 15 minutes without touching the screen, or after signing out — the
+  portal asks for the same code again. This is expected; the code has not changed and does
+  not need to be reissued.
+- A service restart also asks every patient to re-enter codes for documents they had open.
+- Patients who say "it asked for my code again" need no action from staff unless the code is
+  rejected.
+
+### Deliberately left for later
+
+- Whole-session idle (see proposal above).
+
+---

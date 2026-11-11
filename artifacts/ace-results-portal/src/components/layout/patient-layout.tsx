@@ -22,6 +22,7 @@ import {
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { useToast } from "@/hooks/use-toast";
 import { portalFullName, portalPhotoKey } from "@/lib/patient-identity";
+import { startPortalResultIdleLock } from "@/lib/portal-results-access";
 import {
   runPortalPwaInstall,
   shouldShowPortalPwaMenuInstall,
@@ -264,6 +265,8 @@ export function PatientLayout({
       setShowInstallMenu(shouldShowPortalPwaMenuInstall());
     });
   }, []);
+
+  useEffect(() => startPortalResultIdleLock(), []);
 
   if (!portalAuth.patient || !portalAuth.token) {
     return <Redirect to="/login" />;

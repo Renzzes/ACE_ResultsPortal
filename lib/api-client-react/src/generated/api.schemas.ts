@@ -1263,6 +1263,7 @@ export type VerifyPatientAccess200 = {
   unlocked: true;
   resultId: number;
   unlockToken: string;
+  expiresAt: string;
 };
 
 export type ListPortalNotificationsParams = {

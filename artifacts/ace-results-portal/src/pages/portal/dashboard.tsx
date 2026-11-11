@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -17,6 +17,7 @@ import { PortalResultsUnlockDialog } from "@/components/portal/results-unlock-di
 import {
   ResultDocumentLoadingOverlay,
   ResultFileViewer,
+  useCloseViewerWhenGrantEnds,
   type ResultViewerState,
 } from "@/components/portal/result-preview";
 import { getPortalResultDownloadUrl } from "@workspace/api-client-react";
@@ -30,13 +31,16 @@ import {
 import { publicAsset } from "@/components/layout/auth-split-layout";
 import {
   beginPortalResultDownload,
-  clearStoredPortalResultsAccessCodeOnLock,
+  clearPortalResultGrants,
   endPortalResultDownload,
-  getStoredPortalResultAccessCode,
-  getStoredPortalResultUnlockToken,
+  hasPortalResultGrant,
   portalDocumentOpenErrorMessage,
+  portalResultLockNotice,
+  relockIfGrantRefused,
   requestPortalAccessCode,
+  takePortalResultLockReason,
   unlockPortalResult,
+  usePortalResultGrants,
 } from "@/lib/portal-results-access";
 import { fetchPortalMessageThreads, fetchPortalMessageUnreadCount } from "@/lib/comms-api";
 import { formatRelativeTime } from "@/lib/notification-utils";
@@ -104,7 +108,18 @@ export default function PortalDashboardPage() {
   const [documentPickerOpen, setDocumentPickerOpen] = useState(false);
   const [documentOpening, setDocumentOpening] = useState(false);
   const [unlockResultId, setUnlockResultId] = useState<number | null>(null);
-  const [unlockedResultIds, setUnlockedResultIds] = useState<Set<number>>(() => new Set());
+  const [unlockNotice, setUnlockNotice] = useState<string | null>(null);
+  usePortalResultGrants();
+
+  const promptForCode = useCallback((resultId: number) => {
+    setUnlockNotice(portalResultLockNotice(takePortalResultLockReason(resultId)));
+    setUnlockResultId(resultId);
+    setUnlockError(null);
+    setRequestMessage(null);
+    setUnlockOpen(true);
+  }, []);
+  const closeViewer = useCallback(() => setViewer(null), []);
+  useCloseViewerWhenGrantEnds(viewer, closeViewer, promptForCode);
 
   const overviewQuery = useGetPortalOverview({
     query: { queryKey: getGetPortalOverviewQueryKey() },
@@ -154,14 +169,11 @@ export default function PortalDashboardPage() {
     resultsQuery.isError &&
     resultsQuery.error instanceof ApiError &&
     resultsQuery.error.status === 403;
-  const anyLocked = sortedResults.some((r) => r.locked !== false && !unlockedResultIds.has(r.id));
+  const anyLocked = sortedResults.some((r) => !hasPortalResultGrant(r.id));
 
   async function openResultDocument(result: NonNullable<typeof latestResult>) {
-    if (!getStoredPortalResultUnlockToken(result.id) && !getStoredPortalResultAccessCode(result.id)) {
-      setUnlockResultId(result.id);
-      setUnlockError(null);
-      setRequestMessage(null);
-      setUnlockOpen(true);
+    if (!hasPortalResultGrant(result.id)) {
+      promptForCode(result.id);
       return;
     }
     setDocumentOpening(true);
@@ -177,6 +189,7 @@ export default function PortalDashboardPage() {
         return;
       }
       setViewer({
+        resultId: result.id,
         url: data.url,
         fileType: result.fileType,
         fileName: result.originalFileName,
@@ -184,6 +197,10 @@ export default function PortalDashboardPage() {
         meta: resultCategoryLabel(result.category),
       });
     } catch (err) {
+      if (relockIfGrantRefused(err, result.id)) {
+        promptForCode(result.id);
+        return;
+      }
       const message = portalDocumentOpenErrorMessage(err);
       toast({
         title: message.title,
@@ -197,9 +214,7 @@ export default function PortalDashboardPage() {
   }
 
   useEffect(() => {
-    if (!resultsRejected) return;
-    clearStoredPortalResultsAccessCodeOnLock();
-    setUnlockedResultIds(new Set());
+    if (resultsRejected) clearPortalResultGrants();
   }, [resultsRejected]);
 
   const latestResultLabel = latestResult
@@ -220,9 +235,9 @@ export default function PortalDashboardPage() {
       return;
     }
     const target = sortedResults.find((row) => row.id === unlockResultId);
-    setUnlockedResultIds((prev) => new Set(prev).add(unlockResultId));
     setUnlockOpen(false);
     setUnlockResultId(null);
+    setUnlockNotice(null);
     if (target) void openResultDocument(target);
   }
 
@@ -252,17 +267,7 @@ export default function PortalDashboardPage() {
     const target = sortedResults.find((row) => row.id === resultId);
     if (!target) return;
     setDocumentPickerOpen(false);
-    if (
-      getStoredPortalResultUnlockToken(resultId) ||
-      getStoredPortalResultAccessCode(resultId)
-    ) {
-      void openResultDocument(target);
-      return;
-    }
-    setUnlockResultId(resultId);
-    setUnlockError(null);
-    setRequestMessage(null);
-    setUnlockOpen(true);
+    void openResultDocument(target);
   }
 
   return (
@@ -299,10 +304,12 @@ export default function PortalDashboardPage() {
         }
         codeExpiresAt={sortedResults.find((r) => r.id === unlockResultId)?.accessCodeExpiresAt ?? null}
         codeExpired={sortedResults.find((r) => r.id === unlockResultId)?.accessCodeExpired === true}
+        notice={unlockNotice}
         onSubmit={(code) => void handleUnlock(code)}
         onClose={() => {
           setUnlockOpen(false);
           setUnlockResultId(null);
+          setUnlockNotice(null);
         }}
         onRequestAccessCode={(email) => void handleRequestAccessCode(email)}
       />

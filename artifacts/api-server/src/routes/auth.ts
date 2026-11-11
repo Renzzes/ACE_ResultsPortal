@@ -2,6 +2,7 @@ import { Router } from "express";
 import { authSessionsRepo, patientsRepo, PORTAL_USER_ROLE, usersRepo } from "@workspace/db";
 import { createRateLimiter } from "../lib/rate-limit";
 import { requestSessionOrigin } from "../lib/issue-auth-session";
+import { revokeResultGrantsForSession } from "../lib/result-grants";
 import {
   LoginBody,
   ChangePasswordBody,
@@ -314,6 +315,7 @@ router.post("/auth/session/:sessionPublicId/logout", async (req, res): Promise<v
   }
 
   await authSessionsRepo.revokeByPublicId(publicId, ownerId);
+  revokeResultGrantsForSession(publicId);
   res.clearCookie(sessionRefreshCookieName(publicId), { ...refreshCookieOptions(), maxAge: 0 });
   await logAudit({
     action: "logout",

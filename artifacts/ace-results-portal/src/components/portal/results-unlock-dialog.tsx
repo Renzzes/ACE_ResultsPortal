@@ -20,6 +20,7 @@ export function PortalResultsUnlockDialog({
   defaultEmail,
   codeExpiresAt,
   codeExpired,
+  notice,
   onSubmit,
   onClose,
   onRequestAccessCode,
@@ -27,6 +28,8 @@ export function PortalResultsUnlockDialog({
   open: boolean;
   busy: boolean;
   error: string | null;
+  /** Why the code is being asked for again (grant ended, idle re-lock). */
+  notice?: string | null;
   requestBusy?: boolean;
   requestMessage?: string | null;
   /** True when the last request was accepted (message shown in green, not red). */
@@ -52,6 +55,8 @@ export function PortalResultsUnlockDialog({
 
   useEffect(() => {
     if (!open) {
+      setAccessCode("");
+      setShowCode(false);
       setForgotOpen(false);
       setEmailTouched(false);
     } else if (codeExpired) {
@@ -99,6 +104,12 @@ export function PortalResultsUnlockDialog({
             ? `Enter the access code for “${documentTitle}”. Each document has its own code, separate from your sign-in password.`
             : "Your access code is required to view and download this diagnostic document. It is separate from your sign-in password."}
         </p>
+
+        {notice ? (
+          <p className="mt-4 rounded-lg border border-[#C9D9CF] bg-[#F6F9F7] px-3 py-2.5 text-sm text-[#153D2B]" role="status">
+            {notice}
+          </p>
+        ) : null}
 
         {codeExpired ? (
           <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-900" role="alert">

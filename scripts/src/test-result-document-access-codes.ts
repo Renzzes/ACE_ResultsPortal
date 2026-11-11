@@ -36,7 +36,7 @@ test("server issues and verifies document-scoped codes", () => {
   const portal = read("artifacts/api-server/src/routes/portal.ts");
   assert.match(portal, /resultId/);
   assert.match(portal, /verifyResultAccessCode/);
-  assert.match(portal, /verifyPortalResultAccessCode/);
+  assert.match(portal, /authorizePortalResultGrant/);
   assert.match(portal, /locked:\s*true/);
 
   const results = read("artifacts/api-server/src/routes/results.ts");
@@ -67,7 +67,7 @@ test("patient details removes patient-level regen and adds per-document regen", 
 test("portal unlock is per document", () => {
   const access = read("artifacts/ace-results-portal/src/lib/portal-results-access.ts");
   assert.match(access, /unlockPortalResult/);
-  assert.match(access, /getStoredPortalResultAccessCode/);
+  assert.match(access, /heldPortalResultGrant/);
   assert.match(access, /beginPortalResultDownload/);
 
   const dash = read("artifacts/ace-results-portal/src/pages/portal/dashboard.tsx");

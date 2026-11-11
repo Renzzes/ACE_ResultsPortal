@@ -19,7 +19,7 @@ import {
   userWithAuthoritativeRole,
   type RefreshOutcome,
 } from "@/lib/workflow-stability";
-import { clearStoredPortalResultsAccessCode } from "@/lib/portal-results-access";
+import { clearPortalResultGrants } from "@/lib/portal-results-access";
 
 interface AuthState {
   user: any | null;
@@ -162,7 +162,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     authEpoch += 1;
     const store = tabStore();
     if (store) clearTabAuth(store);
-    clearStoredPortalResultsAccessCode();
+    clearPortalResultGrants();
     setPortalAuthState({ patient: null, token: null });
     setAuthState({ user: null, token: null });
   };

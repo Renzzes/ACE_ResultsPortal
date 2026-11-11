@@ -1,23 +1,40 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import {
-  getGetPortalResultDownloadUrlQueryKey,
-  getPortalResultDownloadUrl,
-  useGetPortalResultDownloadUrl,
-  type PortalResult,
-} from "@workspace/api-client-react";
+import { getPortalResultDownloadUrl, type PortalResult } from "@workspace/api-client-react";
 import {
   beginPortalResultDownload,
+  dropPortalResultGrant,
   endPortalResultDownload,
+  hasPortalResultGrant,
+  usePortalResultGrants,
 } from "@/lib/portal-results-access";
 import { ArrowLeft, Download, ExternalLink, FileWarning, Loader2, X, ZoomIn, ZoomOut } from "lucide-react";
 
 export type ResultViewerState = {
+  resultId: number;
   url: string;
   fileType: string;
   fileName: string;
   title?: string;
   meta?: string;
 };
+
+/**
+ * Closes an open document once its grant ends (expiry, idle re-lock, server refusal) and
+ * hands the result id back so the page can show the code prompt again.
+ */
+export function useCloseViewerWhenGrantEnds(
+  viewer: ResultViewerState | null,
+  close: () => void,
+  onLocked: (resultId: number) => void,
+): void {
+  const grantsVersion = usePortalResultGrants();
+  useEffect(() => {
+    if (viewer && !hasPortalResultGrant(viewer.resultId)) {
+      close();
+      onLocked(viewer.resultId);
+    }
+  }, [grantsVersion, viewer, close, onLocked]);
+}
 
 export function ResultFileViewer({
   viewer,
@@ -47,6 +64,10 @@ export function ResultFileViewer({
           credentials: "include",
           headers: { Range: "bytes=0-63" },
         });
+        if (res.status === 401) {
+          if (!cancelled) dropPortalResultGrant(viewer.resultId, "refused");
+          return;
+        }
         const contentType = (res.headers.get("content-type") ?? "").toLowerCase();
         if (!res.ok || contentType.includes("application/json")) {
           let message = "Document file was not found on the server.";
@@ -65,7 +86,7 @@ export function ResultFileViewer({
     return () => {
       cancelled = true;
     };
-  }, [viewer.url]);
+  }, [viewer.url, viewer.resultId]);
 
   const pdfSrc =
     isPdf && !frameError
@@ -221,55 +242,55 @@ export function ResultFileViewer({
   );
 }
 
+/** A fresh, grant-bound file URL on every click; download URLs are never reused from a cache. */
+async function mintPortalDocumentUrl(resultId: number): Promise<string> {
+  beginPortalResultDownload(resultId);
+  try {
+    const data = await getPortalResultDownloadUrl(resultId);
+    if (!data?.url) throw new Error("Document URL unavailable");
+    return data.url;
+  } finally {
+    endPortalResultDownload();
+  }
+}
+
 export function ResultViewButton({
   result,
   onView,
+  onError,
   className,
   children,
 }: {
   result: Pick<PortalResult, "id" | "originalFileName" | "fileType">;
   onView: (viewer: ResultViewerState) => void;
+  onError: (err: unknown) => void;
   className?: string;
   children?: ReactNode;
 }) {
-  const [viewEnabled, setViewEnabled] = useState(false);
-  const { data: viewData, isFetching, isError } = useGetPortalResultDownloadUrl(result.id, {
-    query: {
-      enabled: viewEnabled,
-      queryKey: [...getGetPortalResultDownloadUrlQueryKey(result.id), "view"],
-      retry: false,
-    },
-  });
+  const [opening, setOpening] = useState(false);
 
-  useEffect(() => {
-    if (viewData?.url && viewEnabled) {
+  async function handleClick() {
+    setOpening(true);
+    try {
+      const url = await mintPortalDocumentUrl(result.id);
       onView({
-        url: viewData.url,
+        resultId: result.id,
+        url,
         fileType: result.fileType,
         fileName: result.originalFileName,
         title: result.originalFileName,
       });
-      endPortalResultDownload();
-      setViewEnabled(false);
+    } catch (err) {
+      onError(err);
+    } finally {
+      setOpening(false);
     }
-  }, [viewData?.url, viewEnabled, onView, result.fileType, result.originalFileName]);
-
-  useEffect(() => {
-    if (isError && viewEnabled) {
-      endPortalResultDownload();
-      setViewEnabled(false);
-    }
-  }, [isError, viewEnabled]);
-
-  const opening = Boolean(isFetching && viewEnabled);
+  }
 
   return (
     <button
       type="button"
-      onClick={() => {
-        beginPortalResultDownload(result.id);
-        setViewEnabled(true);
-      }}
+      onClick={() => void handleClick()}
       disabled={opening}
       className={
         className ??
@@ -298,6 +319,7 @@ export function useOpenPortalResultDocument(
       const data = await getPortalResultDownloadUrl(result.id);
       if (!data?.url) throw new Error("Document URL unavailable");
       onView({
+        resultId: result.id,
         url: data.url,
         fileType: result.fileType,
         fileName: result.originalFileName,
@@ -328,51 +350,39 @@ export function ResultDocumentLoadingOverlay({ message }: { message?: string }) 
 
 export function ResultDownloadButton({
   result,
+  onError,
   className,
   children,
 }: {
   result: Pick<PortalResult, "id" | "originalFileName">;
+  onError: (err: unknown) => void;
   className?: string;
   children?: ReactNode;
 }) {
-  const [downloadEnabled, setDownloadEnabled] = useState(false);
-  const { data, isFetching, isError } = useGetPortalResultDownloadUrl(result.id, {
-    query: {
-      enabled: downloadEnabled,
-      queryKey: [...getGetPortalResultDownloadUrlQueryKey(result.id), "download"],
-      retry: false,
-    },
-  });
+  const [downloading, setDownloading] = useState(false);
 
-  useEffect(() => {
-    if (!data?.url || !downloadEnabled) return;
-    const anchor = document.createElement("a");
-    anchor.href = data.url;
-    anchor.download = result.originalFileName;
-    anchor.rel = "noopener";
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    endPortalResultDownload();
-    setDownloadEnabled(false);
-  }, [data?.url, downloadEnabled, result.originalFileName]);
-
-  useEffect(() => {
-    if (isError && downloadEnabled) {
-      endPortalResultDownload();
-      setDownloadEnabled(false);
+  async function handleClick() {
+    setDownloading(true);
+    try {
+      const url = await mintPortalDocumentUrl(result.id);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = result.originalFileName;
+      anchor.rel = "noopener";
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+    } catch (err) {
+      onError(err);
+    } finally {
+      setDownloading(false);
     }
-  }, [isError, downloadEnabled]);
-
-  const downloading = Boolean(isFetching && downloadEnabled);
+  }
 
   return (
     <button
       type="button"
-      onClick={() => {
-        beginPortalResultDownload(result.id);
-        setDownloadEnabled(true);
-      }}
+      onClick={() => void handleClick()}
       disabled={downloading}
       aria-label={`Download ${result.originalFileName}`}
       className={

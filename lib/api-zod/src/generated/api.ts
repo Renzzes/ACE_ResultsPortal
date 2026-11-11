@@ -1212,7 +1212,8 @@ export const VerifyPatientAccessBody = zod.object({
 export const VerifyPatientAccessResponse = zod.object({
   "unlocked": zod.literal(true),
   "resultId": zod.number(),
-  "unlockToken": zod.string()
+  "unlockToken": zod.string(),
+  "expiresAt": zod.string()
 })
 
 

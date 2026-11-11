@@ -20,9 +20,7 @@ import { GetPortalResultDownloadUrlParams } from "@workspace/api-zod";
 import { requirePortalAuth } from "../middlewares/auth";
 import {
   signPortalToken,
-  signDownloadToken,
-  signPortalResultUnlockToken,
-  verifyToken,
+  signPortalDownloadToken,
   compareAccessCode,
   comparePassword,
   hashPassword,
@@ -72,9 +70,15 @@ import {
   DOWNLOAD_TOKEN_INVALID_ERROR,
   FILE_MISSING_ERROR,
   RESULTS_ACCESS_INVALID_ERROR,
-  RESULTS_ACCESS_REQUIRED_ERROR,
-  verifyPortalResultAccessCode,
+  authorizePortalFileToken,
+  authorizePortalResultGrant,
 } from "../lib/portal-result-access";
+import {
+  downloadExpiryForGrant,
+  issueResultGrant,
+  revokeResultGrantsForPatient,
+  revokeResultGrantsForSession,
+} from "../lib/result-grants";
 import {
   isValidRecipientEmail,
   normalizeRecipientEmail,
@@ -453,6 +457,12 @@ router.post("/portal/verify", requirePortalAuth, portalLimiter, async (req, res)
     return;
   }
 
+  const { grant, unlockToken } = issueResultGrant({
+    patientId: req.portalUser!.patientId,
+    resultId: result.id,
+    sessionPublicId: req.portalUser!.sessionPublicId ?? null,
+  });
+
   await logAudit({
     action: "view",
     req,
@@ -462,14 +472,26 @@ router.post("/portal/verify", requirePortalAuth, portalLimiter, async (req, res)
       source: "ACE_ResultsPortal",
       operation: "portal_result_access",
       result: "success",
+      grantId: grant.grantId,
+      grantExpiresAt: new Date(grant.expiresAt).toISOString(),
     }),
   });
 
-  const unlockToken = signPortalResultUnlockToken({
-    patientId: req.portalUser!.patientId,
+  res.json({
+    unlocked: true,
     resultId: result.id,
+    unlockToken,
+    expiresAt: new Date(grant.expiresAt).toISOString(),
   });
-  res.json({ unlocked: true, resultId: result.id, unlockToken });
+});
+
+/** Drops every unlock grant this sign-in session holds (idle re-lock in the portal). */
+router.post("/portal/results/lock", requirePortalAuth, async (req, res): Promise<void> => {
+  const sid = req.portalUser!.sessionPublicId;
+  const revoked = sid
+    ? revokeResultGrantsForSession(sid)
+    : revokeResultGrantsForPatient(req.portalUser!.patientId);
+  res.json({ locked: true, revoked });
 });
 
 /** @deprecated Prefer POST /portal/verify with resultId. */
@@ -981,8 +1003,8 @@ router.patch("/portal/profile", requirePortalAuth, async (req, res): Promise<voi
 /**
  * List the authenticated patient's released result metadata.
  * Access-code is NOT required to list titles/filenames (locked catalog UI).
- * Document bytes require verifyPortalResultsAccessCode on /download (which issues
- * a short-lived portal download token); /file then validates that token + ownership.
+ * Document bytes require a live unlock grant on /download (which issues a portal download
+ * token bound to that grant); /file then re-checks the grant, ownership and release status.
  */
 router.get("/portal/results", requirePortalAuth, async (req, res): Promise<void> => {
   const patient = await patientsRepo.findPatientById(req.portalUser!.patientId);
@@ -1092,6 +1114,12 @@ router.get("/portal/results/:id/download", requirePortalAuth, async (req, res): 
     return;
   }
 
+  const access = authorizePortalResultGrant(req, params.data.id, req.portalUser!);
+  if (!access.ok) {
+    res.status(403).json({ error: access.error, code: access.code });
+    return;
+  }
+
   const patient = await patientsRepo.findPatientById(req.portalUser!.patientId);
   if (!patient) {
     res.status(404).json({ error: "Patient not found" });
@@ -1109,55 +1137,52 @@ router.get("/portal/results/:id/download", requirePortalAuth, async (req, res): 
     return;
   }
 
-  const accessOk = await verifyPortalResultAccessCode(req, result, req.portalUser!.patientId);
-  if (!accessOk) {
-    res.status(403).json({ error: RESULTS_ACCESS_REQUIRED_ERROR, code: "RESULTS_LOCKED" });
-    return;
-  }
-
   if (!storedFileExists(result.fileName)) {
     res.status(404).json({ error: FILE_MISSING_ERROR, code: "FILE_MISSING" });
     return;
   }
 
-  const token = signDownloadToken({
-    resultId: result.id,
-    forType: "portal",
-    subjectId: req.portalUser!.patientId,
-  });
+  const expiresAt = downloadExpiryForGrant(access.grant);
+  const token = signPortalDownloadToken(
+    { resultId: result.id, subjectId: req.portalUser!.patientId, grantId: access.grant.grantId },
+    expiresAt,
+  );
   await logAudit({
     action: "download",
     req,
     patientHisId: req.portalUser!.patientHisId,
     resultId: result.id,
-    details: "Patient downloaded result",
+    details: JSON.stringify({
+      source: "ACE_ResultsPortal",
+      operation: "portal_result_download_url",
+      grantId: access.grant.grantId,
+    }),
   });
   res.json({
     url: `/api/portal/file/${token}`,
-    expiresAt: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+    expiresAt: expiresAt.toISOString(),
   });
 });
 
 router.get("/portal/file/:token", async (req, res): Promise<void> => {
   const { token } = req.params as { token: string };
-  const payload = verifyToken(token);
-  if (!payload || payload["type"] !== "download" || payload["forType"] !== "portal") {
+  const authorized = authorizePortalFileToken(token);
+  if (!authorized) {
     res.status(401).json({ error: DOWNLOAD_TOKEN_INVALID_ERROR, code: "DOWNLOAD_TOKEN_INVALID" });
     return;
   }
 
-  const resultId = payload["resultId"] as number;
-  const subjectId = payload["subjectId"] as number | undefined;
+  const resultId = authorized.resultId;
+  const subjectId = authorized.grant.patientId;
   const result = await resultsRepo.findResultById(resultId);
   if (!result || result.status !== "released") {
     res.status(404).json({ error: "Result not found or not released", code: "RESULT_UNAVAILABLE" });
     return;
   }
-  if (!subjectId || !canPortalAccessResult(result, subjectId)) {
+  if (!canPortalAccessResult(result, subjectId)) {
     await denyAccess(req, res, {
       error: "Not authorized to download this result",
       details: "Unauthorized attempt to stream portal result via token",
-      userId: subjectId ?? null,
       resultId: result.id,
     });
     return;
@@ -1340,6 +1365,7 @@ router.post("/portal/logout", requirePortalAuth, async (req, res): Promise<void>
     return;
   }
   await authSessionsRepo.revokeByPublicId(sid, userId);
+  revokeResultGrantsForSession(sid);
   res.clearCookie(sessionRefreshCookieName(sid), { ...refreshCookieOptions(), maxAge: 0 });
   await logAudit({
     action: "logout",

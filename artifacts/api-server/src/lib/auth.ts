@@ -8,8 +8,9 @@ const REGISTRATION_TOKEN_EXPIRY = "15m";
 const RECOVERY_TOKEN_EXPIRY = "15m";
 const STAFF_PATIENT_REUSE_EXPIRY = "15m";
 const DOWNLOAD_TOKEN_EXPIRY = "5m";
-/** Short-lived grant after document unlock; authorizes download without re-sending plaintext code. */
-const PORTAL_RESULT_UNLOCK_EXPIRY = "15m";
+export const DOWNLOAD_TOKEN_TTL_MS = 5 * 60 * 1000;
+/** Life of the grant minted by POST /portal/verify. Opening the document later needs the code again. */
+export const PORTAL_RESULT_UNLOCK_TTL_MS = 15 * 60 * 1000;
 const MIN_SECRET_LENGTH = 32;
 
 let cachedSecret: string | null = null;
@@ -62,10 +63,23 @@ export interface DownloadTokenPayload {
   type: "download";
 }
 
-/** Issued by POST /portal/verify; accepted by download in lieu of X-Portal-Access-Code. */
+/** Portal file URL token: valid only while the unlock grant it came from is still live. */
+export interface PortalDownloadTokenPayload {
+  resultId: number;
+  subjectId: number;
+  grantId: string;
+}
+
+/**
+ * Issued by POST /portal/verify after the access code matched; the only credential the
+ * patient document routes accept. Bound to one patient, one result and one sign-in session.
+ */
 export interface PortalResultUnlockTokenPayload {
+  grantId: string;
   patientId: number;
   resultId: number;
+  /** auth_sessions.public_id of the session that unlocked; null for legacy tokens without sid. */
+  sessionPublicId: string | null;
   type: "portal_result_unlock";
 }
 
@@ -159,12 +173,54 @@ export function signDownloadToken(payload: Omit<DownloadTokenPayload, "type">): 
   return jwt.sign({ ...payload, type: "download" }, getJwtSecret(), { expiresIn: DOWNLOAD_TOKEN_EXPIRY });
 }
 
+function secondsUntil(expiresAt: Date): number {
+  return Math.max(1, Math.floor((expiresAt.getTime() - Date.now()) / 1000));
+}
+
+export function signPortalDownloadToken(payload: PortalDownloadTokenPayload, expiresAt: Date): string {
+  return jwt.sign(
+    {
+      resultId: payload.resultId,
+      forType: "portal",
+      subjectId: payload.subjectId,
+      grantId: payload.grantId,
+      type: "download",
+    },
+    getJwtSecret(),
+    { expiresIn: secondsUntil(expiresAt) },
+  );
+}
+
+export function verifyPortalDownloadToken(token: string): PortalDownloadTokenPayload | null {
+  const payload = verifyToken(token);
+  if (!payload || payload["type"] !== "download" || payload["forType"] !== "portal") return null;
+  const resultId = Number(payload["resultId"]);
+  const subjectId = Number(payload["subjectId"]);
+  const grantId = payload["grantId"];
+  if (!Number.isInteger(resultId) || resultId <= 0) return null;
+  if (!Number.isInteger(subjectId) || subjectId <= 0) return null;
+  if (typeof grantId !== "string" || !grantId) return null;
+  return { resultId, subjectId, grantId };
+}
+
+export function generateResultGrantId(): string {
+  return randomBytes(16).toString("base64url");
+}
+
 export function signPortalResultUnlockToken(
   payload: Omit<PortalResultUnlockTokenPayload, "type">,
+  expiresAt: Date,
 ): string {
-  return jwt.sign({ ...payload, type: "portal_result_unlock" }, getJwtSecret(), {
-    expiresIn: PORTAL_RESULT_UNLOCK_EXPIRY,
-  });
+  return jwt.sign(
+    {
+      patientId: payload.patientId,
+      resultId: payload.resultId,
+      sid: payload.sessionPublicId,
+      type: "portal_result_unlock",
+    },
+    getJwtSecret(),
+    { expiresIn: secondsUntil(expiresAt), jwtid: payload.grantId },
+  );
 }
 
 export function verifyPortalResultUnlockToken(token: string): PortalResultUnlockTokenPayload | null {
@@ -172,9 +228,19 @@ export function verifyPortalResultUnlockToken(token: string): PortalResultUnlock
   if (!payload || payload["type"] !== "portal_result_unlock") return null;
   const patientId = Number(payload["patientId"]);
   const resultId = Number(payload["resultId"]);
+  const grantId = payload.jti;
+  const sid = payload["sid"];
   if (!Number.isFinite(patientId) || patientId <= 0) return null;
   if (!Number.isFinite(resultId) || resultId <= 0) return null;
-  return { patientId, resultId, type: "portal_result_unlock" };
+  if (typeof grantId !== "string" || !grantId) return null;
+  if (sid !== null && sid !== undefined && typeof sid !== "string") return null;
+  return {
+    grantId,
+    patientId,
+    resultId,
+    sessionPublicId: typeof sid === "string" ? sid : null,
+    type: "portal_result_unlock",
+  };
 }
 
 export function signStaffPatientReuseToken(
