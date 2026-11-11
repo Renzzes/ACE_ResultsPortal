@@ -1,13 +1,18 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { PDFDocumentProxy } from "pdfjs-dist";
 import { getPortalResultDownloadUrl, type PortalResult } from "@workspace/api-client-react";
+import { format } from "date-fns";
+import { EyeOff, FileWarning, Loader2, X, ZoomIn, ZoomOut } from "lucide-react";
+import { useAuth } from "@/lib/auth";
 import {
   beginPortalResultDownload,
-  dropPortalResultGrant,
+  closePortalResult,
   endPortalResultDownload,
   hasPortalResultGrant,
+  portalResultGrantRef,
   usePortalResultGrants,
 } from "@/lib/portal-results-access";
-import { ArrowLeft, Download, ExternalLink, FileWarning, Loader2, X, ZoomIn, ZoomOut } from "lucide-react";
+import { loadPdfjs } from "@/components/staff/pdf-viewer";
 
 export type ResultViewerState = {
   resultId: number;
@@ -16,11 +21,29 @@ export type ResultViewerState = {
   fileName: string;
   title?: string;
   meta?: string;
+  /** Start of the unlock grant id, burned into the watermark and shown in Identity review. */
+  grantRef: string;
 };
 
+export function viewerStateFor(
+  result: Pick<PortalResult, "id" | "fileType" | "originalFileName">,
+  url: string,
+  meta?: string,
+): ResultViewerState {
+  return {
+    resultId: result.id,
+    url,
+    fileType: result.fileType,
+    fileName: result.originalFileName,
+    title: result.originalFileName,
+    meta,
+    grantRef: portalResultGrantRef(result.id),
+  };
+}
+
 /**
- * Closes an open document once its grant ends (expiry, idle re-lock, server refusal) and
- * hands the result id back so the page can show the code prompt again.
+ * Closes an open document once its grant ends (Close, expiry, idle re-lock, server refusal) and
+ * hands the result id back so the page asks for the access code and the photo again.
  */
 export function useCloseViewerWhenGrantEnds(
   viewer: ResultViewerState | null,
@@ -36,224 +59,298 @@ export function useCloseViewerWhenGrantEnds(
   }, [grantsVersion, viewer, close, onLocked]);
 }
 
-export function ResultFileViewer({
-  viewer,
-  onClose,
-  onBackToResults,
+const MAX_PIXEL_RATIO = 2.5;
+const ZOOM_STEPS = [100, 125, 150, 200, 300];
+
+/**
+ * Burned into the pixels of every page, so a screenshot or a photo of the screen still says
+ * whose record it is, when it was opened, and which unlock (Ref) it came from.
+ */
+function drawWatermark(context: CanvasRenderingContext2D, width: number, height: number, text: string): void {
+  const fontSize = Math.max(12, Math.round(width / 34));
+  context.save();
+  context.font = `600 ${fontSize}px system-ui, sans-serif`;
+  context.fillStyle = "rgba(162, 15, 47, 0.13)";
+  context.translate(width / 2, height / 2);
+  context.rotate(-Math.PI / 6);
+  const step = context.measureText(text).width + fontSize * 4;
+  const diagonal = Math.hypot(width, height);
+  for (let y = -diagonal / 2; y < diagonal / 2; y += fontSize * 6) {
+    for (let x = -diagonal / 2 - ((y / (fontSize * 6)) % 2) * (step / 2); x < diagonal / 2; x += step) {
+      context.fillText(text, x, y);
+    }
+  }
+  context.restore();
+
+  const band = Math.round(fontSize * 1.9);
+  context.save();
+  context.fillStyle = "rgba(11, 26, 20, 0.72)";
+  context.fillRect(0, height - band, width, band);
+  context.font = `600 ${Math.round(fontSize * 0.85)}px system-ui, sans-serif`;
+  context.fillStyle = "#ffffff";
+  context.textBaseline = "middle";
+  context.fillText(text, fontSize * 0.6, height - band / 2, width - fontSize * 1.2);
+  context.restore();
+}
+
+function PdfPage({
+  doc,
+  pageNumber,
+  width,
+  watermark,
 }: {
-  viewer: ResultViewerState;
-  onClose: () => void;
-  onBackToResults?: () => void;
+  doc: PDFDocumentProxy;
+  pageNumber: number;
+  width: number;
+  watermark: string;
 }) {
-  const isImage = viewer.fileType === "jpeg" || viewer.fileType === "png";
-  const isPdf = viewer.fileType === "pdf";
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    let cancelled = false;
+    let task: { cancel: () => void } | null = null;
+    void doc.getPage(pageNumber).then((page) => {
+      const canvas = canvasRef.current;
+      if (cancelled || !canvas) return;
+      const base = page.getViewport({ scale: 1 });
+      const ratio = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO);
+      const viewport = page.getViewport({ scale: (width / base.width) * ratio });
+      canvas.width = Math.floor(viewport.width);
+      canvas.height = Math.floor(viewport.height);
+      canvas.style.width = `${width}px`;
+      canvas.style.height = `${Math.floor(viewport.height / ratio)}px`;
+      const context = canvas.getContext("2d");
+      if (!context) return;
+      const render = page.render({ canvasContext: context, viewport });
+      task = render;
+      void render.promise
+        .then(() => {
+          if (!cancelled) drawWatermark(context, canvas.width, canvas.height, watermark);
+        })
+        .catch(() => undefined);
+    });
+    return () => {
+      cancelled = true;
+      task?.cancel();
+    };
+  }, [doc, pageNumber, width, watermark]);
+  return <canvas ref={canvasRef} className="mx-auto block rounded-md bg-white shadow-2xl" draggable={false} />;
+}
+
+function ImagePage({ image, width, watermark }: { image: ImageBitmap; width: number; watermark: string }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const context = canvas?.getContext("2d");
+    if (!canvas || !context) return;
+    const ratio = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO);
+    const cssHeight = (image.height / image.width) * width;
+    canvas.width = Math.floor(width * ratio);
+    canvas.height = Math.floor(cssHeight * ratio);
+    canvas.style.width = `${width}px`;
+    canvas.style.height = `${Math.floor(cssHeight)}px`;
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    drawWatermark(context, canvas.width, canvas.height, watermark);
+  }, [image, width, watermark]);
+  return <canvas ref={canvasRef} className="mx-auto block rounded-md bg-white shadow-2xl" draggable={false} />;
+}
+
+type Loaded = { kind: "pdf"; doc: PDFDocumentProxy } | { kind: "image"; image: ImageBitmap };
+
+/**
+ * Full-screen, view-only document. The bytes are fetched once (the server ends the unlock as it
+ * serves them) and drawn by the app, so there is no browser PDF viewer, no Open, no Save, and no
+ * link to hand to another app. The only way out is Close (or Back), which locks the document:
+ * opening it again needs the access code and a new photo.
+ *
+ * A web page cannot stop the operating system from taking a screenshot. Instead every page carries
+ * a watermark naming the patient, the time and the unlock reference, the document is hidden while
+ * the app is in the background, and printing, long-press and right-click are blocked.
+ */
+export function ResultFileViewer({ viewer }: { viewer: ResultViewerState }) {
+  const { portalAuth } = useAuth();
+  const rootRef = useRef<HTMLDivElement>(null);
+  const pagesRef = useRef<HTMLDivElement>(null);
+  const fetchRef = useRef<Promise<Response> | null>(null);
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [pageCount, setPageCount] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [containerWidth, setContainerWidth] = useState(0);
   const [zoom, setZoom] = useState(100);
-  const [frameError, setFrameError] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [shielded, setShielded] = useState(false);
+  const [openedAt] = useState(() => new Date());
+
+  const patient = portalAuth.patient;
+  const watermark = [
+    patient ? `${patient.firstName} ${patient.lastName}`.trim() : "",
+    patient?.patientHisId ? `HIS ${patient.patientHisId}` : "",
+    format(openedAt, "dd MMM yyyy HH:mm"),
+    viewer.grantRef ? `Ref ${viewer.grantRef}` : "",
+    "ACE Medical Center Cebu · Confidential",
+  ]
+    .filter(Boolean)
+    .join("  ·  ");
+
+  function close() {
+    closePortalResult(viewer.resultId);
+  }
 
   useEffect(() => {
-    setZoom(100);
-    setFrameError(false);
-    setLoadError(null);
+    fetchRef.current ??= fetch(viewer.url, { cache: "no-store" });
     let cancelled = false;
-    // Probe a few bytes so JSON 404s are not shown inside the PDF iframe.
     void (async () => {
       try {
-        const res = await fetch(viewer.url, {
-          method: "GET",
-          credentials: "include",
-          headers: { Range: "bytes=0-63" },
-        });
-        if (res.status === 401) {
-          if (!cancelled) dropPortalResultGrant(viewer.resultId, "refused");
+        const res = await fetchRef.current!;
+        if (!res.ok) {
+          if (!cancelled) setError("Your access to this document has ended. Enter the access code again to open it.");
           return;
         }
-        const contentType = (res.headers.get("content-type") ?? "").toLowerCase();
-        if (!res.ok || contentType.includes("application/json")) {
-          let message = "Document file was not found on the server.";
-          try {
-            const body = (await res.json()) as { error?: string };
-            if (body?.error) message = body.error;
-          } catch {
-            /* ignore parse errors */
-          }
-          if (!cancelled) setLoadError(message);
+        const bytes = await res.clone().arrayBuffer();
+        if (viewer.fileType === "pdf") {
+          const pdfjs = await loadPdfjs();
+          const doc = await pdfjs.getDocument({ data: new Uint8Array(bytes) }).promise;
+          if (cancelled) return;
+          setLoaded({ kind: "pdf", doc });
+          setPageCount(doc.numPages);
+        } else {
+          const image = await createImageBitmap(new Blob([bytes]));
+          if (cancelled) return;
+          setLoaded({ kind: "image", image });
+          setPageCount(1);
         }
       } catch {
-        if (!cancelled) setLoadError("Unable to reach the document server.");
+        if (!cancelled) setError("This document could not be displayed. Close it and try again.");
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [viewer.url, viewer.resultId]);
+  }, [viewer.url, viewer.fileType]);
 
-  const pdfSrc =
-    isPdf && !frameError
-      ? `${viewer.url}#toolbar=1&navpanes=0&zoom=${encodeURIComponent(String(zoom))}`
-      : viewer.url;
+  useEffect(() => {
+    const element = pagesRef.current;
+    if (!element) return;
+    const update = () => setContainerWidth(Math.max(240, Math.min(element.clientWidth - 24, 1100)));
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    void rootRef.current?.requestFullscreen?.().catch(() => undefined);
+    window.history.pushState({ aceSecureViewer: viewer.resultId }, "");
+    const onBack = () => closePortalResult(viewer.resultId);
+    const hide = () => setShielded(true);
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") hide();
+    };
+    const onKey = (event: KeyboardEvent) => {
+      const key = event.key.toLowerCase();
+      if (key === "printscreen" || ((event.ctrlKey || event.metaKey) && (key === "p" || key === "s"))) {
+        event.preventDefault();
+        hide();
+      }
+    };
+    window.addEventListener("popstate", onBack);
+    window.addEventListener("blur", hide);
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("keydown", onKey, { capture: true });
+    return () => {
+      window.removeEventListener("popstate", onBack);
+      window.removeEventListener("blur", hide);
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("keydown", onKey, { capture: true });
+      if (window.history.state?.aceSecureViewer === viewer.resultId) window.history.back();
+      if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+    };
+  }, [viewer.resultId]);
+
+  const pageWidth = Math.round((containerWidth * zoom) / 100);
 
   return (
     <div
-      className="fixed inset-0 z-50 flex flex-col bg-[#0B1A14]/92"
+      ref={rootRef}
+      data-secure-viewer=""
+      className="fixed inset-0 z-50 flex select-none flex-col bg-[#0B1A14] [-webkit-touch-callout:none] print:hidden"
       role="dialog"
       aria-modal="true"
       aria-label={viewer.title ?? viewer.fileName}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
+      onContextMenu={(event) => event.preventDefault()}
+      onDragStart={(event) => event.preventDefault()}
     >
-      <div className="flex flex-shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#0B1A14]/80 px-3 py-2.5 sm:px-4">
-        <div className="flex min-w-0 items-center gap-2">
-          {onBackToResults ? (
-            <button
-              type="button"
-              onClick={onBackToResults}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-2.5 py-1.5 text-xs font-semibold text-white/90 transition hover:bg-white/20"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              Back to Results
-            </button>
-          ) : null}
-          <div className="min-w-0 text-white">
-            <p className="truncate text-sm font-medium">{viewer.title ?? viewer.fileName}</p>
-            <p className="truncate text-xs text-white/60">
-              {viewer.meta ? `${viewer.meta} · ` : ""}
-              {viewer.fileType.toUpperCase()}
-            </p>
-          </div>
+      <div className="flex flex-shrink-0 items-center justify-between gap-2 border-b border-white/10 px-3 py-2.5 sm:px-4">
+        <div className="min-w-0 text-white">
+          <p className="truncate text-sm font-medium">{viewer.title ?? viewer.fileName}</p>
+          <p className="truncate text-xs text-white/60">
+            {viewer.meta ? `${viewer.meta} · ` : ""}View only
+          </p>
         </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          {isPdf ? (
-            <>
-              <button
-                type="button"
-                onClick={() => setZoom((z) => Math.max(50, z - 25))}
-                className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1.5 text-xs text-white/80 transition hover:bg-white/20 hover:text-white"
-                aria-label="Zoom out"
-              >
-                <ZoomOut className="h-3.5 w-3.5" />
-              </button>
-              <span className="min-w-[3rem] text-center text-xs font-semibold text-white/80">{zoom}%</span>
-              <button
-                type="button"
-                onClick={() => setZoom((z) => Math.min(200, z + 25))}
-                className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2.5 py-1.5 text-xs text-white/80 transition hover:bg-white/20 hover:text-white"
-                aria-label="Zoom in"
-              >
-                <ZoomIn className="h-3.5 w-3.5" />
-              </button>
-            </>
-          ) : null}
-          <a
-            href={viewer.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-3 py-1.5 text-sm text-white/80 transition hover:bg-white/20 hover:text-white"
-          >
-            <ExternalLink className="h-4 w-4" />
-            Open
-          </a>
-          <a
-            href={viewer.url}
-            download={viewer.fileName}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-3 py-1.5 text-sm text-white/80 transition hover:bg-white/20 hover:text-white"
-          >
-            <Download className="h-4 w-4" />
-            Save
-          </a>
+        <div className="flex flex-shrink-0 items-center gap-1.5">
           <button
             type="button"
-            onClick={onClose}
-            className="rounded-lg p-1.5 text-white/80 transition-colors hover:bg-white/20 hover:text-white"
-            aria-label="Close document viewer"
+            onClick={() => setZoom((z) => ZOOM_STEPS[Math.max(0, ZOOM_STEPS.indexOf(z) - 1)] ?? 100)}
+            className="rounded-lg bg-white/10 p-2 text-white/80 hover:bg-white/20 disabled:opacity-40"
+            disabled={zoom === ZOOM_STEPS[0]}
+            aria-label="Zoom out"
           >
-            <X className="h-5 w-5" />
+            <ZoomOut className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setZoom((z) => ZOOM_STEPS[Math.min(ZOOM_STEPS.length - 1, ZOOM_STEPS.indexOf(z) + 1)] ?? 100)}
+            className="rounded-lg bg-white/10 p-2 text-white/80 hover:bg-white/20 disabled:opacity-40"
+            disabled={zoom === ZOOM_STEPS[ZOOM_STEPS.length - 1]}
+            aria-label="Zoom in"
+          >
+            <ZoomIn className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={close}
+            className="ml-1 inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-2 text-sm font-semibold text-[#0B1A14] hover:bg-white/90"
+          >
+            <X className="h-4 w-4" /> Close
           </button>
         </div>
       </div>
-      <div className="flex flex-1 items-center justify-center overflow-auto p-3 sm:p-4">
-        {loadError ? (
-          <div className="max-w-md rounded-2xl border border-white/15 bg-white px-6 py-8 text-center shadow-2xl">
+
+      <div ref={pagesRef} className="relative min-h-0 flex-1 overflow-auto px-3 py-4">
+        {error ? (
+          <div className="mx-auto mt-10 max-w-md rounded-2xl bg-white px-6 py-8 text-center">
             <FileWarning className="mx-auto h-10 w-10 text-[#A20F2F]" />
-            <p className="mt-3 text-base font-semibold text-[#101D3A]">Document unavailable</p>
-            <p className="mt-1 text-sm text-[#687A93]">{loadError}</p>
-            <p className="mt-2 text-xs text-[#687A93]">
-              Ask hospital staff to re-upload the result if this keeps happening.
-            </p>
+            <p className="mt-3 text-sm text-[#17221D]">{error}</p>
           </div>
-        ) : null}
-        {!loadError && frameError && isPdf ? (
-          <div className="max-w-md rounded-2xl border border-white/15 bg-white px-6 py-8 text-center shadow-2xl">
-            <FileWarning className="mx-auto h-10 w-10 text-[#A20F2F]" />
-            <p className="mt-3 text-base font-semibold text-[#101D3A]">Unable to display this document</p>
-            <p className="mt-1 text-sm text-[#687A93]">
-              The file could not be previewed in the portal. You can open it in a new tab if your browser supports it.
-            </p>
-            <a
-              href={viewer.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="mt-4 inline-flex rounded-xl bg-[#07864B] px-4 py-2 text-sm font-semibold text-white"
-            >
-              Open in new tab
-            </a>
+        ) : !loaded || containerWidth === 0 ? (
+          <div className="flex h-full items-center justify-center gap-2 text-sm text-white/80">
+            <Loader2 className="h-5 w-5 animate-spin" /> Opening your document…
           </div>
-        ) : null}
-        {!loadError && isImage ? (
-          <img
-            src={viewer.url}
-            alt={viewer.fileName}
-            className="max-h-full max-w-full rounded-lg object-contain shadow-2xl"
-            style={{ transform: `scale(${zoom / 100})`, transformOrigin: "center center" }}
-          />
-        ) : null}
-        {!loadError && isPdf && !frameError ? (
-          <iframe
-            src={pdfSrc}
-            title={viewer.fileName}
-            className="h-full w-full rounded-lg bg-white shadow-2xl"
-            style={{ minHeight: "min(80vh, 720px)" }}
-            onError={() => setFrameError(true)}
-          />
-        ) : null}
-        {!isImage && !isPdf ? (
-          <div className="max-w-md rounded-2xl border border-white/15 bg-white px-6 py-8 text-center shadow-2xl">
-            <FileWarning className="mx-auto h-10 w-10 text-[#A20F2F]" />
-            <p className="mt-3 text-base font-semibold text-[#101D3A]">Preview not available</p>
-            <p className="mt-1 text-sm text-[#687A93]">
-              This file type ({viewer.fileType}) cannot be previewed in the portal. Download or open it in a
-              new tab if allowed.
-            </p>
-            <div className="mt-4 flex justify-center gap-2">
-              <a
-                href={viewer.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex rounded-xl bg-[#07864B] px-4 py-2 text-sm font-semibold text-white"
-              >
-                Open file
-              </a>
-            </div>
+        ) : (
+          <div className="flex flex-col items-center gap-4" style={{ minWidth: pageWidth }}>
+            {loaded.kind === "pdf"
+              ? Array.from({ length: pageCount }, (_, i) => (
+                  <PdfPage key={i} doc={loaded.doc} pageNumber={i + 1} width={pageWidth} watermark={watermark} />
+                ))
+              : <ImagePage image={loaded.image} width={pageWidth} watermark={watermark} />}
           </div>
+        )}
+
+        {shielded ? (
+          <button
+            type="button"
+            onClick={() => setShielded(false)}
+            className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[#0B1A14] text-white"
+          >
+            <EyeOff className="h-8 w-8 text-white/70" />
+            <span className="text-sm font-semibold">Document hidden for your privacy</span>
+            <span className="text-xs text-white/60">Tap to show it again</span>
+          </button>
         ) : null}
       </div>
     </div>
   );
 }
 
-/** A fresh, grant-bound file URL on every click; download URLs are never reused from a cache. */
-async function mintPortalDocumentUrl(resultId: number): Promise<string> {
-  beginPortalResultDownload(resultId);
-  try {
-    const data = await getPortalResultDownloadUrl(resultId);
-    if (!data?.url) throw new Error("Document URL unavailable");
-    return data.url;
-  } finally {
-    endPortalResultDownload();
-  }
-}
-
+/** Opens the viewer with a fresh, single-use file URL for the held grant. */
 export function ResultViewButton({
   result,
   onView,
@@ -271,18 +368,15 @@ export function ResultViewButton({
 
   async function handleClick() {
     setOpening(true);
+    beginPortalResultDownload(result.id);
     try {
-      const url = await mintPortalDocumentUrl(result.id);
-      onView({
-        resultId: result.id,
-        url,
-        fileType: result.fileType,
-        fileName: result.originalFileName,
-        title: result.originalFileName,
-      });
+      const data = await getPortalResultDownloadUrl(result.id);
+      if (!data?.url) throw new Error("Document URL unavailable");
+      onView(viewerStateFor(result, data.url));
     } catch (err) {
       onError(err);
     } finally {
+      endPortalResultDownload();
       setOpening(false);
     }
   }
@@ -302,41 +396,6 @@ export function ResultViewButton({
   );
 }
 
-/** Imperative helper for dashboard unlock-and-view flows. */
-export function useOpenPortalResultDocument(
-  result: Pick<PortalResult, "id" | "originalFileName" | "fileType" | "category"> | null | undefined,
-  onView: (viewer: ResultViewerState) => void,
-) {
-  const [opening, setOpening] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-
-  const open = useCallback(async () => {
-    if (!result || opening) return;
-    setOpening(true);
-    setError(null);
-    beginPortalResultDownload(result.id);
-    try {
-      const data = await getPortalResultDownloadUrl(result.id);
-      if (!data?.url) throw new Error("Document URL unavailable");
-      onView({
-        resultId: result.id,
-        url: data.url,
-        fileType: result.fileType,
-        fileName: result.originalFileName,
-        title: result.originalFileName,
-        meta: result.category,
-      });
-    } catch (err) {
-      setError(err);
-    } finally {
-      endPortalResultDownload();
-      setOpening(false);
-    }
-  }, [result, opening, onView]);
-
-  return { open, opening, error };
-}
-
 export function ResultDocumentLoadingOverlay({ message }: { message?: string }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
@@ -345,52 +404,5 @@ export function ResultDocumentLoadingOverlay({ message }: { message?: string }) 
         <p className="text-sm font-semibold text-[#101D3A]">{message ?? "Opening your document…"}</p>
       </div>
     </div>
-  );
-}
-
-export function ResultDownloadButton({
-  result,
-  onError,
-  className,
-  children,
-}: {
-  result: Pick<PortalResult, "id" | "originalFileName">;
-  onError: (err: unknown) => void;
-  className?: string;
-  children?: ReactNode;
-}) {
-  const [downloading, setDownloading] = useState(false);
-
-  async function handleClick() {
-    setDownloading(true);
-    try {
-      const url = await mintPortalDocumentUrl(result.id);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = result.originalFileName;
-      anchor.rel = "noopener";
-      document.body.appendChild(anchor);
-      anchor.click();
-      anchor.remove();
-    } catch (err) {
-      onError(err);
-    } finally {
-      setDownloading(false);
-    }
-  }
-
-  return (
-    <button
-      type="button"
-      onClick={() => void handleClick()}
-      disabled={downloading}
-      aria-label={`Download ${result.originalFileName}`}
-      className={
-        className ??
-        "inline-flex items-center justify-center rounded-md border border-[#DDE5E0] px-3 py-2 text-[#17221D] disabled:opacity-70"
-      }
-    >
-      {children ?? (downloading ? "…" : "Download")}
-    </button>
   );
 }

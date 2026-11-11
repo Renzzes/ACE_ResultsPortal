@@ -179,28 +179,47 @@ test("a decline is shown as declined, a silent skip as missing — never guessed
   assert.match(page, /Missing — no photo and no decline recorded/);
 });
 
-test("a declined capture never blocks viewing", () => {
+test("a document opens only after a photo was captured for that unlock", () => {
   const portal = read("artifacts/api-server/src/routes/portal.ts");
   const download = portal.slice(
     portal.indexOf('router.get("/portal/results/:id/download"'),
     portal.indexOf('router.get("/portal/file/:token"'),
   );
-  assert.doesNotMatch(download, /identityCapture|identity_capture/, "document reads do not consult capture status");
+  assert.match(download, /identityCapturesRepo\.findByGrantId\(access\.grant\.grantId\)/);
+  assert.match(download, /if \(capture\?\.status !== "captured"\) \{\s*res\.status\(403\)\.json\(CAPTURE_REQUIRED\)/);
 
   const verify = portal.slice(portal.indexOf('router.post("/portal/verify"'), portal.indexOf('router.post("/portal/results/lock"'));
-  assert.match(verify, /requestIdentityCapture\(/);
-  const helper = portal.slice(portal.indexOf("async function requestIdentityCapture"), portal.indexOf("function requireResultGrant"));
-  assert.match(helper, /catch \(err\)[\s\S]*return "unavailable"/, "a capture failure never fails the unlock");
+  assert.ok(
+    verify.indexOf("identityCaptureReady()") < verify.indexOf("verifyResultAccessCode("),
+    "no code is spent when a photo cannot be recorded",
+  );
+  assert.match(verify, /if \(!\(await requestIdentityCapture\([^)]*\)\)\) \{\s*consumeResultGrant\(grant\.grantId\);/);
 
   const dialog = read("artifacts/ace-results-portal/src/components/portal/identity-capture-dialog.tsx");
-  const finish = dialog.slice(dialog.indexOf("function finishWithout"), dialog.indexOf("function handleOpenChange"));
-  assert.match(finish, /declineIdentityCapture\(resultId, reason\)/);
-  assert.match(finish, /onDone\(\)/, "every decline path continues to the document");
-  assert.doesNotMatch(finish, /await declineIdentityCapture/, "opening never waits on the decline being saved");
+  assert.doesNotMatch(dialog, /Skip/, "there is no way past the photo step");
+  const leave = dialog.slice(dialog.indexOf("function leaveWithoutPhoto"), dialog.indexOf("function handleOpenChange"));
+  assert.match(leave, /declineIdentityCapture\(resultId, reason\)/, "leaving without a photo is still recorded, with the reason");
+  assert.match(leave, /onDone\(false\)/);
+  assert.match(dialog, /onDone\(true\)/);
   for (const page of ["results.tsx", "dashboard.tsx"]) {
     const source = read(`artifacts/ace-results-portal/src/pages/portal/${page}`);
-    assert.match(source, /onDone=\{\(\) => \{\s*setCaptureFor\(null\);\s*void open\w+\(captureFor\);/);
+    const done = source.slice(source.indexOf("function handleCaptureDone"));
+    assert.match(done, /if \(captured\) \{\s*void open\w+\(target\);\s*return;\s*\}\s*closePortalResult\(target\.id\);/);
   }
+});
+
+test("the open document is view-only, watermarked, and closing it locks it again", () => {
+  const viewer = read("artifacts/ace-results-portal/src/components/portal/result-preview.tsx");
+  assert.doesNotMatch(viewer, /<iframe|<a\s|download=|target="_blank"/, "no browser PDF viewer, no Open, no Save");
+  assert.match(viewer, /loadPdfjs\(\)/, "pages are drawn by the app, so Android shows them inline");
+  assert.match(viewer, /drawWatermark\(context, canvas\.width, canvas\.height, watermark\)/, "watermark is in the pixels");
+  assert.match(viewer, /`Ref \$\{viewer\.grantRef\}`/);
+  assert.match(viewer, /print:hidden/);
+  assert.match(viewer, /onContextMenu=\{\(event\) => event\.preventDefault\(\)\}/);
+  assert.match(viewer, /visibilitychange/, "hidden while the app is in the background");
+  assert.match(viewer, /function close\(\) \{\s*closePortalResult\(viewer\.resultId\);/);
+  assert.match(viewer, /addEventListener\("popstate", onBack\)/, "Back closes and locks too");
+  assert.equal(capture.formatIdentityCaptureForReview(row({ grantId: "AbCdEfGh1234567890abcd" })).grantRef, "AbCdEfGh");
 });
 
 // ------------------------------------------------------------ HTTP authorisation (real app)

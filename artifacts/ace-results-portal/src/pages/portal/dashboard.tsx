@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useLocation } from "wouter";
+import { Link } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import {
   getGetPortalOverviewQueryKey,
@@ -19,6 +19,7 @@ import {
   ResultDocumentLoadingOverlay,
   ResultFileViewer,
   useCloseViewerWhenGrantEnds,
+  viewerStateFor,
   type ResultViewerState,
 } from "@/components/portal/result-preview";
 import { getPortalResultDownloadUrl } from "@workspace/api-client-react";
@@ -33,6 +34,7 @@ import { publicAsset } from "@/components/layout/auth-split-layout";
 import {
   beginPortalResultDownload,
   clearPortalResultGrants,
+  closePortalResult,
   endPortalResultDownload,
   hasPortalResultGrant,
   portalDocumentOpenErrorMessage,
@@ -94,7 +96,6 @@ function DocumentHeroIcon() {
 
 export default function PortalDashboardPage() {
   const { portalAuth } = useAuth();
-  const [, setLocation] = useLocation();
   const { toast } = useToast();
   const [viewer, setViewer] = useState<ResultViewerState | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -190,14 +191,7 @@ export default function PortalDashboardPage() {
         });
         return;
       }
-      setViewer({
-        resultId: result.id,
-        url: data.url,
-        fileType: result.fileType,
-        fileName: result.originalFileName,
-        title: result.originalFileName,
-        meta: resultCategoryLabel(result.category),
-      });
+      setViewer(viewerStateFor(result, data.url, resultCategoryLabel(result.category)));
     } catch (err) {
       if (relockIfGrantRefused(err, result.id)) {
         promptForCode(result.id);
@@ -240,9 +234,20 @@ export default function PortalDashboardPage() {
     setUnlockOpen(false);
     setUnlockResultId(null);
     setUnlockNotice(null);
-    if (!target) return;
-    if (outcome.identityCapture === "requested") setCaptureFor(target);
-    else void openResultDocument(target);
+    if (target) setCaptureFor(target);
+  }
+
+  function handleCaptureDone(target: PortalResult, captured: boolean) {
+    setCaptureFor(null);
+    if (captured) {
+      void openResultDocument(target);
+      return;
+    }
+    closePortalResult(target.id);
+    toast({
+      title: "Photo required",
+      description: "A security photo is required to open your result. Unlock it again when you are ready.",
+    });
   }
 
   async function handleRequestAccessCode(email: string) {
@@ -276,25 +281,13 @@ export default function PortalDashboardPage() {
 
   return (
     <PatientLayout title="DASHBOARD" fill>
-      {viewer ? (
-        <ResultFileViewer
-          viewer={viewer}
-          onClose={() => setViewer(null)}
-          onBackToResults={() => {
-            setViewer(null);
-            setLocation("/portal/results");
-          }}
-        />
-      ) : null}
+      {viewer ? <ResultFileViewer viewer={viewer} /> : null}
       {documentOpening ? <ResultDocumentLoadingOverlay /> : null}
       {captureFor ? (
         <IdentityCaptureDialog
           resultId={captureFor.id}
           documentTitle={`${resultCategoryLabel(captureFor.category)} · ${captureFor.originalFileName}`}
-          onDone={() => {
-            setCaptureFor(null);
-            void openResultDocument(captureFor);
-          }}
+          onDone={(captured) => handleCaptureDone(captureFor, captured)}
         />
       ) : null}
 

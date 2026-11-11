@@ -4,6 +4,7 @@ export type IdentityCaptureReviewStatus = "captured" | "declined" | "missing" | 
 
 export type IdentityCaptureReviewRow = {
   id: number;
+  grantRef: string;
   patientHisId: string;
   resultId: number | null;
   resultLabel: string;

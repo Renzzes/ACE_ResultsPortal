@@ -13,6 +13,7 @@ import { DepartmentFilter } from "@/components/portal/department-filter";
 import { PortalResultsUnlockDialog } from "@/components/portal/results-unlock-dialog";
 import {
   beginPortalResultDownload,
+  closePortalResult,
   endPortalResultDownload,
   hasPortalResultGrant,
   portalDocumentOpenErrorMessage,
@@ -24,10 +25,10 @@ import {
   usePortalResultGrants,
 } from "@/lib/portal-results-access";
 import {
-  ResultDownloadButton,
   ResultFileViewer,
   ResultViewButton,
   useCloseViewerWhenGrantEnds,
+  viewerStateFor,
   type ResultViewerState,
 } from "@/components/portal/result-preview";
 import {
@@ -40,7 +41,7 @@ import {
   sortPortalResultsByRelease,
 } from "@/lib/patient-identity";
 import { useToast } from "@/hooks/use-toast";
-import { Download, Eye, FileText, Lock } from "lucide-react";
+import { Eye, FileText, Lock } from "lucide-react";
 
 export default function PortalResultsPage() {
   const { portalAuth } = useAuth();
@@ -113,14 +114,7 @@ export default function PortalResultsPage() {
         });
         return;
       }
-      setViewer({
-        resultId: result.id,
-        url: data.url,
-        fileType: result.fileType,
-        fileName: result.originalFileName,
-        title: result.originalFileName,
-        meta: resultCategoryLabel(result.category),
-      });
+      setViewer(viewerStateFor(result, data.url, resultCategoryLabel(result.category)));
     } catch (err) {
       handleDocumentError(err, result.id);
     } finally {
@@ -145,9 +139,20 @@ export default function PortalResultsPage() {
     const target = (resultsQuery.data ?? []).find((row) => row.id === unlockResultId);
     setUnlockResultId(null);
     setUnlockNotice(null);
-    if (!target) return;
-    if (outcome.identityCapture === "requested") setCaptureFor(target);
-    else void openUnlockedDocument(target);
+    if (target) setCaptureFor(target);
+  }
+
+  function handleCaptureDone(target: PortalResult, captured: boolean) {
+    setCaptureFor(null);
+    if (captured) {
+      void openUnlockedDocument(target);
+      return;
+    }
+    closePortalResult(target.id);
+    toast({
+      title: "Photo required",
+      description: "A security photo is required to open your result. Unlock it again when you are ready.",
+    });
   }
 
   function handleCloseUnlock() {
@@ -208,19 +213,10 @@ export default function PortalResultsPage() {
         <IdentityCaptureDialog
           resultId={captureFor.id}
           documentTitle={`${resultCategoryLabel(captureFor.category)} · ${captureFor.originalFileName}`}
-          onDone={() => {
-            setCaptureFor(null);
-            void openUnlockedDocument(captureFor);
-          }}
+          onDone={(captured) => handleCaptureDone(captureFor, captured)}
         />
       ) : null}
-      {viewer ? (
-        <ResultFileViewer
-          viewer={viewer}
-          onClose={() => setViewer(null)}
-          onBackToResults={() => setViewer(null)}
-        />
-      ) : null}
+      {viewer ? <ResultFileViewer viewer={viewer} /> : null}
 
       <div className="mx-auto max-w-4xl space-y-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -335,13 +331,6 @@ export default function PortalResultsPage() {
                             <Eye className="h-4 w-4" />
                             View
                           </ResultViewButton>
-                          <ResultDownloadButton
-                            result={result}
-                            onError={(err) => handleDocumentError(err, result.id)}
-                            className="inline-flex items-center justify-center rounded-md border border-[#DDE5E0] px-3 py-2 text-[#17221D] disabled:opacity-70"
-                          >
-                            <Download className="h-4 w-4" />
-                          </ResultDownloadButton>
                         </>
                       )}
                     </div>

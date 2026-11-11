@@ -14,7 +14,7 @@ export const PORTAL_RESULT_IDLE_LOCK_MS = 15 * 60 * 1000;
 const IDLE_CHECK_INTERVAL_MS = 30 * 1000;
 const PORTAL_TOKEN_KEY = "ace_portal_token";
 
-export type PortalResultLockReason = "expired" | "idle" | "refused";
+export type PortalResultLockReason = "expired" | "idle" | "refused" | "closed";
 
 type HeldGrant = { token: string; expiresAt: number };
 
@@ -102,10 +102,29 @@ export function portalResultLockNotice(reason: PortalResultLockReason | null): s
   if (reason === "idle") {
     return "Your documents were locked after 15 minutes without activity. Enter the access code again to open this document.";
   }
-  if (reason === "expired" || reason === "refused") {
+  if (reason === "expired") {
     return "Your 15-minute access to this document has ended. Enter the access code again to open it.";
   }
+  if (reason === "refused") {
+    return "Enter the access code again and take the security photo to open this document.";
+  }
   return null;
+}
+
+/**
+ * Short reference burned into the watermark of an open document: the start of the grant id,
+ * which Identity review shows next to the photo, IP and device of that unlock.
+ */
+export function portalResultGrantRef(resultId: number): string {
+  const token = heldPortalResultGrant(resultId)?.token;
+  try {
+    const payload = JSON.parse(atob((token?.split(".")[1] ?? "").replace(/-/g, "+").replace(/_/g, "/"))) as {
+      jti?: unknown;
+    };
+    return typeof payload.jti === "string" ? payload.jti.slice(0, 8) : "";
+  } catch {
+    return "";
+  }
 }
 
 function portalBearer(): string {
@@ -197,6 +216,12 @@ async function lockPortalResultsOnServer(): Promise<void> {
     method: "POST",
     headers: { Authorization: `Bearer ${bearer}` },
   }).catch(() => undefined);
+}
+
+/** Closing a document ends its unlock: opening it again needs the code and a new photo. */
+export function closePortalResult(resultId: number): void {
+  dropPortalResultGrant(resultId, "closed");
+  void lockPortalResultsOnServer();
 }
 
 export function notePortalActivity(now = Date.now()): void {
@@ -301,7 +326,7 @@ export function getPortalResultGrantForRequest(url?: string): string | null {
   return heldPortalResultGrant(resultId)?.token ?? null;
 }
 
-const GRANT_REFUSAL_CODES = new Set(["RESULTS_LOCKED", "UNLOCK_EXPIRED", "DOWNLOAD_TOKEN_INVALID"]);
+const GRANT_REFUSAL_CODES = new Set(["RESULTS_LOCKED", "UNLOCK_EXPIRED", "DOWNLOAD_TOKEN_INVALID", "CAPTURE_REQUIRED"]);
 
 /**
  * When the server refused the grant, drop it so the page shows the code prompt again.

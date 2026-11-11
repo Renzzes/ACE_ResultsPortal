@@ -80,6 +80,7 @@ import {
   authorizePortalResultGrant,
 } from "../lib/portal-result-access";
 import {
+  consumeResultGrant,
   downloadExpiryForGrant,
   issueResultGrant,
   revokeResultGrantsForPatient,
@@ -149,23 +150,35 @@ const identityCaptureLimiter = createRateLimiter({
 });
 
 const IDENTITY_CAPTURE_UNAVAILABLE = {
-  error: "Photo records are not available right now. You can still open your result.",
+  error: "Results cannot be opened right now. Please try again later or visit ACE Medical Records.",
   code: "IDENTITY_CAPTURE_UNAVAILABLE",
 };
 
-/**
- * Opens the accountability record for a fresh grant. Never blocks the unlock: when the table or
- * the evidence store is missing the patient is told "unavailable" and is not asked for a photo.
- */
+const CAPTURE_REQUIRED = {
+  error: "Take the security photo to open this document.",
+  code: "CAPTURE_REQUIRED",
+};
+
+/** A photo is required to view a result, so viewing is only offered when one can be stored. */
+async function identityCaptureReady(): Promise<boolean> {
+  try {
+    if (!(await identityCapturesRepo.schemaReady())) return false;
+    identityCaptureStore.root();
+    return true;
+  } catch (err) {
+    logger.error({ err }, "identity_capture_unavailable");
+    return false;
+  }
+}
+
+/** Opens the accountability record for a fresh grant; the document stays closed until it is captured. */
 async function requestIdentityCapture(
   req: Request,
   grant: ResultGrant,
   patientHisId: string,
   result: Pick<ResultRow, "id" | "category" | "originalFileName">,
-): Promise<"requested" | "unavailable"> {
+): Promise<boolean> {
   try {
-    if (!(await identityCapturesRepo.schemaReady())) return "unavailable";
-    identityCaptureStore.root();
     await identityCapturesRepo.recordUnlock({
       grantId: grant.grantId,
       patientId: grant.patientId,
@@ -176,10 +189,10 @@ async function requestIdentityCapture(
       ipAddress: clientIp(req),
       userAgent: clientUserAgent(req),
     });
-    return "requested";
+    return true;
   } catch (err) {
     logger.error({ err, grantId: grant.grantId }, "identity_capture_request_failed");
-    return "unavailable";
+    return false;
   }
 }
 
@@ -715,6 +728,10 @@ router.post("/portal/verify", requirePortalAuth, portalLimiter, async (req, res)
     res.status(403).json({ error: accessCodeExpiredError(verifyExpiresAt), code: "ACCESS_CODE_EXPIRED" });
     return;
   }
+  if (!(await identityCaptureReady())) {
+    res.status(503).json(IDENTITY_CAPTURE_UNAVAILABLE);
+    return;
+  }
 
   const codeOk = await verifyResultAccessCode(result, accessCode);
   if (!codeOk) {
@@ -738,6 +755,11 @@ router.post("/portal/verify", requirePortalAuth, portalLimiter, async (req, res)
     resultId: result.id,
     sessionPublicId: req.portalUser!.sessionPublicId ?? null,
   });
+  if (!(await requestIdentityCapture(req, grant, patient.patientHisId, result))) {
+    consumeResultGrant(grant.grantId);
+    res.status(503).json(IDENTITY_CAPTURE_UNAVAILABLE);
+    return;
+  }
 
   await logAudit({
     action: "view",
@@ -753,14 +775,12 @@ router.post("/portal/verify", requirePortalAuth, portalLimiter, async (req, res)
     }),
   });
 
-  const identityCapture = await requestIdentityCapture(req, grant, patient.patientHisId, result);
-
   res.json({
     unlocked: true,
     resultId: result.id,
     unlockToken,
     expiresAt: new Date(grant.expiresAt).toISOString(),
-    identityCapture,
+    identityCapture: "requested",
   });
 });
 
@@ -1542,6 +1562,14 @@ router.get("/portal/results/:id/download", requirePortalAuth, async (req, res): 
     res.status(403).json({ error: access.error, code: access.code });
     return;
   }
+  const capture = await identityCapturesRepo.findByGrantId(access.grant.grantId).catch((err: unknown) => {
+    logger.error({ err, grantId: access.grant.grantId }, "identity_capture_lookup_failed");
+    return undefined;
+  });
+  if (capture?.status !== "captured") {
+    res.status(403).json(CAPTURE_REQUIRED);
+    return;
+  }
 
   const patient = await patientsRepo.findPatientById(req.portalUser!.patientId);
   if (!patient) {
@@ -1633,11 +1661,9 @@ router.get("/portal/file/:token", async (req, res): Promise<void> => {
     jpeg: "image/jpeg",
     png: "image/png",
   };
+  consumeResultGrant(authorized.grant.grantId);
   res.setHeader("Content-Type", mimeMap[result.fileType] ?? "application/octet-stream");
-  res.setHeader(
-    "Content-Disposition",
-    `inline; filename="${encodeURIComponent(result.originalFileName)}"`,
-  );
+  res.setHeader("Content-Disposition", "inline");
   res.setHeader("Cache-Control", "private, no-store");
   fs.createReadStream(filePath).pipe(res);
 });

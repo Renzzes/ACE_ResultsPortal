@@ -84,6 +84,11 @@ export function downloadExpiryForGrant(grant: ResultGrant): Date {
   return new Date(Math.min(clock() + DOWNLOAD_TOKEN_TTL_MS, grant.expiresAt));
 }
 
+/** One unlock, one view: the grant ends the moment its document bytes are served. */
+export function consumeResultGrant(grantId: string): boolean {
+  return grants.delete(grantId);
+}
+
 export function revokeResultGrantsForSession(sessionPublicId: string): number {
   let revoked = 0;
   for (const [id, grant] of grants) {

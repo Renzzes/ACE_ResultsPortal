@@ -90,6 +90,8 @@ export function formatIdentityCaptureForReview(row: IdentityCaptureRow) {
           : "image_purged";
   return {
     id: row.id,
+    /** Same 8 characters the open document's watermark shows as "Ref". */
+    grantRef: row.grantId.slice(0, 8),
     patientHisId: row.patientHisId,
     resultId: row.resultId,
     resultLabel: row.resultLabel,

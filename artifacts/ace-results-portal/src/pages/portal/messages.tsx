@@ -36,6 +36,7 @@ import {
   beginPortalResultDownload,
   endPortalResultDownload,
   hasPortalResultGrant,
+  portalResultGrantRef,
   relockIfGrantRefused,
 } from "@/lib/portal-results-access";
 import { resultCategoryLabel } from "@/lib/patient-identity";
@@ -176,6 +177,7 @@ export default function PortalMessagesPage() {
         fileName: catalog?.originalFileName ?? attachment.originalFileName,
         title: catalog?.originalFileName ?? attachment.originalFileName,
         meta: resultCategoryLabel(catalog?.category ?? attachment.category),
+        grantRef: portalResultGrantRef(attachment.resultId),
       });
     } catch (err) {
       if (relockIfGrantRefused(err, attachment.resultId)) {
@@ -288,11 +290,7 @@ export default function PortalMessagesPage() {
   return (
     <PatientLayout title="MESSAGES" fill>
       {viewer ? (
-        <ResultFileViewer
-          viewer={viewer}
-          onClose={() => setViewer(null)}
-          onBackToResults={() => setViewer(null)}
-        />
+        <ResultFileViewer viewer={viewer} />
       ) : null}
       <div className="flex h-[calc(100dvh-7.25rem)] flex-col overflow-hidden rounded-2xl border border-[#DDE5E0] bg-white shadow-[0_4px_16px_rgb(21_61_43_/_0.05)] lg:h-full lg:min-h-0">
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[#DDE5E0] bg-[#F6F9F7] px-4 py-2">

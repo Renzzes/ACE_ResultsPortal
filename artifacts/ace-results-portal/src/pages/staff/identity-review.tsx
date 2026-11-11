@@ -97,7 +97,8 @@ function CaptureRecords() {
     <>
       <div className="flex h-full min-h-0 flex-col gap-4">
         <p className="st-muted text-sm">
-          Who was holding the device when a patient opened a result. Every search and every photo view is
+          Who was holding the device when a patient opened a result. A screenshot or photo of an open result
+          shows a Ref in its watermark; it matches the Ref column here. Every search and every photo view is
           recorded in the audit log.
         </p>
 
@@ -132,6 +133,7 @@ function CaptureRecords() {
               <thead className="sticky top-0 border-b border-[hsl(var(--st-border))] bg-[hsl(var(--st-cream))]">
                 <tr>
                   <th className="px-4 py-3 text-left font-medium text-muted-foreground">Opened</th>
+                  <th className="px-4 py-3 text-left font-medium text-muted-foreground">Ref</th>
                   <th className="px-4 py-3 text-left font-medium text-muted-foreground">Document</th>
                   <th className="px-4 py-3 text-left font-medium text-muted-foreground">Record</th>
                   <th className="px-4 py-3 text-left font-medium text-muted-foreground">Unlocked from</th>
@@ -143,6 +145,9 @@ function CaptureRecords() {
                 {rows.map((row) => (
                   <tr key={row.id} className="align-top">
                     <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">{when(row.unlockedAt)}</td>
+                    <td className="px-4 py-3 font-mono text-xs" title="Matches the Ref printed on the patient's screen">
+                      {row.grantRef}
+                    </td>
                     <td className="px-4 py-3">{row.resultLabel}</td>
                     <td className="px-4 py-3">
                       <span className={`rounded-full px-2 py-1 text-xs font-medium ${STATUS_STYLES[row.status]}`}>

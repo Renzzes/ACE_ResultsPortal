@@ -21,17 +21,20 @@ const PHOTO_MAX_BYTES = 400 * 1024;
 const JPEG_QUALITIES = [0.72, 0.55, 0.4];
 
 type Phase = "explain" | "starting" | "preview" | "review" | "uploading" | "unavailable";
+type Failure = Exclude<IdentityCaptureDeclineReason, "user_declined">;
 
-const UNAVAILABLE_MESSAGES: Record<Exclude<IdentityCaptureDeclineReason, "user_declined">, string> = {
+const UNAVAILABLE_MESSAGES: Record<Failure, string> = {
   insecure_context: "The camera only works on a secure (https) connection, so no photo can be taken here.",
   unsupported: "This browser cannot use a camera.",
-  permission_denied: "Camera access was not allowed. You can allow it in your browser settings next time.",
+  permission_denied: "Camera access was not allowed. Allow the camera for this site in your browser settings, then try again.",
   no_camera: "No camera was found on this device.",
   camera_error: "The camera could not be started.",
   upload_failed: "The photo could not be saved.",
 };
 
-function cameraFailureReason(err: unknown): IdentityCaptureDeclineReason {
+const RETRYABLE: ReadonlySet<Failure> = new Set(["permission_denied", "camera_error", "upload_failed"]);
+
+function cameraFailureReason(err: unknown): Failure {
   const name = err instanceof DOMException || err instanceof Error ? err.name : "";
   if (name === "NotAllowedError" || name === "SecurityError") return "permission_denied";
   if (name === "NotFoundError" || name === "OverconstrainedError" || name === "DevicesNotFoundError") return "no_camera";
@@ -59,8 +62,8 @@ async function photoFromVideo(video: HTMLVideoElement): Promise<Blob | null> {
 }
 
 /**
- * Asks for a photo of whoever is opening the result, once per unlock. Every path ends in
- * onDone(): declining, a missing camera or a failed upload is recorded and the result opens.
+ * The photo of whoever is opening the result, required before the document opens. Leaving
+ * without one records why (declined, no camera, upload failed) and keeps the document closed.
  */
 export function IdentityCaptureDialog({
   resultId,
@@ -69,10 +72,10 @@ export function IdentityCaptureDialog({
 }: {
   resultId: number;
   documentTitle: string | null;
-  onDone: () => void;
+  onDone: (captured: boolean) => void;
 }) {
   const [phase, setPhase] = useState<Phase>("explain");
-  const [failure, setFailure] = useState<Exclude<IdentityCaptureDeclineReason, "user_declined"> | null>(null);
+  const [failure, setFailure] = useState<Failure | null>(null);
   const [photo, setPhoto] = useState<Blob | null>(null);
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -108,25 +111,26 @@ export function IdentityCaptureDialog({
     }
   }, [phase]);
 
-  function finishWithout(reason: IdentityCaptureDeclineReason) {
+  function leaveWithoutPhoto(reason: IdentityCaptureDeclineReason) {
     finishedRef.current = true;
     stopCamera();
     void declineIdentityCapture(resultId, reason);
-    onDone();
+    onDone(false);
   }
 
   function handleOpenChange(open: boolean) {
     if (open || phase === "uploading") return;
-    finishWithout(failure ?? "user_declined");
+    leaveWithoutPhoto(failure ?? "user_declined");
   }
 
-  function showUnavailable(reason: Exclude<IdentityCaptureDeclineReason, "user_declined">) {
+  function showUnavailable(reason: Failure) {
     stopCamera();
     setFailure(reason);
     setPhase("unavailable");
   }
 
   async function startCamera() {
+    setFailure(null);
     if (!window.isSecureContext) {
       showUnavailable("insecure_context");
       return;
@@ -149,7 +153,7 @@ export function IdentityCaptureDialog({
       setPhase("preview");
     } catch (err) {
       if (finishedRef.current) return;
-      showUnavailable(cameraFailureReason(err) as Exclude<IdentityCaptureDeclineReason, "user_declined">);
+      showUnavailable(cameraFailureReason(err));
     }
   }
 
@@ -169,10 +173,19 @@ export function IdentityCaptureDialog({
     setPhase("uploading");
     if (await submitIdentityCapture(resultId, photo)) {
       finishedRef.current = true;
-      onDone();
+      onDone(true);
       return;
     }
-    showUnavailable("upload_failed");
+    setFailure("upload_failed");
+    setPhase("unavailable");
+  }
+
+  function retry() {
+    if (failure === "upload_failed" && photo) {
+      void usePhoto();
+      return;
+    }
+    void startCamera();
   }
 
   return (
@@ -181,13 +194,12 @@ export function IdentityCaptureDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-xl font-bold text-[#17221D]">
             <ShieldCheck className="h-5 w-5 text-[#2F7D4A]" />
-            Photo for your security record
+            Security photo required
           </DialogTitle>
           <DialogDescription>
-            {documentTitle ? `Before “${documentTitle}” opens: ` : ""}
-            ACE Medical Center Cebu keeps a photo of who opens each result, with the time and the
-            device it was opened from. It is not used for face recognition. You can skip this —
-            your result will still open.
+            {documentTitle ? `To open “${documentTitle}”, ` : "To open this result, "}
+            take a photo of yourself. ACE Medical Center Cebu keeps it with the time and the device the result was
+            opened from, to protect your medical records. It is not used for face recognition.
           </DialogDescription>
         </DialogHeader>
 
@@ -214,16 +226,16 @@ export function IdentityCaptureDialog({
 
         {phase === "unavailable" && failure ? (
           <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-950" role="status">
-            {UNAVAILABLE_MESSAGES[failure]} Your result will open without a photo, and the reason is noted
-            in your security record.
+            {UNAVAILABLE_MESSAGES[failure]} A photo is required to open results online. You can use a phone with a
+            camera, or visit ACE Medical Records for a copy.
           </p>
         ) : null}
 
         <DialogFooter className="gap-2 sm:gap-2">
           {phase === "explain" ? (
             <>
-              <Button type="button" variant="outline" onClick={() => finishWithout("user_declined")}>
-                Skip and open my result
+              <Button type="button" variant="outline" onClick={() => leaveWithoutPhoto("user_declined")}>
+                Cancel
               </Button>
               <Button type="button" onClick={() => void startCamera()}>
                 <Camera className="mr-1.5 h-4 w-4" /> Take photo
@@ -232,8 +244,8 @@ export function IdentityCaptureDialog({
           ) : null}
           {phase === "preview" ? (
             <>
-              <Button type="button" variant="outline" onClick={() => finishWithout("user_declined")}>
-                Skip
+              <Button type="button" variant="outline" onClick={() => leaveWithoutPhoto("user_declined")}>
+                Cancel
               </Button>
               <Button type="button" onClick={() => void takePhoto()}>
                 <Camera className="mr-1.5 h-4 w-4" /> Capture
@@ -263,9 +275,16 @@ export function IdentityCaptureDialog({
             </Button>
           ) : null}
           {phase === "unavailable" && failure ? (
-            <Button type="button" onClick={() => finishWithout(failure)}>
-              Continue to my result
-            </Button>
+            <>
+              <Button type="button" variant="outline" onClick={() => leaveWithoutPhoto(failure)}>
+                Close
+              </Button>
+              {RETRYABLE.has(failure) ? (
+                <Button type="button" onClick={retry}>
+                  <RotateCcw className="mr-1.5 h-4 w-4" /> Try again
+                </Button>
+              ) : null}
+            </>
           ) : null}
         </DialogFooter>
       </DialogContent>

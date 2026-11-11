@@ -1500,9 +1500,10 @@ paths:
                     type: string
                     enum: [requested, unavailable]
                     description: |
-                      `requested`: a pending accountability record was opened for this grant and the
-                      portal offers the camera step. `unavailable`: migration 031 or the evidence store
-                      is missing; the portal does not ask for a photo. Never blocks the unlock.
+                      Always `requested`: a pending accountability record was opened for this grant,
+                      and the document cannot be opened until a photo is captured for it. When the
+                      record cannot be opened (migration 031 or the evidence store missing) this
+                      endpoint answers 503 `IDENTITY_CAPTURE_UNAVAILABLE` and issues no grant.
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -1519,6 +1520,12 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+        "503":
+          description: "`IDENTITY_CAPTURE_UNAVAILABLE`: a security photo cannot be recorded, so no grant is issued"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /portal/results/lock:
     post:
@@ -1556,7 +1563,8 @@ paths:
         (`Content-Type: image/jpeg`), at most `IDENTITY_CAPTURE_MAX_BYTES` (default 512 KiB),
         verified by magic bytes. One per grant; at most 30 stored per patient per 24 hours.
         Stored AES-256-GCM encrypted under `IDENTITY_EVIDENCE_ROOT` with a random name.
-        Audited as `identity_capture`. Viewing the result never depends on this call.
+        Audited as `identity_capture`. Required: `GET /portal/results/{id}/download` refuses
+        (403 `CAPTURE_REQUIRED`) until this grant has a captured photo.
       security:
         - portalBearer: []
       parameters:
@@ -2239,8 +2247,9 @@ paths:
         "403":
           description: |
             `RESULTS_LOCKED` (no grant, or a grant for another patient, result or session),
-            `UNLOCK_EXPIRED` (the grant ended: time, sign-out, lock, or service restart),
-            or `ACCESS_CODE_EXPIRED`. The portal shows the access-code prompt again.
+            `UNLOCK_EXPIRED` (the grant ended: time, sign-out, lock, a completed view, or service
+            restart), `CAPTURE_REQUIRED` (no security photo captured for this grant), or
+            `ACCESS_CODE_EXPIRED`. The portal shows the access-code prompt again.
           content:
             application/json:
               schema:
@@ -2256,7 +2265,9 @@ paths:
       description: |
         No Bearer header. Download JWT `forType=portal` carrying the unlock grant id.
         Answers 401 `DOWNLOAD_TOKEN_INVALID` once that grant has ended, even inside the
-        token's own 5 minutes. Re-checks own patient + `released`. Does not expose storage paths.
+        token's own 5 minutes. **Single use:** serving the bytes ends the grant, so one unlock
+        (code + photo) allows one view. Re-checks own patient + `released`. Served
+        `Content-Disposition: inline` with no file name. Does not expose storage paths.
       security: []
       parameters:
         - name: token
@@ -2929,9 +2940,12 @@ paths:
                     type: array
                     items:
                       type: object
-                      required: [id, patientHisId, resultLabel, status, hasImage, unlockedAt, unlockIpAddress]
+                      required: [id, grantRef, patientHisId, resultLabel, status, hasImage, unlockedAt, unlockIpAddress]
                       properties:
                         id: { type: integer }
+                        grantRef:
+                          type: string
+                          description: First 8 characters of the grant id; printed as "Ref" in the open document's watermark.
                         patientHisId: { type: string }
                         resultId: { type: integer, nullable: true }
                         resultLabel: { type: string }

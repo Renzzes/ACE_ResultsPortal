@@ -711,6 +711,43 @@ The browser console's "Refused to apply style … MIME type text/html" in the sa
 tab left open across a deploy: its old page asked for an asset hash that no longer exists and
 the SPA fallback answered with `index.html`. A hard refresh (Ctrl+F5) clears it.
 
+## Photo required, one view per unlock, view-only full-screen viewer (2026-11-11 16:00)
+
+**Operator decision reversed.** Workstream 3 shipped "camera declined → log and still show the
+result". On 2026-11-11 the operator decided the photo is a **requirement**: no photo, no
+document. Consequence, accepted by the operator: a patient without a working camera, or who
+refuses camera access, cannot open results online and must get them from Medical Records.
+
+- **Server-enforced, not just hidden in the UI.** `POST /portal/verify` refuses (503
+  `IDENTITY_CAPTURE_UNAVAILABLE`, before the code is compared) when a photo cannot be recorded,
+  and revokes the grant if the pending record cannot be written. `GET
+  /portal/results/{id}/download` answers 403 `CAPTURE_REQUIRED` unless the grant's
+  `identity_captures` row is `captured`. Declines are still recorded with their reason.
+- **One unlock, one view.** `GET /portal/file/{token}` ends the grant as it serves the bytes
+  (`consumeResultGrant`), and serves them `Content-Disposition: inline` with no file name. Closing
+  the viewer (or pressing Back) drops the grant on the client and on the server and brings back
+  the access-code prompt; the next open needs the code and a new photo.
+- **Viewer.** The old viewer put the PDF in an `<iframe>`; Android Chrome cannot show PDFs inline
+  and showed an "Open" link instead (the user's screenshot). The new viewer fetches the bytes
+  once and draws the pages itself with PDF.js (already a dependency, `loadPdfjs` shared with the
+  staff viewer), full screen, with zoom and **Close only** — no Open, no Save, no link to hand to
+  another app. Long-press, right-click, drag and printing are blocked (`print:hidden`).
+- **Screenshots cannot be blocked from a web page** (Android's screenshot block exists only for
+  native apps). Mitigation, forensic: every page has a watermark **burned into the pixels**:
+  patient name, HIS ID, date/time opened, `Ref <first 8 of grant id>`, "Confidential". The same
+  Ref is shown in Identity review next to that unlock's photo, IP, device and times, so a leaked
+  screenshot or photo of the screen leads to the exact unlock. The document is also covered
+  while the app is in the background or loses focus, and on PrintScreen / Ctrl+P / Ctrl+S.
+- Tests: `test-identity-capture` (11) now proves the photo is required on the server and that
+  the viewer is view-only, watermarked and locks on close; `test-result-reveal-grants` (8) proves
+  a second read with the same unlock is refused and needs the code again.
+
+**Working-copy incident, same session.** At 15:49:11–14 34 files in this clone were rewritten
+by something other than this agent (partial undo of committed work; `lib/auth.ts` left
+uncompilable). The state was saved to
+`E:\ACERPTS\backup\ae-candidate-uncommitted-20261111-155341\` and, on the operator's
+instruction, all files were restored to `22cbd4d` before this change was made.
+
 ---
 
 ## Consolidated operator runbook (all four workstreams)

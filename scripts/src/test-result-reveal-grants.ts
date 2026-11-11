@@ -136,10 +136,12 @@ before(async () => {
   });
 
   app.get("/api/portal/file/:token", (req, res) => {
-    if (!access.authorizePortalFileToken(req.params.token)) {
+    const authorized = access.authorizePortalFileToken(req.params.token);
+    if (!authorized) {
       res.status(401).json({ error: access.DOWNLOAD_TOKEN_INVALID_ERROR, code: "DOWNLOAD_TOKEN_INVALID" });
       return;
     }
+    grants.consumeResultGrant(authorized.grant.grantId);
     res.type("application/pdf").send(FILE_BYTES);
   });
 
@@ -164,7 +166,23 @@ async function readDocument(): Promise<Buffer> {
   return Buffer.from(await res.arrayBuffer());
 }
 
-test("B1. unlock → read → grant expiry → re-prompt → read", async () => {
+async function expectRefused(code: string): Promise<void> {
+  await assert.rejects(apiClient.getPortalResultDownloadUrl(RESULT_ID), (err: unknown) => {
+    assert.ok(err instanceof apiClient.ApiError);
+    assert.equal(err.status, 403);
+    assert.equal((err.data as { code: string }).code, code);
+    // Re-prompt: the page drops the grant and shows the code prompt with a reason.
+    assert.equal(client.relockIfGrantRefused(err, RESULT_ID), true);
+    return true;
+  });
+  assert.equal(client.hasPortalResultGrant(RESULT_ID), false);
+  assert.match(
+    client.portalResultLockNotice(client.takePortalResultLockReason(RESULT_ID)) ?? "",
+    /Enter the access code again/,
+  );
+}
+
+test("B1. unlock → read once → re-prompt → read; grant expiry also re-prompts", async () => {
   let now = Date.now();
   grants.setResultGrantClock(() => now);
 
@@ -175,28 +193,18 @@ test("B1. unlock → read → grant expiry → re-prompt → read", async () => 
   assert.ok(!held.token.includes(ACCESS_CODE));
   assert.ok(held.expiresAt - Date.now() <= auth.PORTAL_RESULT_UNLOCK_TTL_MS);
 
-  // Read.
+  // Read once. Serving the bytes ends the grant: a second view needs a new unlock.
   assert.deepEqual(await readDocument(), FILE_BYTES);
-  const { url: earlierFileUrl } = await apiClient.getPortalResultDownloadUrl(RESULT_ID);
+  await expectRefused("UNLOCK_EXPIRED");
 
-  // The grant's 15 minutes pass on the server.
+  // The patient types the code again; a URL is minted, then the 15 minutes pass on the server.
+  assert.equal((await client.unlockPortalResult(RESULT_ID, ACCESS_CODE)).ok, true);
+  const { url: earlierFileUrl } = await apiClient.getPortalResultDownloadUrl(RESULT_ID);
   now += auth.PORTAL_RESULT_UNLOCK_TTL_MS + 1000;
-  await assert.rejects(apiClient.getPortalResultDownloadUrl(RESULT_ID), (err: unknown) => {
-    assert.ok(err instanceof apiClient.ApiError);
-    assert.equal(err.status, 403);
-    assert.equal((err.data as { code: string }).code, "UNLOCK_EXPIRED");
-    // Re-prompt: the page drops the grant and shows the code prompt with a reason.
-    assert.equal(client.relockIfGrantRefused(err, RESULT_ID), true);
-    return true;
-  });
-  assert.equal(client.hasPortalResultGrant(RESULT_ID), false);
-  assert.match(
-    client.portalResultLockNotice(client.takePortalResultLockReason(RESULT_ID)) ?? "",
-    /15-minute access to this document has ended/,
-  );
+  await expectRefused("UNLOCK_EXPIRED");
   assert.equal((await fetch(earlierFileUrl)).status, 401, "a bearer URL never outlives its grant");
 
-  // The patient types the code again; reading works.
+  // And again: reading works.
   assert.equal((await client.unlockPortalResult(RESULT_ID, ACCESS_CODE)).ok, true);
   assert.deepEqual(await readDocument(), FILE_BYTES);
 
@@ -296,9 +304,17 @@ test("C. routes/portal.ts uses exactly these functions, and the code is compared
   assert.match(download, /downloadExpiryForGrant\(access\.grant\)/);
   assert.match(download, /signPortalDownloadToken\(/);
 
+  assert.ok(
+    download.indexOf("identityCapturesRepo.findByGrantId(") < download.indexOf("patientsRepo.findPatientById("),
+    "no document without the security photo for this unlock",
+  );
+  assert.match(download, /capture\?\.status !== "captured"/);
+
   const fileStart = portal.indexOf('router.get("/portal/file/:token"');
-  const file = portal.slice(fileStart, fileStart + 800);
+  const file = portal.slice(fileStart, portal.indexOf('router.post("/portal/change-password"', fileStart));
   assert.match(file, /authorizePortalFileToken\(token\)/);
+  assert.ok(file.indexOf("consumeResultGrant(") < file.indexOf("createReadStream("), "one unlock, one view");
+  assert.doesNotMatch(file, /filename=/, "no file name offered to save under");
 
   const logout = portal.slice(portal.indexOf('router.post("/portal/logout"'));
   assert.match(logout, /revokeResultGrantsForSession\(sid\)/);

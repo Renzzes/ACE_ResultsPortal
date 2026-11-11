@@ -17,7 +17,7 @@ type Pdfjs = typeof import("pdfjs-dist");
 
 let pdfjsLoader: Promise<Pdfjs> | null = null;
 
-async function loadPdfjs(): Promise<Pdfjs> {
+export async function loadPdfjs(): Promise<Pdfjs> {
   if (!pdfjsLoader) {
     pdfjsLoader = (async () => {
       const pdfjs = await import("pdfjs-dist");
