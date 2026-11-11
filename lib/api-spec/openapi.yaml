@@ -1242,15 +1242,76 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /portal/registration/identity-documents:
+    post:
+      operationId: uploadPortalRegistrationIdentityDocuments
+      tags: [patient-portal]
+      summary: Upload the front and back of a government ID during registration
+      description: |
+        Public, rate limited (10 / 15 minutes). Authorised by the registration token from
+        `POST /portal/verify-identity` in `X-Registration-Token`, checked before the body is read.
+        Allowed for a new registration, an activation, or a re-submission after a rejection;
+        an already-registered account otherwise gets 409. Exactly two parts, `front` and
+        `back`, JPEG or PNG by extension, declared type and magic bytes, each at most
+        `IDENTITY_DOCUMENT_MAX_BYTES` (default 2 MiB). Held in memory, encrypted
+        (AES-256-GCM) under `IDENTITY_DOCUMENT_ROOT` with random names; an earlier pending
+        upload is replaced. At most 5 submissions per Hospital Patient ID per 24 hours.
+        Audited as `identity_document_upload`. Never served back to the patient.
+      security: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [front, back]
+              properties:
+                front: { type: string, format: binary }
+                back: { type: string, format: binary }
+      responses:
+        "201":
+          description: Submission stored, waiting for review
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [submissionId, status, resubmission]
+                properties:
+                  submissionId: { type: string }
+                  status: { type: string, enum: [pending] }
+                  resubmission: { type: boolean }
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: Already registered and not rejected
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          description: "`IDENTITY_DOCUMENTS_UNAVAILABLE` (migration 032 or document store missing)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /portal/register:
     post:
       operationId: registerPortalPatient
       tags: [patient-portal]
       summary: Create patient portal account after HIS verification
       description: |
-        Public. Rate limited (10 / 15 minutes â†’ 429). Step 2 of registration: requires a valid registration token
+        Public. Rate limited (10 / 15 minutes â†’ 429). Step 3 of registration: requires a valid registration token
         from verify-identity plus patient-supplied email and password. Creates dbo.patients with HIS demographics and returns a
         one-time access code for viewing results. Email is stored for portal recovery only (not from LiveDB_ACE).
+        Requires a complete pending ID submission (front and back) uploaded with the same token's Hospital
+        Patient ID; otherwise 409 `IDENTITY_DOCUMENTS_REQUIRED`. Without migration 032 answers 503
+        `IDENTITY_DOCUMENTS_UNAVAILABLE`. The new account cannot sign in until Medical Records approves
+        the ID (`POST /portal/login` answers 403 `IDENTITY_REVIEW_PENDING` / `IDENTITY_REVIEW_REJECTED`).
       security: []
       requestBody:
         required: true
@@ -2911,6 +2972,117 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+
+  /identity-documents:
+    get:
+      operationId: listIdentityDocumentSubmissions
+      tags: [identity-review]
+      summary: ID review queue (staff)
+      description: |
+        `super_admin` and `medical_records` only (403 audited for other staff, 401 for patient
+        tokens). `status=pending` (default): submissions whose portal account exists, oldest
+        first. `status=reviewed`: recent approvals and rejections. Audited as `view`
+        (`identity_document_queue`). Without migration 032: `{ status: "unavailable" }`.
+      security:
+        - staffBearer: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema: { type: string, enum: [pending, reviewed] }
+      responses:
+        "200":
+          description: Submissions (front and back grouped)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, submissions]
+                properties:
+                  status: { type: string, enum: [ok, unavailable] }
+                  submissions:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/IdentityDocumentSubmission"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /identity-documents/{id}/image-url:
+    get:
+      operationId: getIdentityDocumentImageUrl
+      tags: [identity-review]
+      summary: 60-second signed URL for one ID image (staff)
+      description: Reviewer roles only. Audited as `view` (`identity_document_image_view`). 404 once deleted.
+      security:
+        - staffBearer: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Signed image URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DownloadUrlResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /identity-documents/submissions/{submissionId}/review:
+    post:
+      operationId: reviewIdentityDocumentSubmission
+      tags: [identity-review]
+      summary: Approve or reject a registrant's ID (both sides)
+      description: |
+        Reviewer roles only. A rejection needs a 3–500 character reason, shown to the patient at
+        sign-in. Records reviewer id, name and time; audited as `identity_document_review`.
+        Approved images are deleted after `IDENTITY_DOCUMENT_APPROVED_RETENTION_HOURS`
+        (default 24), rejected after `IDENTITY_DOCUMENT_REJECTED_RETENTION_DAYS` (default 7);
+        the SHA-256, verdict, reviewer and times are kept. 409 when already decided or replaced.
+      security:
+        - staffBearer: []
+      parameters:
+        - name: submissionId
+          in: path
+          required: true
+          schema: { type: string, pattern: "^[A-Za-z0-9_-]{22}$" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [approve, reject] }
+                reason: { type: string, maxLength: 500 }
+      responses:
+        "200":
+          description: The reviewed submission
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IdentityDocumentSubmission"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          description: Already reviewed, replaced, or not registered yet
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /identity-evidence/{token}:
     get:
@@ -5009,7 +5181,42 @@ components:
           type: boolean
         registrationToken:
           type: string
-          description: Short-lived token for step 2 registration (new accounts only)
+          description: |
+            Short-lived token for the ID upload and account steps (new accounts, activations,
+            and ID re-submission after a rejection).
+        needsIdentityResubmission:
+          type: boolean
+          description: |
+            The account exists but its last ID submission was rejected. The portal goes straight
+            to `POST /portal/registration/identity-documents` with `registrationToken`; no new
+            account is created.
+
+    IdentityDocumentSubmission:
+      type: object
+      required: [submissionId, patientHisId, status, submittedAt, submittedIpAddress, sides]
+      properties:
+        submissionId: { type: string }
+        patientHisId: { type: string }
+        patientId: { type: integer, nullable: true }
+        status: { type: string, enum: [pending, approved, rejected, superseded, expired] }
+        reviewReason: { type: string, nullable: true }
+        reviewedByName: { type: string, nullable: true }
+        reviewedAt: { type: string, format: date-time, nullable: true }
+        submittedAt: { type: string, format: date-time }
+        submittedIpAddress: { type: string }
+        submittedUserAgent: { type: string, nullable: true }
+        imagesDeletedAt: { type: string, format: date-time, nullable: true }
+        sides:
+          type: array
+          items:
+            type: object
+            required: [id, side, sha256, sizeBytes, hasImage]
+            properties:
+              id: { type: integer }
+              side: { type: string, enum: [front, back] }
+              sha256: { type: string }
+              sizeBytes: { type: integer }
+              hasImage: { type: boolean }
 
     PortalAccountRegistration:
       type: object
@@ -5388,7 +5595,7 @@ components:
           type: integer
         action:
           type: string
-          enum: [login, logout, upload, edit, delete, view, download, access_denied, access_code_regen, identity_capture, identity_capture_declined]
+          enum: [login, logout, upload, edit, delete, view, download, access_denied, access_code_regen, identity_capture, identity_capture_declined, identity_document_upload, identity_document_review]
         userId:
           type: ["integer", "null"]
         userName:

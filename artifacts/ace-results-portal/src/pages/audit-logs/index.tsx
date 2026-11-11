@@ -20,6 +20,8 @@ const ACTION_STYLES: Record<string, string> = {
   access_code_regen: "bg-orange-100 text-orange-800",
   identity_capture: "bg-emerald-100 text-emerald-800",
   identity_capture_declined: "bg-amber-100 text-amber-900",
+  identity_document_upload: "bg-sky-100 text-sky-800",
+  identity_document_review: "bg-indigo-100 text-indigo-800",
 };
 
 const ACTION_LABELS: Record<string, string> = {
@@ -27,11 +29,12 @@ const ACTION_LABELS: Record<string, string> = {
   delete: "Delete", view: "View", download: "Download",
   access_denied: "Access Denied", access_code_regen: "Code Regen",
   identity_capture: "Result-open Photo", identity_capture_declined: "Photo Declined",
+  identity_document_upload: "ID Uploaded", identity_document_review: "ID Reviewed",
 };
 
 const ACTIONS = [
   "login", "logout", "upload", "edit", "delete", "view", "download", "access_denied", "access_code_regen",
-  "identity_capture", "identity_capture_declined",
+  "identity_capture", "identity_capture_declined", "identity_document_upload", "identity_document_review",
 ];
 
 export default function AuditLogsPage() {

@@ -508,8 +508,15 @@ export interface PortalIdentityVerification {
 export interface PortalIdentityVerificationResult {
   verified: true;
   isNewPortalAccount: boolean;
-  /** Short-lived token for step 2 registration (new accounts only) */
+  /** Short-lived token for the ID upload and account steps (new accounts, activations,
+and ID re-submission after a rejection).
+ */
   registrationToken?: string;
+  /** The account exists but its last ID submission was rejected. The portal goes straight
+to `POST /portal/registration/identity-documents` with `registrationToken`; no new
+account is created.
+ */
+  needsIdentityResubmission?: boolean;
 }
 
 export interface PortalAccountRegistration {
@@ -785,6 +792,8 @@ export const AuditLogAction = {
   access_code_regen: 'access_code_regen',
   identity_capture: 'identity_capture',
   identity_capture_declined: 'identity_capture_declined',
+  identity_document_upload: 'identity_document_upload',
+  identity_document_review: 'identity_document_review',
 } as const;
 
 export interface AuditLog {

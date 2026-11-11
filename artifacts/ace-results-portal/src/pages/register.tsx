@@ -11,6 +11,7 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { copyText } from "@/lib/copy-text";
+import { IdDocumentStep, uploadIdDocuments } from "@/components/portal/id-document-step";
 
 const fieldClass =
   "h-12 w-full rounded-md border-gray-200 bg-white text-[15px] placeholder:text-gray-400 focus-visible:ring-[#97ab96]";
@@ -49,7 +50,7 @@ const emailSchema = z
 type VerifyValues = z.infer<typeof verifySchema>;
 type EmailValues = z.infer<typeof emailSchema>;
 
-type Step = "verify" | "email" | "existing" | "created";
+type Step = "verify" | "identity" | "email" | "existing" | "created" | "resubmitted";
 
 function readError(data: Record<string, unknown>, fallback: string): string {
   if (typeof data.error === "string") return data.error;
@@ -133,17 +134,27 @@ export function RegisterDialog({
 
       if (data.isNewPortalAccount === true && typeof data.registrationToken === "string") {
         setRegistrationToken(data.registrationToken);
-        setStep("email");
+        setStep("identity");
         toast({ title: "Patient Record Verified" });
         return;
       }
 
       if (data.needsPortalActivation === true && typeof data.registrationToken === "string") {
         setRegistrationToken(data.registrationToken);
-        setStep("email");
+        setStep("identity");
         toast({
           title: "Activate your portal account",
-          description: "Create a login password for your existing hospital record.",
+          description: "Add a photo of your ID, then create a login password for your existing hospital record.",
+        });
+        return;
+      }
+
+      if (data.needsIdentityResubmission === true && typeof data.registrationToken === "string") {
+        setRegistrationToken(data.registrationToken);
+        setStep("identity");
+        toast({
+          title: "Submit your ID again",
+          description: "Your previous ID photo was not accepted. Add a new photo of the front and back.",
         });
         return;
       }
@@ -155,6 +166,27 @@ export function RegisterDialog({
     } finally {
       setBusy(false);
     }
+  }
+
+  async function onIdentitySubmit(front: File, back: File) {
+    if (!registrationToken) {
+      setError("Registration verification has expired. Please verify your hospital record again.");
+      setStep("verify");
+      return;
+    }
+    setError(null);
+    setBusy(true);
+    const outcome = await uploadIdDocuments(registrationToken, front, back);
+    setBusy(false);
+    if (!outcome.ok) {
+      setError(outcome.error);
+      if (outcome.status === 401) {
+        setRegistrationToken(null);
+        setStep("verify");
+      }
+      return;
+    }
+    setStep(outcome.resubmission ? "resubmitted" : "email");
   }
 
   async function onEmailSubmit(values: EmailValues) {
@@ -186,7 +218,9 @@ export function RegisterDialog({
       }
       if (response.status === 409) {
         setError(readError(data, "Unable to create account."));
-        if (typeof data.error === "string" && data.error.includes("already registered")) {
+        if (data.code === "IDENTITY_DOCUMENTS_REQUIRED") {
+          setStep("identity");
+        } else if (typeof data.error === "string" && data.error.includes("already registered")) {
           setStep("existing");
         }
         return;
@@ -302,6 +336,43 @@ export function RegisterDialog({
           </>
         )}
 
+        {step === "identity" && (
+          <>
+            <DialogHeader>
+              <DialogTitle className="text-2xl font-bold tracking-tight text-gray-900 sm:text-[28px]">
+                Add Your Valid ID
+              </DialogTitle>
+              <DialogDescription>
+                Take a photo of the front and back of a government-issued ID. ACE Medical Records checks it
+                before your portal account can be used.
+              </DialogDescription>
+            </DialogHeader>
+            <IdDocumentStep busy={busy} onSubmit={(front, back) => void onIdentitySubmit(front, back)} onError={setError} />
+            {error && (
+              <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>
+            )}
+          </>
+        )}
+
+        {step === "resubmitted" && (
+          <div className="space-y-4">
+            <DialogHeader>
+              <DialogTitle className="text-2xl font-bold tracking-tight text-gray-900 sm:text-[28px]">
+                ID Submitted
+              </DialogTitle>
+            </DialogHeader>
+            <div className="rounded-xl border border-[#DDE5E0] bg-[#F6F9F7] px-4 py-3">
+              <p className="text-[15px] font-semibold text-[#153D2B]">Your new ID photos were received.</p>
+              <p className="mt-1 text-sm text-[#64706A]">
+                ACE Medical Records will review them. You can sign in with your existing password once they are approved.
+              </p>
+            </div>
+            <Button type="button" className="h-12 w-full" onClick={() => handleOpenChange(false)}>
+              Close
+            </Button>
+          </div>
+        )}
+
         {step === "email" && (
           <>
             <DialogHeader>
@@ -378,7 +449,7 @@ export function RegisterDialog({
                   <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>
                 )}
                 <div className="flex gap-2">
-                  <Button type="button" variant="outline" className="h-12 flex-1" onClick={() => setStep("verify")} disabled={busy}>
+                  <Button type="button" variant="outline" className="h-12 flex-1" onClick={() => setStep("identity")} disabled={busy}>
                     Back
                   </Button>
                   <Button type="submit" className="h-12 flex-1" disabled={!emailForm.formState.isValid || busy}>
@@ -424,6 +495,9 @@ export function RegisterDialog({
                 {accessCode
                   ? "Your Patient Portal account has been created."
                   : "Sign in with your Hospital Patient ID, last name, and the password you just created."}
+              </p>
+              <p className="mt-2 text-sm font-medium text-[#153D2B]">
+                ACE Medical Records will review your ID. You can sign in once it is approved.
               </p>
             </div>
             {accessCode && (

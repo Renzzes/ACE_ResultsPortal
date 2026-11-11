@@ -79,6 +79,7 @@
     "test-client-ip-integrity": "tsx --test ./src/test-client-ip-integrity.ts",
     "test-result-reveal-grants": "tsx --test ./src/test-result-reveal-grants.ts",
     "test-identity-capture": "tsx --test ./src/test-identity-capture.ts",
+    "test-identity-documents": "tsx --test ./src/test-identity-documents.ts",
     "inspect-shanscheduler": "tsx ./src/inspect-shanscheduler-schema.ts",
     "inspect-livedb": "tsx ./src/inspect-livedb-schema.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.tests.json --noEmit",

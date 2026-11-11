@@ -31,6 +31,39 @@ export function fetchIdentityCaptureImageUrl(id: number) {
   return customFetch<{ url: string; expiresAt: string }>(`/api/identity-captures/${id}/image-url`);
 }
 
+export type IdentityDocumentSubmission = {
+  submissionId: string;
+  patientHisId: string;
+  patientId: number | null;
+  status: "pending" | "approved" | "rejected" | "superseded" | "expired";
+  reviewReason: string | null;
+  reviewedByName: string | null;
+  reviewedAt: string | null;
+  submittedAt: string;
+  submittedIpAddress: string;
+  submittedUserAgent: string | null;
+  imagesDeletedAt: string | null;
+  sides: Array<{ id: number; side: "front" | "back"; sha256: string; sizeBytes: number; hasImage: boolean }>;
+};
+
+export function fetchIdentityDocuments(status: "pending" | "reviewed") {
+  return customFetch<{ status: "ok" | "unavailable"; submissions: IdentityDocumentSubmission[] }>(
+    `/api/identity-documents?status=${status}`,
+  );
+}
+
+export function fetchIdentityDocumentImageUrl(id: number) {
+  return customFetch<{ url: string; expiresAt: string }>(`/api/identity-documents/${id}/image-url`);
+}
+
+export function reviewIdentityDocuments(submissionId: string, decision: "approve" | "reject", reason: string) {
+  return customFetch<IdentityDocumentSubmission>(`/api/identity-documents/submissions/${submissionId}/review`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ decision, reason }),
+  });
+}
+
 export const DECLINE_REASON_LABELS: Record<string, string> = {
   user_declined: "Patient skipped the photo",
   permission_denied: "Camera permission denied",

@@ -5,6 +5,8 @@ import {
   authSessionsRepo,
   hospitalPatientsRepo,
   identityCapturesRepo,
+  identityDocumentsRepo,
+  withTransaction,
   notificationsRepo,
   patientsRepo,
   prescriptionsRepo,
@@ -22,6 +24,9 @@ import { requirePortalAuth } from "../middlewares/auth";
 import {
   signPortalToken,
   signPortalDownloadToken,
+  signRegistrationToken,
+  verifyRegistrationToken,
+  generateResultGrantId,
   compareAccessCode,
   comparePassword,
   hashPassword,
@@ -89,6 +94,15 @@ import {
   parseDeclineReason,
 } from "../lib/identity-capture";
 import { imageTypeFromMagic } from "../lib/sealed-evidence-store";
+import {
+  IDENTITY_DOCUMENT_DAILY_SUBMISSIONS,
+  completePendingSubmission,
+  identityDocumentMaxBytes,
+  identityDocumentStore,
+  identityDocumentUpload,
+  identityLoginDecision,
+} from "../lib/identity-documents";
+import multer from "multer";
 import {
   isValidRecipientEmail,
   normalizeRecipientEmail,
@@ -266,14 +280,168 @@ router.post("/portal/verify-identity", identityVerifyLimiter, async (req, res): 
     return;
   }
 
+  const latestId = (await identityDocumentsRepo.schemaReady())
+    ? await identityDocumentsRepo.latestDecisiveSubmission(result.patientHisId)
+    : [];
+  if (latestId[0]?.reviewStatus === "rejected") {
+    res.json({
+      verified: true,
+      isNewPortalAccount: false,
+      needsIdentityResubmission: true,
+      registrationToken: signRegistrationToken({ patientHisId: result.patientHisId }),
+    });
+    return;
+  }
+
   res.json({
     verified: true,
     isNewPortalAccount: false,
   });
 });
 
+const identityDocumentLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  message: { error: "Too many attempts. Try again later.", reason: "RATE_LIMITED" },
+});
+
+const REGISTRATION_EXPIRED_ERROR = "Registration verification has expired. Please verify your hospital record again.";
+const IDENTITY_DOCUMENTS_UNAVAILABLE = {
+  error: "Portal registration is temporarily unavailable. Please try again later or visit ACE Medical Records.",
+  code: "IDENTITY_DOCUMENTS_UNAVAILABLE",
+};
+
+function idDocumentBody(req: Request, res: Response, next: NextFunction): void {
+  const maxBytes = identityDocumentMaxBytes();
+  identityDocumentUpload()(req, res, (err?: unknown) => {
+    if (err) {
+      const tooLarge = err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE";
+      res.status(400).json({
+        error: tooLarge
+          ? `Each ID photo must be at most ${maxBytes} bytes.`
+          : "Upload one JPEG or PNG photo for the front and one for the back of your ID.",
+        code: "INVALID_ID_DOCUMENT",
+      });
+      return;
+    }
+    next();
+  });
+}
+
 /**
- * Step 2: Create portal account after HIS verification (registration token + patient email).
+ * Registration step 2: the front and back of a government ID. Authorised by the registration
+ * token from verify-identity (header X-Registration-Token), checked before the body is read.
+ * Allowed for a new registration, an activation, or a re-submission after a rejection.
+ */
+router.post(
+  "/portal/registration/identity-documents",
+  identityDocumentLimiter,
+  async (req, res, next): Promise<void> => {
+    const header = req.headers["x-registration-token"];
+    const claims = typeof header === "string" ? verifyRegistrationToken(header.trim()) : null;
+    if (!claims) {
+      res.status(401).json({ error: REGISTRATION_EXPIRED_ERROR });
+      return;
+    }
+    try {
+      if (!(await identityDocumentsRepo.schemaReady())) throw new Error("patient_identity_documents missing");
+      identityDocumentStore.root();
+    } catch (err) {
+      logger.error({ err }, "identity_documents_unavailable");
+      res.status(503).json(IDENTITY_DOCUMENTS_UNAVAILABLE);
+      return;
+    }
+    const existing = await patientsRepo.findPatientByHisId(claims.patientHisId);
+    if (existing?.portalUserId != null) {
+      const latest = await identityDocumentsRepo.latestDecisiveSubmission(claims.patientHisId);
+      if (latest[0]?.reviewStatus !== "rejected") {
+        res.status(409).json({ error: "Your hospital record is already registered." });
+        return;
+      }
+    }
+    const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    if ((await identityDocumentsRepo.countSubmittedSince(claims.patientHisId, since)) >= IDENTITY_DOCUMENT_DAILY_SUBMISSIONS) {
+      res.status(429).json({ error: "Too many ID uploads today. Try again tomorrow or visit ACE Medical Records." });
+      return;
+    }
+    res.locals.registration = { patientHisId: claims.patientHisId, existing: existing ?? null };
+    next();
+  },
+  idDocumentBody,
+  async (req, res): Promise<void> => {
+    const { patientHisId, existing } = res.locals.registration as {
+      patientHisId: string;
+      existing: { id: number; portalUserId: number | null } | null;
+    };
+    const files = req.files as Record<string, Express.Multer.File[]> | undefined;
+    const sides = (["front", "back"] as const).map((side) => ({ side, file: files?.[side]?.[0] }));
+    for (const { side, file } of sides) {
+      const type = file ? imageTypeFromMagic(file.buffer) : null;
+      if (!file || !type || (type === "jpeg") !== (file.mimetype === "image/jpeg")) {
+        res.status(400).json({ error: `Add a JPEG or PNG photo of the ${side} of your ID.`, code: "INVALID_ID_DOCUMENT" });
+        return;
+      }
+    }
+
+    const stored: Array<{ side: "front" | "back"; contentType: "image/jpeg" | "image/png"; fileKey: string; sha256: string; sizeBytes: number }> = [];
+    const submissionId = generateResultGrantId();
+    let superseded: Array<{ fileKey: string | null }> = [];
+    try {
+      for (const { side, file } of sides) {
+        const saved = identityDocumentStore.store(file!.buffer);
+        stored.push({ side, contentType: file!.mimetype as "image/jpeg" | "image/png", ...saved });
+      }
+      superseded = await withTransaction(async (tx) => {
+        const previous = await identityDocumentsRepo.supersedePending(patientHisId, tx);
+        for (const doc of stored) {
+          await identityDocumentsRepo.insertDocument(
+            {
+              submissionId,
+              patientHisId,
+              patientId: existing?.id ?? null,
+              side: doc.side,
+              contentType: doc.contentType,
+              sha256: doc.sha256,
+              sizeBytes: doc.sizeBytes,
+              fileKey: doc.fileKey,
+              ipAddress: clientIp(req),
+              userAgent: clientUserAgent(req),
+            },
+            tx,
+          );
+        }
+        return previous;
+      });
+    } catch (err) {
+      for (const doc of stored) identityDocumentStore.remove(doc.fileKey);
+      logger.error({ err }, "identity_document_store_failed");
+      res.status(503).json(IDENTITY_DOCUMENTS_UNAVAILABLE);
+      return;
+    }
+    for (const old of superseded) {
+      if (old.fileKey) identityDocumentStore.remove(old.fileKey);
+    }
+
+    await logAudit({
+      action: "identity_document_upload",
+      req,
+      userId: existing?.portalUserId ?? null,
+      patientHisId,
+      details: JSON.stringify({
+        source: "ACE_ResultsPortal",
+        operation: "registration_id_documents",
+        submissionId,
+        resubmission: existing?.portalUserId != null,
+        sides: stored.map((doc) => ({ side: doc.side, sha256: doc.sha256, sizeBytes: doc.sizeBytes })),
+      }),
+    });
+    res.status(201).json({ submissionId, status: "pending", resubmission: existing?.portalUserId != null });
+  },
+);
+
+/**
+ * Step 3: Create portal account after HIS verification (registration token + patient email).
+ * Requires both sides of a government ID uploaded with the same registration token's HIS id.
  */
 router.post("/portal/register", identityVerifyLimiter, async (req, res): Promise<void> => {
   const parsed = parseRegisterPortalAccountBody(req.body);
@@ -282,7 +450,31 @@ router.post("/portal/register", identityVerifyLimiter, async (req, res): Promise
     return;
   }
 
+  const registration = verifyRegistrationToken(parsed.registrationToken);
+  let idSubmissionId: string | null = null;
+  if (registration) {
+    if (!(await identityDocumentsRepo.schemaReady())) {
+      res.status(503).json(IDENTITY_DOCUMENTS_UNAVAILABLE);
+      return;
+    }
+    idSubmissionId = completePendingSubmission(
+      await identityDocumentsRepo.latestDecisiveSubmission(registration.patientHisId),
+    );
+    if (!idSubmissionId) {
+      res.status(409).json({
+        error: "Add a photo of the front and back of your ID before creating your account.",
+        code: "IDENTITY_DOCUMENTS_REQUIRED",
+      });
+      return;
+    }
+  }
+
   const result = await registerPortalAccount(parsed);
+  if (result.ok && idSubmissionId) {
+    await identityDocumentsRepo
+      .linkPatient(idSubmissionId, result.patient.id)
+      .catch((err: unknown) => logger.error({ err, idSubmissionId }, "identity_document_link_failed"));
+  }
 
   if (!result.ok) {
     await logAuditBestEffort({
@@ -759,6 +951,23 @@ router.post("/portal/login", portalLimiter, async (req, res): Promise<void> => {
   if (isTemporaryPasswordExpired(portalAccount.user)) {
     await deny();
     return;
+  }
+
+  if (await identityDocumentsRepo.schemaReady()) {
+    const gate = identityLoginDecision(
+      await identityDocumentsRepo.latestDecisiveSubmission(resolved.patient.patientHisId),
+    );
+    if (!gate.allowed) {
+      await logAuditBestEffort({
+        action: "access_denied",
+        req,
+        userId: portalAccount.user.id,
+        patientHisId: resolved.patient.patientHisId,
+        details: JSON.stringify({ source: "ACE_ResultsPortal", operation: "portal_login", result: gate.code }),
+      });
+      res.status(403).json({ error: gate.error, code: gate.code });
+      return;
+    }
   }
 
   await usersRepo.recordSuccessfulLogin(portalAccount.user.id);

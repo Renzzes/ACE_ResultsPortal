@@ -18,6 +18,8 @@ const ACTIONS = [
   { value: "access_code_regen", label: "Code regen" },
   { value: "identity_capture", label: "Result-open photo" },
   { value: "identity_capture_declined", label: "Photo declined" },
+  { value: "identity_document_upload", label: "ID uploaded" },
+  { value: "identity_document_review", label: "ID reviewed" },
 ];
 
 export default function AdminHistoryPage() {

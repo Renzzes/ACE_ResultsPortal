@@ -195,6 +195,7 @@ export default function AccessPage({
       });
       const data = (await response.json().catch(() => ({}))) as {
         error?: string;
+        code?: string;
         sessionToken?: string;
         sessionPublicId?: string;
         mustChangePassword?: boolean;
@@ -202,6 +203,14 @@ export default function AccessPage({
       };
       if (response.status === 429) {
         toast({ title: "Too many attempts", description: "Wait a few minutes, then try again.", variant: "destructive" });
+        return;
+      }
+      if (response.status === 403 && (data.code === "IDENTITY_REVIEW_PENDING" || data.code === "IDENTITY_REVIEW_REJECTED")) {
+        toast({
+          title: data.code === "IDENTITY_REVIEW_PENDING" ? "ID review in progress" : "ID not accepted",
+          description: data.error,
+          variant: "destructive",
+        });
         return;
       }
       if (response.status === 403) {

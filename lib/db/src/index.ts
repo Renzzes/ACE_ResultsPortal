@@ -45,6 +45,12 @@ export type {
 } from "./repos/appointment-serves";
 export * as authSessionsRepo from "./repos/auth-sessions";
 export * as identityCapturesRepo from "./repos/identity-captures";
+export * as identityDocumentsRepo from "./repos/identity-documents";
+export type {
+  IdentityDocumentRow,
+  IdentityDocumentSide,
+  IdentityDocumentStatus,
+} from "./repos/identity-documents";
 export {
   IDENTITY_CAPTURE_DECLINE_REASONS,
   type IdentityCaptureDeclineReason,

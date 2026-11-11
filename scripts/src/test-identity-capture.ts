@@ -232,7 +232,11 @@ test("the review screen is unreachable to a patient token", async () => {
   const app = read("artifacts/ace-results-portal/src/App.tsx");
   assert.match(app, /path="\/identity-review"[^\n]*roles=\{\["super_admin", "medical_records"\]\}/);
   const routes = read("artifacts/api-server/src/routes/identity-review.ts");
-  assert.equal(routes.match(/requireAuth, async/g)?.length, 2, "both review endpoints require a staff token");
+  const declared = [...routes.matchAll(/router\.(get|post)\(\s*"([^"]+)",\s*(\w+)/g)];
+  for (const [, , route, firstHandler] of declared) {
+    if (route === "/identity-evidence/:token") continue;
+    assert.equal(firstHandler, "requireAuth", `${route} requires a staff token`);
+  }
   assert.match(read("artifacts/api-server/src/lib/rbac.ts"), /role === "super_admin" \|\| role === "medical_records"/);
 });
 

@@ -37,4 +37,6 @@ export const AuditLogAction = {
   access_code_regen: 'access_code_regen',
   identity_capture: 'identity_capture',
   identity_capture_declined: 'identity_capture_declined',
+  identity_document_upload: 'identity_document_upload',
+  identity_document_review: 'identity_document_review',
 } as const;

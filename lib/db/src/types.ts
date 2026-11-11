@@ -36,7 +36,9 @@ export type AuditAction =
   | "access_denied"
   | "access_code_regen"
   | "identity_capture"
-  | "identity_capture_declined";
+  | "identity_capture_declined"
+  | "identity_document_upload"
+  | "identity_document_review";
 
 export interface User {
   id: number;

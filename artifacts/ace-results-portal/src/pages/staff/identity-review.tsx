@@ -5,6 +5,8 @@ import { StaffLayout } from "@/components/layout/staff-layout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { IdDocumentQueue } from "@/components/staff/id-document-queue";
 import { useToast } from "@/hooks/use-toast";
 import {
   DECLINE_REASON_LABELS,
@@ -44,6 +46,25 @@ function OriginCell({ ip, userAgent }: { ip: string | null; userAgent: string | 
 }
 
 export default function IdentityReviewPage() {
+  return (
+    <StaffLayout title="Identity Review" fill>
+      <Tabs defaultValue="documents" className="flex h-full min-h-0 flex-col">
+        <TabsList className="self-start">
+          <TabsTrigger value="documents">ID documents</TabsTrigger>
+          <TabsTrigger value="captures">Result-open photos</TabsTrigger>
+        </TabsList>
+        <TabsContent value="documents" className="min-h-0 flex-1">
+          <IdDocumentQueue />
+        </TabsContent>
+        <TabsContent value="captures" className="min-h-0 flex-1">
+          <CaptureRecords />
+        </TabsContent>
+      </Tabs>
+    </StaffLayout>
+  );
+}
+
+function CaptureRecords() {
   const { toast } = useToast();
   const [draft, setDraft] = useState("");
   const [patientHisId, setPatientHisId] = useState("");
@@ -73,7 +94,7 @@ export default function IdentityReviewPage() {
   const rows = capturesQuery.data?.captures ?? [];
 
   return (
-    <StaffLayout title="Identity Review" fill>
+    <>
       <div className="flex h-full min-h-0 flex-col gap-4">
         <p className="st-muted text-sm">
           Who was holding the device when a patient opened a result. Every search and every photo view is
@@ -168,6 +189,6 @@ export default function IdentityReviewPage() {
           ) : null}
         </DialogContent>
       </Dialog>
-    </StaffLayout>
+    </>
   );
 }

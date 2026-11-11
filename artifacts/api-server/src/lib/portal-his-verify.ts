@@ -49,6 +49,7 @@ export type VerifyIdentityOutcome =
   | {
       ok: true;
       isNewPortalAccount: false;
+      patientHisId: string;
       needsPortalActivation?: true;
       registrationToken?: string;
     }
@@ -151,11 +152,12 @@ export async function verifyIdentityForRegistration(
       return {
         ok: true,
         isNewPortalAccount: false,
+        patientHisId: existing.patientHisId,
         needsPortalActivation: true,
         registrationToken,
       };
     }
-    return { ok: true, isNewPortalAccount: false };
+    return { ok: true, isNewPortalAccount: false, patientHisId: existing.patientHisId };
   }
 
   const registrationToken = signRegistrationToken({

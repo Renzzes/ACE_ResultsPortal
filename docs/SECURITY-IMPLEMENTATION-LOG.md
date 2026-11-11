@@ -22,7 +22,8 @@ Ground rules that apply to every entry:
 
 ## Operator runbook (what to click, in order)
 
-Filled in per workstream below; the consolidated order is at the end of this file.
+Each workstream lists its own steps; the consolidated order is at the end of this file
+("Consolidated operator runbook").
 
 ---
 
@@ -457,5 +458,195 @@ hand-aligned generated audit-action enums and verify response.
 - Orphan-file sweep (a file written whose row update then failed is deleted inline; a crash
   between the two would leave one encrypted orphan).
 - A dedicated evidence key (see rejected alternatives).
+
+---
+
+## Workstream 4 — Valid ID front and back at onboarding
+
+**Goal.** At registration, collect a government ID (front and back) so the hospital can prove
+a human reviewed who opened the account. Onboarding only; nothing here touches result viewing.
+
+### Decision
+
+- **Registration is now three steps:** verify hospital record → **add ID (front and back)** →
+  create login. The ID step uses `<input type="file" accept="image/jpeg,image/png"
+  capture="environment">`: phones open the rear camera directly, desktops show the file
+  picker; no `getUserMedia` needed. The browser re-encodes each photo to a JPEG of at most
+  1600 px / ~1.8 MiB, which also strips EXIF metadata (phone photos carry GPS location).
+- **Upload endpoint** `POST /portal/registration/identity-documents`, authorised by the
+  15-minute registration token from verify-identity in `X-Registration-Token`, checked
+  **before** any body is read. Allowed for a new registration, an activation of an existing
+  hospital record, or a re-submission after a rejection; an already-registered account gets
+  409. A newer upload replaces an older pending one (old images deleted at once). At most 5
+  submissions per Hospital Patient ID per 24 h, plus a 10/15 min per-IP limiter.
+- **A second, separate multer instance** (`identityDocumentUpload()` in
+  `lib/identity-documents.ts`): **memory storage**, exactly two file parts named `front` and
+  `back`, no other fields, JPEG/PNG only by extension *and* declared type, then magic bytes
+  checked again in the route, per-file cap `IDENTITY_DOCUMENT_MAX_BYTES` (default 2 MiB,
+  ceiling 5 MiB). Its own root `IDENTITY_DOCUMENT_ROOT` (default
+  `artifacts/api-server/data/identity-documents`), refused if inside the results root. The
+  results upload (`lib/storage.ts`, `RESULT_MAX_FILE_BYTES`, PDF allowed) is untouched.
+  Memory storage was chosen over a temp directory so an ID image never exists unencrypted on
+  disk, even briefly; the small cap keeps memory use bounded.
+- **Gates.** `POST /portal/register` requires a complete pending submission (both sides) for
+  the token's HIS id before any account is created (409 `IDENTITY_DOCUMENTS_REQUIRED`), and
+  answers 503 `IDENTITY_DOCUMENTS_UNAVAILABLE` until migration 032 has run — it fails closed,
+  because registering without the ID step would defeat the control. `POST /portal/login`, only
+  after the password matched, refuses a **pending** submission (403 `IDENTITY_REVIEW_PENDING`)
+  and a **rejected** one (403 `IDENTITY_REVIEW_REJECTED`, with the reviewer's reason). Accounts
+  with no submission at all — everyone registered before this release and every patient
+  created at the desk — sign in exactly as before.
+- **"Registered" is derived, not flagged.** A submission becomes reviewable once
+  `dbo.patients` has a portal account for its HIS id. An earlier draft stamped a
+  `registration_completed_at` column after account creation; that second write could fail
+  after the account existed, leaving the submission to be purged as "abandoned" and the account
+  then passing the sign-in gate unreviewed. Deriving it from `patients.portal_user_id` at query
+  time removes that failure mode. `patient_id` on the document row is set best-effort for
+  display only.
+- **Re-submission after rejection:** verify-identity for an existing account whose latest
+  submission was rejected returns `needsIdentityResubmission` with a registration token; the
+  portal goes straight to the ID step and shows "ID submitted"; the account then waits for
+  review again. Without this a rejected applicant would be locked out permanently.
+- **Review queue** (Identity review → *ID documents* tab, `super_admin` and
+  `medical_records`): pending submissions oldest first, front and back side by side via
+  60-second signed URLs (same `/identity-evidence/{token}` route and headers as workstream 3,
+  rendered only inside an `<img>` with `referrerPolicy="no-referrer"`), approve or reject.
+  Rejecting requires a 3–500 character reason, which the patient sees at sign-in. The decision
+  stores reviewer id, reviewer name (snapshot) and time. Approve/Reject are disabled until the
+  reviewer has opened the images. Every list, image view and decision is audited (`view`,
+  `view`, `identity_document_review`); uploads are audited as `identity_document_upload`.
+- **Hash-and-delete** (decided by the operator): after approval the images are deleted when
+  `IDENTITY_DOCUMENT_APPROVED_RETENTION_HOURS` (default **24**, 0–168) has passed; the
+  SHA-256, size, verdict, reason, reviewer and all times stay. Rejected images go after
+  `IDENTITY_DOCUMENT_REJECTED_RETENTION_DAYS` (default 7, max 30), long enough to answer "why
+  was I rejected", short enough not to become an archive. Registrations never completed are
+  deleted after 24 h and marked `expired`. The purge runs on the same hourly worker as
+  workstream 3 and once immediately after each review decision.
+- **No patient read path exists.** No portal route reads an ID image or mints an image URL;
+  the only reader is the staff-only signed URL.
+
+### Untrusted-upload handling (no virus scanning in this stack)
+
+Done: memory-only parsing; strict allowlist (JPEG/PNG) by extension, declared type and magic
+bytes; small size and count caps; encrypted at rest with random names outside the web root and
+the results root; never executed, never offered as a download, never rendered except as an
+`<img>` for a reviewer; served `no-store`, `nosniff`, `CSP: default-src 'none'; sandbox`, typed
+from magic bytes; deleted on a short schedule.
+Still open: no malware scanning and no image re-encoding on the server. A crafted file that is
+a valid JPEG/PNG header followed by a payload is stored (encrypted) and shown to a reviewer's
+browser as an image; the risk is a browser image-decoder exploit. Mitigation for later:
+server-side re-encode (needs an image library — a new dependency, not added here) or an
+AV scan hook on the Windows host (Defender `MpCmdRun -Scan -File`).
+
+### Files
+
+API: `lib/identity-documents.ts` (new), `routes/portal.ts` (upload, register gate, login
+gate, re-submission), `routes/identity-review.ts` (queue, image URL, review; image route
+handles ID documents), `lib/retention-purge.ts`, `lib/portal-his-verify.ts` (returns the HIS
+id for existing accounts). DB: `lib/db/src/repos/identity-documents.ts` (new), `index.ts`,
+`types.ts`. Portal: `components/portal/id-document-step.tsx` (new),
+`components/staff/id-document-queue.tsx` (new), `pages/register.tsx`, `pages/access.tsx`
+(sign-in messages), `pages/staff/identity-review.tsx` (tabs), `lib/identity-review-api.ts`,
+audit filter labels. Contract: `openapi.yaml` (four new paths, register/verify-identity
+descriptions, `IdentityDocumentSubmission`, audit enum) and the hand-aligned generated enums
+and verify-identity result.
+
+### Env keys (optional; safe defaults)
+
+- `IDENTITY_DOCUMENT_ROOT` — default `artifacts/api-server/data/identity-documents`.
+  **Recommended:** an absolute path outside `RESULT_STORAGE_ROOT` and separate from
+  `IDENTITY_EVIDENCE_ROOT`.
+- `IDENTITY_DOCUMENT_MAX_BYTES` — default `2097152`.
+- `IDENTITY_DOCUMENT_APPROVED_RETENTION_HOURS` — default `24` (the grace period after approval).
+- `IDENTITY_DOCUMENT_REJECTED_RETENTION_DAYS` — default `7`.
+
+### Migration
+
+- `docs/migration/sql/032_patient_identity_documents.sql` — re-creates `CK_audit_logs_action`
+  (only if it lacks `identity_document_review`) with all 13 actions; creates
+  `dbo.patient_identity_documents` (unique submission+side, status/type/side CHECKs, a
+  rejection requires a reason, reviewed rows require reviewer name and time, `ON DELETE SET
+  NULL` to patients). `reviewed_by_id` deliberately has **no** foreign key: users → patients →
+  documents plus users → documents would be two cascade paths (SQL Server error 1785), and
+  `NO ACTION` would block deleting a staff account; `reviewed_by_name` keeps the reviewer
+  readable.
+
+### Proof
+
+`pnpm -C scripts run test-identity-documents` (8 tests):
+
+- **approved images gone, verdict kept:** with grace 24 h, an approval 25 h old has its file
+  deleted while a 1-hour-old one is kept; the row still has `approved`, its SHA-256, reviewer
+  name and times; rejected (8 days) and abandoned (25 h) images are deleted, abandoned rows
+  become `expired`; the repository's delete statement never touches hash, reviewer or reason;
+- grace period config: default 24, `0` allowed, capped at 168, invalid falls back;
+- **rejected cannot complete registration:** a rejected or one-sided submission yields no
+  submission for account creation, the register route checks before `registerPortalAccount`
+  and fails closed without the table, and the sign-in gate refuses pending and rejected (with
+  the reason) only after the password matched and before any session is issued;
+- **separate parser:** a real multipart request with front and back is accepted in memory; a
+  PDF is refused; a 1 KiB cap refuses a larger file with `LIMIT_FILE_SIZE`; the results
+  upload limits are unchanged;
+- **no patient path:** with a portal token the queue, image-URL and review endpoints answer 401;
+  `/identity-evidence/` refuses portal and registration tokens; the upload refuses a missing
+  or non-registration token; `routes/portal.ts` never reads an ID image or mints an image URL;
+- **staff-only and audited:** every queue route requires a staff token and a reviewer role and
+  writes an audit row; a rejection requires a reason;
+- migration keeps all 13 audit actions and has no foreign key to `dbo.users`.
+
+### Release notes for staff
+
+- New patients now photograph the front and back of a valid government ID while registering.
+  **They cannot sign in until Medical Records approves it.** Please work the *Identity review
+  → ID documents* queue at least daily.
+- Reject only with a reason the patient can act on ("Photo is blurred", "Name does not match
+  the hospital record"). The patient sees it when trying to sign in and can submit again from
+  *Register*.
+- About a day after you approve, the ID photos are deleted automatically. The approval itself,
+  who gave it and when, is kept permanently.
+- Patients registered before this release, and patients created at the desk, are not affected.
+
+### Deliberately left for later
+
+- Malware scanning / server-side re-encode of uploads (see above).
+- Notifying Medical Records when a new ID is waiting (the queue must be checked).
+
+---
+
+## Consolidated operator runbook (all four workstreams)
+
+Do these in order. Nothing here is run by the application.
+
+1. **SSMS, against `ACE_ResultsPortal` only**, in this order:
+   1. `docs/migration/sql/030_auth_sessions_origin.sql`
+   2. `docs/migration/sql/031_identity_captures.sql`
+   3. `docs/migration/sql/032_patient_identity_documents.sql`
+   Each is idempotent; re-running is harmless. None touches LiveDB_ACE.
+2. **Append to `E:\ACERPTS\app\.env`** (all optional; these are the recommended lines — use
+   your own absolute paths on the data drive, outside `RESULT_STORAGE_ROOT`):
+   ```
+   IDENTITY_EVIDENCE_ROOT=<absolute path, e.g. a sibling folder "identity-evidence">
+   IDENTITY_DOCUMENT_ROOT=<absolute path, e.g. a sibling folder "identity-documents">
+   ```
+   Keys that may be left unset (defaults shown in each workstream):
+   `TRUST_PROXY_ADDRESSES`, `ORIGIN_PEER_GUARD_MODE`, `IDENTITY_CAPTURE_MAX_BYTES`,
+   `IDENTITY_CAPTURE_RETENTION_DAYS`, `IDENTITY_DOCUMENT_MAX_BYTES`,
+   `IDENTITY_DOCUMENT_APPROVED_RETENTION_HOURS`, `IDENTITY_DOCUMENT_REJECTED_RETENTION_DAYS`.
+3. **Deploy** this branch with the deploy tool and **restart** the service (the API detects the
+   new columns and tables at startup).
+4. **Smoke test** (≈10 minutes):
+   1. Patient on a phone: unlock a result → photo step appears → *Skip* → result opens.
+      Unlock another → *Take photo* → *Use this photo* → result opens.
+   2. Leave the document open 15 minutes → it closes and asks for the code again.
+   3. Register a test patient: verify → ID front/back → account → sign-in shows "ID review in
+      progress".
+   4. Medical Records → *Identity review*: *ID documents* shows the test patient; open images,
+      approve → test patient can sign in. *Result-open photos* for the first patient shows one
+      "Declined" and one "Photo on file".
+5. **After one full working day**, read the service log for `origin_peer_guard_observed`
+   (workstream 1). When satisfied, append `ORIGIN_PEER_GUARD_MODE=enforce` to
+   `E:\ACERPTS\app\.env` and restart. That is the only network-facing flip, and it is
+   deliberately a separate step.
+6. Tell staff the release notes in workstreams 2 and 4.
 
 ---
