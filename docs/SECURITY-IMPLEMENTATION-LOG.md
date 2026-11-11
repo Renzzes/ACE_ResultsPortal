@@ -651,7 +651,19 @@ and verify-identity result.
   elements, which open the operating system's list (a long blue panel on desktop). They now use
   the app's `OptionSelect`, so every date picker (date of birth at registration, audit filters,
   staff month views) has the same rounded, scrollable list as the other dropdowns.
-- Proof: `test-identity-documents` (10 tests) adds the crop geometry for portrait and landscape
+- **Sign-in "Invalid credentials" after registering an existing hospital record (14:42).**
+  The log showed the ID upload succeeding (201), then `POST /portal/register` failing with
+  `portal_account_activation_failed` after a 30 s `ETIMEOUT`, so no portal login existed and
+  every sign-in was a correct 401. Cause, **pre-existing** in `lib/portal-activation.ts`: when
+  the patient typed an email different from the one on the record, the email was written with
+  `patientsRepo.updatePatient(...)` *without* the transaction, on a second pooled connection,
+  while the transaction already held the lock on that `dbo.patients` row. Each waited on the
+  other (SQL Server cannot see an application-side wait, so no deadlock victim) until the
+  request timed out and the transaction rolled back. Fix: the email is set in the same
+  `UPDATE` that links `portal_user_id`, inside the transaction. Test: `test-identity-documents
+  → "activating an existing hospital record writes the new email inside its own transaction"`
+  (fails on the old code: every repository call inside the transaction must carry `tx`).
+- Proof: `test-identity-documents` (11 tests) adds the crop geometry for portrait and landscape
   cameras (crop stays inside the video and keeps the card shape), the scanner wiring, and the
   calendar no longer rendering a native select.
 

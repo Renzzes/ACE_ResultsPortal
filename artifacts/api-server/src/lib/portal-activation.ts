@@ -96,12 +96,16 @@ export async function activatePortalUserForPatient(
         tx,
       );
 
-      const linked = await patientsRepo.updatePortalUserId(current.id, portalUser.id, tx);
+      // The email change must ride on the transaction: a separate connection would wait on the
+      // row lock this transaction holds until the request timed out.
+      const emailChanged = normalizedEmail != null && normalizedEmail !== (current.email?.trim().toLowerCase() ?? "");
+      const linked = await patientsRepo.updatePortalUserId(
+        current.id,
+        portalUser.id,
+        tx,
+        emailChanged ? { email: normalizedEmail } : undefined,
+      );
       if (!linked) return { kind: "database_unavailable" as const };
-
-      if (normalizedEmail && normalizedEmail !== (current.email?.trim().toLowerCase() ?? "")) {
-        await patientsRepo.updatePatient(current.id, { email: normalizedEmail });
-      }
 
       return { kind: "activated" as const, user: portalUser, patient: linked };
     });

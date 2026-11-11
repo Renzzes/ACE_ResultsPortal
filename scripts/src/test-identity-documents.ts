@@ -334,6 +334,16 @@ test("the ID scanner keeps exactly the card-shaped frame, for portrait and lands
   assert.match(register, /onInteractOutside=\{\(event\) => \{\s*if \(isInsideIdScanner\(event\.target\)\) event\.preventDefault\(\);/);
 });
 
+test("activating an existing hospital record writes the new email inside its own transaction", () => {
+  const activation = read("artifacts/api-server/src/lib/portal-activation.ts");
+  const tx = activation.slice(activation.indexOf("withTransaction(async (tx) =>"), activation.indexOf('"portal_account_activated"'));
+  assert.doesNotMatch(tx, /patientsRepo\.updatePatient\(/, "a second connection would wait on this transaction's row lock");
+  assert.match(tx, /updatePortalUserId\(\s*current\.id,\s*portalUser\.id,\s*tx,\s*emailChanged \? \{ email: normalizedEmail \} : undefined,?\s*\)/);
+  for (const call of tx.matchAll(/(?:patientsRepo|usersRepo)\.\w+\(([^)]*)\)/g)) {
+    assert.match(call[0], /\btx\b/, `${call[0]} runs inside the transaction`);
+  }
+});
+
 test("calendar month and year pickers use the app dropdown, not a native select", () => {
   const calendar = read("artifacts/ace-results-portal/src/components/ui/calendar.tsx");
   assert.match(calendar, /Dropdown: CalendarDropdown/);
