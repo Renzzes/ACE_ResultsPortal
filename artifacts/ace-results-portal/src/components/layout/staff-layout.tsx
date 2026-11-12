@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import { revokeCurrentTabSession, useAuth, useAuthoritativeRole } from "@/lib/auth";
 import { publicAsset } from "@/components/layout/auth-split-layout";
+import { BuildingBackdrop } from "@/components/layout/building-backdrop";
 import { StaffSettingsDialog } from "@/components/staff/settings-dialog";
 import { StaffNotificationsMenu } from "@/components/staff/notifications-menu";
 import { STAFF_MONTHS } from "@/lib/staff-mock-data";
@@ -40,7 +41,7 @@ function StaffNav({
   onNavigate?: () => void;
 }) {
   return (
-    <nav className="flex-1 overflow-y-auto px-3 py-2 space-y-1.5">
+    <nav className="relative z-10 flex-1 overflow-y-auto px-3 py-2 space-y-1.5">
       {items.map((item) => {
         const Icon = item.icon;
         const active = Boolean(
@@ -121,8 +122,9 @@ function SidebarBody({
   onNavigate?: () => void;
 }) {
   return (
-    <div className="flex h-full flex-col bg-[hsl(var(--st-rail))] text-white">
-      <div className="relative overflow-hidden px-4 pb-4 pt-5">
+    <div className="relative flex h-full flex-col overflow-hidden bg-[hsl(var(--st-rail))] text-white">
+      <BuildingBackdrop />
+      <div className="relative z-10 overflow-hidden px-4 pb-4 pt-5">
         <div className="absolute inset-x-0 top-0 h-1.5 bg-[hsl(var(--st-maroon))]" />
         <div className="flex items-center justify-center overflow-hidden rounded-2xl bg-[hsl(var(--st-cream))] px-3 py-3">
           <img

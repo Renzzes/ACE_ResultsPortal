@@ -16,6 +16,7 @@ import { PatientAccountDialog } from "@/components/portal/patient-account-dialog
 import { PortalPwaInstallDialog } from "@/components/portal/pwa-install-dialog";
 import { ContactSupportDialog } from "@/components/portal/contact-support-dialog";
 import { publicAsset } from "@/components/layout/auth-split-layout";
+import { BuildingBackdrop } from "@/components/layout/building-backdrop";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -176,6 +177,7 @@ function SidebarBrand({
   return (
     <div className="relative flex h-full flex-col overflow-hidden">
       <LeafWatermark />
+      <BuildingBackdrop opacity={0.45} height="11rem" />
       <div className="relative z-10 border-b border-white/20 px-3 pb-4 pt-5">
         <div className="mx-auto w-full overflow-hidden rounded-2xl bg-white px-2 py-2 shadow-sm">
           <img

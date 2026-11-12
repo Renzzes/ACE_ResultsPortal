@@ -3,6 +3,7 @@ import { Link, useLocation } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { revokeCurrentTabSession, useAuth } from "@/lib/auth";
 import { publicAsset } from "@/components/layout/auth-split-layout";
+import { BuildingBackdrop } from "@/components/layout/building-backdrop";
 import { PhysicianSettingsDialog } from "@/components/doctor/settings-dialog";
 import { ForcedPasswordChangeDialog } from "@/components/doctor/forced-password-dialog";
 import { PortalPwaInstallDialog } from "@/components/portal/pwa-install-dialog";
@@ -110,8 +111,9 @@ function SidebarBody({
     userName.replace("Dr. ", "").split(" ").slice(1).join(" "),
   );
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex flex-col items-center px-4 pb-3 pt-5 text-center">
+    <div className="relative flex h-full min-h-0 flex-col overflow-hidden">
+      <BuildingBackdrop opacity={0.2} height="10rem" />
+      <div className="relative z-10 flex flex-col items-center px-4 pb-3 pt-5 text-center">
         <img
           src={publicAsset("logo_ace.png")}
           alt="ACE Medical Center - Cebu"
@@ -120,7 +122,7 @@ function SidebarBody({
         <p className="mt-2 text-[10px] font-semibold uppercase tracking-[0.18em] doc-muted">Physician Portal</p>
       </div>
 
-      <div className="mx-4 border-y border-[hsl(var(--doc-border))] px-1 py-4">
+      <div className="relative z-10 mx-4 border-y border-[hsl(var(--doc-border))] px-1 py-4">
         <div className="flex flex-col items-center text-center">
           <div className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-full bg-[hsl(var(--doc-green-soft))] text-xl font-bold text-[hsl(var(--doc-green))]">
             {photo ? (
@@ -134,7 +136,7 @@ function SidebarBody({
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto py-2">
+      <div className="relative z-10 min-h-0 flex-1 overflow-y-auto py-2">
         <SidebarNav
           items={NAV_ITEMS}
           location={location}
