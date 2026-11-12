@@ -22,6 +22,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  downloadBlob,
+  fetchPrintReadyBlob,
+  openBlobForPrint,
+  useStaffDocumentPreview,
+  type StaffDocumentPreview,
+} from "@/components/staff/print-ready";
+import { StaffPdfViewer } from "@/components/staff/pdf-viewer";
 import { Download, FileText, MessageSquare, Printer } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 
@@ -349,12 +357,22 @@ export function DocumentPreviewPane({
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [liveUrl, setLiveUrl] = useState<string | null>(null);
   const [printing, setPrinting] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const [internalCommentOpen, setInternalCommentOpen] = useState(false);
   const [inlineSaved, setInlineSaved] = useState<ResultReviewState | null>(null);
+  const { toast } = useToast();
 
   useEffect(() => {
     setInlineSaved(null);
   }, [result?.id]);
+
+  /**
+   * Patient Results shows the server-stamped PDF through the app's own viewer, exactly as
+   * Staff Desk does. The other variants keep the plain file embed, which carries the
+   * browser's PDF toolbar — and a print made from that toolbar never reaches the API.
+   */
+  const stamped = variant === "results";
+  const preview = useStaffDocumentPreview(stamped ? result?.id : null);
 
   if (!result) {
     return (
@@ -384,7 +402,34 @@ export function DocumentPreviewPane({
       if (!externalComment) setDialogOpen(true);
     });
 
-  const handlePrint = () => {
+  const handlePrint = async () => {
+    if (stamped) {
+      setPrinting(true);
+      try {
+        const outcome = await fetchPrintReadyBlob(result.id, "print");
+        if (!outcome.ok) {
+          const message = physicianPrintReadyMessage(outcome.status, outcome.error);
+          toast({ title: message.title, description: message.description, variant: "destructive" });
+          return;
+        }
+        if (openBlobForPrint(outcome.blob)) return;
+        toast({
+          title: "Pop-up blocked",
+          description: "Allow pop-ups for this site to open the print-ready document.",
+          variant: "destructive",
+        });
+      } catch {
+        toast({
+          title: "Unable to prepare document",
+          description: "The branded print-ready PDF could not be created. Try again.",
+          variant: "destructive",
+        });
+      } finally {
+        setPrinting(false);
+      }
+      return;
+    }
+
     setPrinting(true);
     const printed = printPreview({
       iframe: iframeRef.current,
@@ -395,7 +440,29 @@ export function DocumentPreviewPane({
     window.setTimeout(() => setPrinting(false), printed ? 800 : 200);
   };
 
-  const handleDownload = () => {
+  const handleDownload = async () => {
+    if (stamped) {
+      setDownloading(true);
+      try {
+        const outcome = await fetchPrintReadyBlob(result.id, "download");
+        if (!outcome.ok) {
+          const message = physicianPrintReadyMessage(outcome.status, outcome.error);
+          toast({ title: message.title, description: message.description, variant: "destructive" });
+          return;
+        }
+        downloadBlob(outcome.blob, result.originalFileName);
+      } catch {
+        toast({
+          title: "Unable to prepare document",
+          description: "The branded print-ready PDF could not be created. Try again.",
+          variant: "destructive",
+        });
+      } finally {
+        setDownloading(false);
+      }
+      return;
+    }
+
     if (!liveUrl) return;
     const a = document.createElement("a");
     a.href = liveUrl.replace(/([?&])inline=1(&)?/, (_, p1, p2) => (p2 ? p1 : "")).replace(/\?$/, "");
@@ -415,22 +482,22 @@ export function DocumentPreviewPane({
         variant="outline"
         size="sm"
         className="h-9 gap-1.5 rounded-xl"
-        disabled={!liveUrl}
-        onClick={handleDownload}
+        disabled={stamped ? downloading || printing : !liveUrl}
+        onClick={() => void handleDownload()}
       >
         <Download className="h-4 w-4" />
-        Download
+        {stamped && downloading ? "Downloading…" : "Download"}
       </Button>
       <Button
         type="button"
         variant="outline"
         size="sm"
         className="h-9 gap-1.5 rounded-xl"
-        disabled={printing}
-        onClick={handlePrint}
+        disabled={printing || downloading}
+        onClick={() => void handlePrint()}
       >
         <Printer className="h-4 w-4" />
-        {printing ? "Printing…" : "Print"}
+        {printing ? (stamped ? "Preparing…" : "Printing…") : "Print"}
       </Button>
       <Button
         type="button"
@@ -534,14 +601,41 @@ export function DocumentPreviewPane({
         </>
       )}
 
-      <div className="min-h-0 flex-1 bg-[#2f343a]">
-        <LiveDocumentFrame
-          resultId={result.id}
-          result={result}
-          patientName={subject}
-          iframeRef={iframeRef}
-          onSourceChange={setLiveUrl}
-        />
+      {stamped && preview.missingAccessCode ? (
+        <div
+          className="flex-shrink-0 border-b border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900"
+          role="status"
+        >
+          <p className="font-semibold">Document access code required</p>
+          <p className="mt-0.5">
+            This document has no access code yet, so this preview shows the original file without the ACE
+            header. Ask Medical Records to issue one before it can be printed or downloaded.
+          </p>
+        </div>
+      ) : null}
+
+      <div
+        className={
+          stamped ? "min-h-0 flex-1 bg-[hsl(var(--doc-bg))] p-3" : "min-h-0 flex-1 bg-[#2f343a]"
+        }
+      >
+        {stamped ? (
+          <StampedResultFrame
+            preview={preview}
+            fileName={result.originalFileName}
+            fileType={result.fileType}
+            onPrint={() => void handlePrint()}
+            onDownload={() => void handleDownload()}
+          />
+        ) : (
+          <LiveDocumentFrame
+            resultId={result.id}
+            result={result}
+            patientName={subject}
+            iframeRef={iframeRef}
+            onSourceChange={setLiveUrl}
+          />
+        )}
       </div>
 
       {!externalComment ? (
@@ -621,6 +715,107 @@ function LiveDocumentFrame({
             : "No file preview is available for this result."
         }
       />
+    </div>
+  );
+}
+
+/** User-facing copy for print-ready failures. A physician cannot issue a code, so 409 points at Medical Records. */
+function physicianPrintReadyMessage(
+  status: number,
+  bodyError?: string | null,
+): { title: string; description: string } {
+  if (status === 401) {
+    return { title: "Session expired", description: "Sign in again, then retry print or download." };
+  }
+  if (status === 403) {
+    return {
+      title: "Not authorized",
+      description: "You do not have permission to print or download this result.",
+    };
+  }
+  if (status === 404) {
+    return {
+      title: "Document unavailable",
+      description: "This result file was not found. Contact Medical Records if this continues.",
+    };
+  }
+  if (status === 409) {
+    return {
+      title: "Document access code required",
+      description:
+        bodyError?.trim() ||
+        "Ask Medical Records to issue or regenerate this result's document access code before printing or downloading.",
+    };
+  }
+  return {
+    title: "Unable to prepare document",
+    description: "The branded print-ready PDF could not be created. Try again or contact support.",
+  };
+}
+
+function StampedResultFrame({
+  preview,
+  fileName,
+  fileType,
+  onPrint,
+  onDownload,
+}: {
+  preview: StaffDocumentPreview;
+  fileName: string;
+  fileType?: string;
+  onPrint: () => void;
+  onDownload: () => void;
+}) {
+  if (preview.loading) {
+    return (
+      <div className="flex h-full items-center justify-center text-sm doc-muted">Loading preview…</div>
+    );
+  }
+
+  // The stamped PDF is always served as a PDF, even when the original upload was an image.
+  const normalizedType = (fileType ?? "").toLowerCase();
+  const isImage =
+    !preview.stamped &&
+    (normalizedType === "jpeg" || normalizedType === "jpg" || normalizedType === "png");
+  const isPdf = preview.stamped || normalizedType === "pdf";
+
+  if (preview.error) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-2">
+        <EmptyState icon={FileText} title="Unable to load document" description={preview.error} />
+        <Button type="button" size="sm" variant="outline" className="rounded-xl" onClick={onDownload}>
+          Download instead
+        </Button>
+      </div>
+    );
+  }
+
+  if (preview.url && isPdf) {
+    return <StaffPdfViewer url={preview.url} title={fileName} onRequestPrint={onPrint} />;
+  }
+
+  if (preview.url && isImage) {
+    return (
+      <div className="flex h-full items-start justify-center overflow-auto">
+        <img
+          src={preview.url}
+          alt={fileName}
+          className="h-auto max-w-full rounded-lg bg-white shadow-sm"
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-2">
+      <EmptyState
+        icon={FileText}
+        title="Document unavailable"
+        description="No file preview is available for this result."
+      />
+      <Button type="button" size="sm" variant="outline" className="rounded-xl" onClick={onDownload}>
+        Download
+      </Button>
     </div>
   );
 }
