@@ -40,14 +40,20 @@ export function Kpi({
   );
 }
 
-export function StatusPill({ active }: { active: boolean }) {
+export function StatusPill({
+  active,
+  inactiveLabel = "Inactive",
+}: {
+  active: boolean;
+  inactiveLabel?: string;
+}) {
   return (
     <span
       className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-semibold ${
         active ? "bg-[#dceee3] text-[#2F7D4A]" : "bg-[#F1EEE8] text-[#64706A]"
       }`}
     >
-      {active ? "Active" : "Inactive"}
+      {active ? "Active" : inactiveLabel}
     </span>
   );
 }
@@ -68,7 +74,7 @@ export function AdminTable({
   empty,
   loading,
 }: {
-  headers: string[];
+  headers: ReactNode[];
   children: ReactNode;
   empty?: string;
   loading?: boolean;
@@ -81,8 +87,8 @@ export function AdminTable({
         <table className="w-full text-sm">
           <thead className="sticky top-0 bg-[#F6F4EF]">
             <tr>
-              {headers.map((header) => (
-                <th key={header} className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wide text-[#64706A]">
+              {headers.map((header, index) => (
+                <th key={index} className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wide text-[#64706A]">
                   {header}
                 </th>
               ))}

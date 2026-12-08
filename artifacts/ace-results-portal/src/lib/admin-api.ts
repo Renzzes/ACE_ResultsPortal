@@ -193,6 +193,38 @@ export function fetchActiveDepartments() {
   return customFetch<{ data: Department[] }>("/api/departments");
 }
 
+export type PatientDeleteRow = {
+  patientId: number;
+  patientHisId: string;
+  status: "deleted" | "skipped" | "failed";
+  reason?: string;
+  counts?: Record<string, number>;
+};
+
+export type PatientDeleteResponse = {
+  deleted: PatientDeleteRow[];
+  skipped: PatientDeleteRow[];
+  failed: PatientDeleteRow[];
+};
+
+function deletePatientsOnPath(path: string, patientIds: number[]) {
+  return customFetch<PatientDeleteResponse>(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ patientIds, confirm: "CONFIRM" }),
+  });
+}
+
+/** Removes portal logins only. dbo.patients and clinical records stay. */
+export function deletePatientAccounts(patientIds: number[]) {
+  return deletePatientsOnPath("/api/patients/delete-accounts", patientIds);
+}
+
+/** Irreversible: removes the patient row, results, files, notes and ID evidence too. */
+export function deletePatientRecords(patientIds: number[]) {
+  return deletePatientsOnPath("/api/patients/delete-records", patientIds);
+}
+
 export function fetchAdminDepartments() {
   return customFetch<{ data: Department[] }>("/api/admin/departments");
 }

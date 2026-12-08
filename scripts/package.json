@@ -15,6 +15,8 @@
     "test-department-authorization": "tsx --test ./src/test-department-authorization.ts",
     "test-patient-department-membership": "tsx --test ./src/test-patient-department-membership.ts",
     "test-admin-patient-accounts": "tsx --test ./src/test-admin-patient-accounts.ts",
+    "test-admin-patient-delete": "tsx --test ./src/test-admin-patient-delete.ts",
+    "test-account-status": "tsx --test ./src/test-account-status.ts",
     "test-patient-contact-support": "tsx --test ./src/test-patient-contact-support.ts",
     "test-p1-credential-workflows": "tsx --test ./src/test-p1-credential-workflows.ts",
     "test-email-diagnostic-access-code": "tsx --test ./src/test-email-diagnostic-access-code.ts",

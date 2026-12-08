@@ -575,6 +575,76 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /patients/delete-accounts:
+    post:
+      operationId: deletePatientAccounts
+      tags: [patients]
+      summary: Delete patient portal logins (clinical data preserved)
+      description: |
+        Requires a staff JWT. Roles `super_admin` and `medical_records`; department staff are
+        limited to patients inside their own department scope. The request must repeat the
+        literal word `CONFIRM`. Removes each patient's portal login, sessions, notifications
+        and own messages. `dbo.patients`, results and every clinical record stay untouched,
+        and the patient can be given a new login later.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PatientDeleteInput"
+      responses:
+        "200":
+          description: Per-patient outcomes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PatientDeleteOutcome"
+        "400":
+          description: Missing selection or the confirmation word does not match
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /patients/delete-records:
+    post:
+      operationId: deletePatientRecords
+      tags: [patients]
+      summary: Permanently delete patient clinical records (irreversible)
+      description: |
+        Requires a `super_admin` JWT — this cannot be delegated to medical_records. The request
+        must repeat the literal word `CONFIRM`. Inside one transaction per patient it removes
+        results and their stored files, conversations, physician notes, matched support
+        requests, identity captures, identity documents, the portal login and finally the
+        `dbo.patients` row. Recovery is impossible; only `dbo.audit_logs` survives.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PatientDeleteInput"
+      responses:
+        "200":
+          description: Per-patient outcomes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PatientDeleteOutcome"
+        "400":
+          description: Missing selection or the confirmation word does not match
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /patients/{id}/regenerate-access-code:
     post:
       operationId: regenerateAccessCode
@@ -4499,6 +4569,57 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
   schemas:
+    PatientDeleteInput:
+      type: object
+      required: [patientIds, confirm]
+      properties:
+        patientIds:
+          type: array
+          description: Patient row ids selected in the admin table. Never accepts a wildcard.
+          minItems: 1
+          maxItems: 50
+          items:
+            type: integer
+        confirm:
+          type: string
+          enum: [CONFIRM]
+          description: Must repeat the literal word the operator typed in the dialog.
+
+    PatientDeleteRow:
+      type: object
+      required: [patientId, patientHisId, status]
+      properties:
+        patientId:
+          type: integer
+        patientHisId:
+          type: string
+        status:
+          type: string
+          enum: [deleted, skipped, failed]
+        reason:
+          type: string
+        counts:
+          type: object
+          additionalProperties:
+            type: integer
+
+    PatientDeleteOutcome:
+      type: object
+      required: [deleted, skipped, failed]
+      properties:
+        deleted:
+          type: array
+          items:
+            $ref: "#/components/schemas/PatientDeleteRow"
+        skipped:
+          type: array
+          items:
+            $ref: "#/components/schemas/PatientDeleteRow"
+        failed:
+          type: array
+          items:
+            $ref: "#/components/schemas/PatientDeleteRow"
+
     ErrorResponse:
       type: object
       required: [error]

@@ -15,8 +15,17 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { AuthSplitLayout } from "@/components/layout/auth-split-layout";
 import { ContactSupportDialog } from "@/components/portal/contact-support-dialog";
 import { RegisterDialog } from "@/pages/register";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { fetchActiveDepartments } from "@/lib/admin-api";
+import { ShieldOff } from "lucide-react";
 
 export type AccessRole = "patient" | "staff" | "doctor" | "admin";
 
@@ -55,6 +64,7 @@ export default function AccessPage({
   const [consented, setConsented] = useState(false);
   const [patientForm, setPatientForm] = useState({ patientHisId: "", lastName: "", password: "" });
   const [patientLoginPending, setPatientLoginPending] = useState(false);
+  const [revokedOpen, setRevokedOpen] = useState(false);
 
   const loginMutation = useLogin();
   const { data: departmentsData } = useQuery({
@@ -138,6 +148,15 @@ export default function AccessPage({
         },
         onError: (err: unknown) => {
           const status = err instanceof ApiError ? err.status : undefined;
+          const body =
+            err instanceof ApiError
+              ? (err.data as { reason?: string; error?: string } | undefined)
+              : undefined;
+          if (body?.reason === "ACCOUNT_REVOKED") {
+            staffForm.setValue("password", "");
+            setRevokedOpen(true);
+            return;
+          }
           if (status === 404 || status === 502 || status === 503 || status === 504) {
             toast({
               title: "Cannot reach the API",
@@ -457,6 +476,30 @@ export default function AccessPage({
       </p>
       <RegisterDialog open={registerOpen} onOpenChange={setRegisterOpen} />
       <ContactSupportDialog open={supportOpen} onOpenChange={setSupportOpen} />
+
+      <Dialog open={revokedOpen} onOpenChange={setRevokedOpen}>
+        <DialogContent className="w-[min(96vw,28rem)] sm:rounded-2xl">
+          <DialogHeader className="text-left">
+            <DialogTitle className="flex items-center gap-2 text-[#8a2f2f]">
+              <ShieldOff className="h-5 w-5" aria-hidden />
+              Account revoked
+            </DialogTitle>
+            <DialogDescription className="text-[#64706A]">
+              Your account is revoked. Contact the Administrator to have it restored. Your records have not been
+              deleted.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              className="h-10 bg-[#2F7D4A] text-white hover:bg-[#25653C]"
+              onClick={() => setRevokedOpen(false)}
+            >
+              Close
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </AuthSplitLayout>
   );
 }

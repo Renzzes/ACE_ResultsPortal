@@ -18,6 +18,8 @@ export * as usersRepo from "./repos/users";
 export * as patientsRepo from "./repos/patients";
 export * as patientSupportRequestsRepo from "./repos/patient-support-requests";
 export * as patientPhysiciansRepo from "./repos/patient-physicians";
+export * as patientDeletionRepo from "./repos/patient-deletion";
+export type { ClinicalDeleteResult, DeletionCounts, PatientSnapshot } from "./repos/patient-deletion";
 export * as patientDepartmentsRepo from "./repos/patient-departments";
 export { PatientDepartmentSchemaError } from "./errors";
 export type { PatientDepartmentMembership } from "./repos/patient-departments";

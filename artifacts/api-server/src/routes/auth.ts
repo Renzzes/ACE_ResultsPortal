@@ -139,7 +139,7 @@ router.post("/auth/login", authLimiter, async (req, res): Promise<void> => {
   const { username, password } = parsed.data;
   const user = await usersRepo.findUserByUsername(username);
 
-  if (!user || !user.isActive || user.role === PORTAL_USER_ROLE) {
+  if (!user || user.role === PORTAL_USER_ROLE) {
     await logAuditBestEffort({ action: "access_denied", req, details: "Failed staff login" });
     res.status(401).json({ error: "Invalid credentials" });
     return;
@@ -165,6 +165,22 @@ router.post("/auth/login", authLimiter, async (req, res): Promise<void> => {
       details: `Failed login attempt ${attempts}`,
     });
     res.status(401).json({ error: "Invalid credentials" });
+    return;
+  }
+
+  // Only revealed after a correct password so a revoked username cannot be enumerated.
+  if (!user.isActive) {
+    await logAuditBestEffort({
+      action: "access_denied",
+      req,
+      userId: user.id,
+      userName: user.username,
+      details: "Revoked account login attempt",
+    });
+    res.status(403).json({
+      error: "Your account has been revoked. Contact the Administrator.",
+      reason: "ACCOUNT_REVOKED",
+    });
     return;
   }
 

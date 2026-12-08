@@ -115,7 +115,7 @@ export function AccountsManager({ kind }: { kind: Kind }) {
   });
   const createUser = useCreateUser();
   const updateUser = useUpdateUser();
-  const deactivate = useDeleteUser();
+  const revokeAccount = useDeleteUser();
   const queryClient = useQueryClient();
   const resetPassword = useResetUserPassword();
   const resetStoredPassword = resetPassword.reset;
@@ -262,29 +262,29 @@ export function AccountsManager({ kind }: { kind: Kind }) {
 
   function onToggle(account: AdminAccount) {
     if (account.id === auth.user?.id) {
-      toast({ title: "You cannot deactivate your own account", variant: "destructive" });
+      toast({ title: "You cannot revoke your own account", variant: "destructive" });
       return;
     }
     if (!ACCOUNT_STATUS_ROLES.has(account.role)) {
-      toast({ title: "Status changes apply to staff and doctor accounts", variant: "destructive" });
+      toast({ title: "Revoking applies to staff and doctor accounts", variant: "destructive" });
       return;
     }
     setStatusFor(account);
   }
 
-  function confirmStatusChange() {
+  function confirmRevokeAction() {
     const account = statusFor;
     if (!account) return;
     if (account.isActive) {
-      deactivate.mutate(
+      revokeAccount.mutate(
         { id: account.id },
         {
           onSuccess: () => {
-            toast({ title: `${account.username} deactivated` });
+            toast({ title: `${account.username} revoked`, description: "Their records were not deleted." });
             setStatusFor(null);
             void refetch();
           },
-          onError: () => toast({ title: "Could not deactivate account", variant: "destructive" }),
+          onError: () => toast({ title: "Could not revoke account", variant: "destructive" }),
         },
       );
       return;
@@ -293,11 +293,11 @@ export function AccountsManager({ kind }: { kind: Kind }) {
       { id: account.id, data: { isActive: true } },
       {
         onSuccess: () => {
-          toast({ title: `${account.username} reactivated` });
+          toast({ title: `${account.username} restored` });
           setStatusFor(null);
           void refetch();
         },
-        onError: () => toast({ title: "Could not reactivate account", variant: "destructive" }),
+        onError: () => toast({ title: "Could not restore account", variant: "destructive" }),
       },
     );
   }
@@ -334,7 +334,7 @@ export function AccountsManager({ kind }: { kind: Kind }) {
       <div className="flex h-full min-h-0 flex-col gap-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-sm text-[#64706A]">
-            Create, edit, deactivate, and reset passwords for {noun} accounts.
+            Create, edit, revoke, and reset passwords for {noun} accounts.
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <Input
@@ -372,7 +372,7 @@ export function AccountsManager({ kind }: { kind: Kind }) {
                   <RolePill role={account.role} label={kind === "doctor" ? "Physician" : roleLabels[account.role] ?? account.role} />
                 </td>
                 <td className="px-4 py-3">
-                  <StatusPill active={account.isActive} />
+                  <StatusPill active={account.isActive} inactiveLabel="Revoked" />
                 </td>
                 <td className="px-4 py-3 text-[#64706A]">
                   {account.lastLoginAt ? new Date(account.lastLoginAt).toLocaleString("en-PH") : "Never"}
@@ -387,7 +387,7 @@ export function AccountsManager({ kind }: { kind: Kind }) {
                     </IconButton>
                     {ACCOUNT_STATUS_ROLES.has(account.role) ? (
                       <IconButton
-                        label={account.isActive ? "Deactivate" : "Activate"}
+                        label={account.isActive ? "Revoke account" : "Restore account"}
                         onClick={() => onToggle(account)}
                       >
                         {account.isActive ? <ShieldOff className="h-4 w-4" /> : <ShieldCheck className="h-4 w-4" />}
@@ -447,27 +447,27 @@ export function AccountsManager({ kind }: { kind: Kind }) {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {statusFor?.isActive ? "Deactivate this account?" : "Activate this account?"}
+              {statusFor?.isActive ? "Revoke this account?" : "Restore this account?"}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {statusFor?.isActive
-                ? `${statusFor.username} will not be able to sign in until the account is activated again.`
+                ? `${statusFor.username} will not be able to sign in, and every open session is closed. The account records and patient data are kept — nothing is deleted.`
                 : `${statusFor?.username ?? "This account"} can sign in again with the existing password.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={deactivate.isPending || updateUser.isPending}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={revokeAccount.isPending || updateUser.isPending}>Cancel</AlertDialogCancel>
             <button
               type="button"
               className="inline-flex h-10 items-center justify-center rounded-md bg-[#2F7D4A] px-4 text-sm font-semibold text-white hover:bg-[#25653C] disabled:opacity-50"
-              disabled={deactivate.isPending || updateUser.isPending}
-              onClick={confirmStatusChange}
+              disabled={revokeAccount.isPending || updateUser.isPending}
+              onClick={confirmRevokeAction}
             >
-              {deactivate.isPending || updateUser.isPending
+              {revokeAccount.isPending || updateUser.isPending
                 ? "Saving…"
                 : statusFor?.isActive
-                  ? "Deactivate"
-                  : "Activate"}
+                  ? "Revoke account"
+                  : "Restore account"}
             </button>
           </AlertDialogFooter>
         </AlertDialogContent>

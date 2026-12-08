@@ -150,8 +150,23 @@ test("deactivating a logged-in doctor or staff rejects later access, refresh, an
   assert.equal(typeof doctorRefresh.data.accessToken, "undefined");
   assert.equal(typeof staffRefresh.data.accessToken, "undefined");
 
-  assert.equal((await login(doctorUsername, "doctor")).status, 401);
-  assert.equal((await login(staffUsername, "staff")).status, 401);
+  const revokedDoctor = await login(doctorUsername, "doctor");
+  const revokedStaff = await login(staffUsername, "staff");
+  assert.equal(revokedDoctor.status, 403);
+  assert.equal(revokedDoctor.data.reason, "ACCOUNT_REVOKED");
+  assert.equal("accessToken" in revokedDoctor.data, false);
+  assert.equal(revokedStaff.status, 403);
+  assert.equal(revokedStaff.data.reason, "ACCOUNT_REVOKED");
+
+  // A revoked username must still look like a wrong password to anyone without the password.
+  const wrongPassword = await json("/api/auth/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username: doctorUsername, password: "NotThePassword1!", portal: "doctor" }),
+  });
+  assert.equal(wrongPassword.status, 401);
+  assert.equal(wrongPassword.data.error, "Invalid credentials");
+  assert.equal("reason" in wrongPassword.data, false);
 });
 
 test("reactivating allows a new login and does not create a session by itself", async () => {
@@ -193,7 +208,9 @@ test("password reset does not reactivate an inactive account", async () => {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ username: doctorUsername, password: "AcctStat2!", portal: "doctor" }),
   });
-  assert.equal(attempt.status, 401);
+  assert.equal(attempt.status, 403);
+  assert.equal(attempt.data.reason, "ACCOUNT_REVOKED");
+  assert.equal("accessToken" in attempt.data, false);
   await usersRepo.updateUser(doctorId, { isActive: true });
   await usersRepo.setUserPassword(doctorId, await hashPassword(PASSWORD), true);
 });

@@ -33,7 +33,13 @@ import {
 } from "../lib/auth";
 import { PORTAL_USER_ROLE } from "@workspace/db";
 import { PATIENT_EMAIL_TAKEN_ERROR, patientEmailTaken } from "../lib/patient-email";
-import { denyAccess, logAudit } from "../lib/audit";
+import { denyAccess, logAudit, logAuditBestEffort } from "../lib/audit";
+import {
+  deletePatientClinicalRecords,
+  deletePatientPortalAccounts,
+  parsePatientDeleteBody,
+  type PatientDeleteResult,
+} from "../lib/patient-delete";
 import { formatPatient, formatResult, physicianName, resolvePatientPortalEmail } from "../lib/formatters";
 import { listDirectoryAssignedPhysiciansForPatients } from "../lib/portal-assigned-doctors";
 import { canAccessResult } from "../lib/result-access";
@@ -97,8 +103,42 @@ async function enforceDepartmentPatient(
   return false;
 }
 
-function parseOptionalBoolQuery(value: unknown): boolean | undefined {
-  if (value == null || value === "") return undefined;
+/** One audit row per patient actually removed, plus a batch row when anything was refused. */
+async function auditPatientDeletion(
+  req: Request,
+  mode: "portal_account" | "clinical_record",
+  outcome: PatientDeleteResult,
+): Promise<void> {
+  for (const row of outcome.deleted) {
+    await logAuditBestEffort({
+      action: "delete",
+      req,
+      userId: req.user!.userId,
+      userName: req.user!.username,
+      patientHisId: row.patientHisId,
+      details: JSON.stringify({
+        operation: mode === "portal_account" ? "patient_account_delete" : "patient_record_delete",
+        patientId: row.patientId,
+        counts: row.counts,
+      }),
+    });
+  }
+  const refused = [...outcome.skipped, ...outcome.failed];
+  if (refused.length > 0) {
+    await logAuditBestEffort({
+      action: "delete",
+      req,
+      userId: req.user!.userId,
+      userName: req.user!.username,
+      details: JSON.stringify({
+        operation: mode === "portal_account" ? "patient_account_delete" : "patient_record_delete",
+        skipped: refused.map((row) => ({ patientId: row.patientId, reason: row.reason })),
+      }),
+    });
+  }
+}
+
+function parseOptionalBoolQuery(value: unknown): boolean | undefined {  if (value == null || value === "") return undefined;
   const raw = String(value).trim().toLowerCase();
   if (raw === "1" || raw === "true" || raw === "yes") return true;
   if (raw === "0" || raw === "false" || raw === "no") return false;
@@ -772,6 +812,67 @@ router.delete("/patients/:id", requireAuth, async (req, res): Promise<void> => {
   }
 
   res.json({ message: "Patient record deleted successfully" });
+});
+
+/**
+ * Deletes the patient portal login (sessions, their messages and notifications) and leaves
+ * dbo.patients plus every clinical record untouched. medical_records and super_admin only.
+ */
+router.post("/patients/delete-accounts", requireAuth, async (req, res): Promise<void> => {
+  if (!canDeletePatients(req.user!.role)) {
+    await denyAccess(req, res, {
+      error: "Forbidden",
+      details: "Unauthorized attempt to delete patient accounts",
+    });
+    return;
+  }
+  const parsed = parsePatientDeleteBody(req.body);
+  if (!parsed.ok) {
+    res.status(400).json({ error: parsed.error });
+    return;
+  }
+
+  for (const patientId of parsed.patientIds) {
+    const gate = await assertStaffMayAccessPatient(req.user!.role, patientId);
+    if (!gate.ok) {
+      if (gate.status === 403) {
+        await denyAccess(req, res, {
+          error: gate.error,
+          details: "Unauthorized attempt to delete a patient outside department membership",
+        });
+        return;
+      }
+      res.status(gate.status).json({ error: gate.error });
+      return;
+    }
+  }
+
+  const outcome = await deletePatientPortalAccounts(parsed.patientIds);
+  await auditPatientDeletion(req, "portal_account", outcome);
+  res.json(outcome);
+});
+
+/**
+ * Irreversible clinical delete: results and their files, conversations, notes, support
+ * requests, identity evidence, the portal login, then the patient row. super_admin only.
+ */
+router.post("/patients/delete-records", requireAuth, async (req, res): Promise<void> => {
+  if (req.user!.role !== "super_admin") {
+    await denyAccess(req, res, {
+      error: "Forbidden",
+      details: "Unauthorized attempt to permanently delete patient records",
+    });
+    return;
+  }
+  const parsed = parsePatientDeleteBody(req.body);
+  if (!parsed.ok) {
+    res.status(400).json({ error: parsed.error });
+    return;
+  }
+
+  const outcome = await deletePatientClinicalRecords(parsed.patientIds);
+  await auditPatientDeletion(req, "clinical_record", outcome);
+  res.json(outcome);
 });
 
 router.post("/patients/:id/regenerate-access-code", requireAuth, async (req, res): Promise<void> => {
