@@ -48,6 +48,7 @@ import {
   ChevronDown,
   Clock3,
   Pill,
+  Info,
 } from "lucide-react";
 
 const NAV = [
@@ -55,32 +56,13 @@ const NAV = [
   { href: "/portal/results", label: "My Results", icon: FileText },
   { href: "/portal/history", label: "Appointments", icon: CalendarDays },
   { href: "/portal/messages", label: "Messages", icon: MessageCircle },
+  { href: "/portal/about", label: "About Our Hospital", icon: Info },
   { href: "__help__", label: "Help & Support", icon: CircleHelp, help: true },
 ] as const;
 
 function isActive(location: string, href: string) {
   if (href === "__help__") return false;
   return location === href || (href !== "/portal/dashboard" && location.startsWith(href));
-}
-
-function LeafWatermark() {
-  return (
-    <svg
-      className="pointer-events-none absolute -bottom-4 -left-2 h-56 w-56 text-white opacity-[0.08]"
-      viewBox="0 0 120 120"
-      fill="currentColor"
-      aria-hidden
-    >
-      <path d="M60 8c18 16 36 38 36 62 0 20-16 36-36 36S24 90 24 70C24 46 42 24 60 8z" />
-      <path d="M60 18c0 40 0 64 0 88" fill="none" stroke="currentColor" strokeWidth="3" />
-      <path
-        d="M60 42c12 6 20 14 26 24M60 58c-12 6-20 14-26 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2.5"
-      />
-    </svg>
-  );
 }
 
 function NavLinks({
@@ -176,17 +158,22 @@ function SidebarBrand({
 }) {
   return (
     <div className="relative flex h-full flex-col overflow-hidden">
-      <LeafWatermark />
       <BuildingBackdrop opacity={0.45} height="11rem" />
       <div className="relative z-10 border-b border-white/20 px-3 pb-4 pt-5">
-        <div className="mx-auto w-full overflow-hidden rounded-2xl bg-white px-2 py-2 shadow-sm">
+        <div className="flex items-center justify-center gap-2.5">
           <img
-            src={publicAsset("logo_ace.png")}
-            alt="ACE Medical Center Cebu"
-            className="mx-auto block h-auto max-h-[6.75rem] w-full object-contain object-center"
+            src={publicAsset("ACE-MED-CEBU-LOGO.png")}
+            alt="ACE Medical Center - Cebu"
+            className="h-11 w-auto flex-shrink-0 object-contain"
           />
+          <div className="min-w-0 text-left">
+            <p className="text-[1.4rem] font-extrabold leading-none tracking-tight text-white">ACE</p>
+            <p className="mt-1 text-[8.5px] font-semibold uppercase leading-none tracking-[0.16em] text-white/80">
+              Medical Center - Cebu
+            </p>
+          </div>
         </div>
-        <p className="mt-3 text-center text-[10px] font-semibold uppercase tracking-[0.22em] text-white/85">
+        <p className="mt-3.5 text-center text-[10px] font-semibold uppercase tracking-[0.22em] text-white/85">
           Patient Portal
         </p>
       </div>
@@ -202,15 +189,17 @@ function SidebarBrand({
         />
       </nav>
 
-      <div className="relative z-10 mt-auto border-t border-white/15 px-4 py-4">
-        <div className="flex items-start gap-2.5">
-          <span className="mt-0.5 h-8 w-[3px] flex-shrink-0 rounded-full bg-[#A20F2F]" />
-          <p className="text-[11px] font-medium leading-snug text-white/90">
-            Compassion. Expertise.
-            <br />
-            A Healthier Cebu.
-          </p>
-        </div>
+      <div className="relative z-10 mt-auto px-3 pb-2">
+        <img
+          src={publicAsset("NavbarFoot.png")}
+          alt=""
+          aria-hidden
+          className="pointer-events-none mx-auto block h-[9.5rem] w-auto max-w-full object-contain opacity-95"
+          style={{
+            WebkitMaskImage: "linear-gradient(to bottom, transparent 4%, black 34%, black 100%)",
+            maskImage: "linear-gradient(to bottom, transparent 4%, black 34%, black 100%)",
+          }}
+        />
       </div>
     </div>
   );

@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Eye, EyeOff, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Eye, EyeOff, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -59,10 +59,8 @@ export function PortalResultsUnlockDialog({
       setShowCode(false);
       setForgotOpen(false);
       setEmailTouched(false);
-    } else if (codeExpired) {
-      setForgotOpen(true);
     }
-  }, [open, codeExpired]);
+  }, [open]);
 
   useEffect(() => {
     if (!emailTouched) setDeliveryEmail(defaultEmail ?? "");
@@ -116,7 +114,7 @@ export function PortalResultsUnlockDialog({
             <p className="font-semibold">This access code has expired</p>
             <p className="mt-1 text-red-900/90">
               {expiryText ? `It stopped working on ${expiryText}. ` : ""}
-              Request a new code below — hospital staff will email it to you.
+              Select Forgot Access Code below to request a new one — hospital staff will email it to you.
             </p>
           </div>
         ) : (
@@ -167,15 +165,18 @@ export function PortalResultsUnlockDialog({
         <div className="mt-4 text-center">
           <button
             type="button"
-            className="text-sm font-semibold text-[#2f5d38] underline underline-offset-2"
+            className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#2f5d38] underline underline-offset-2"
+            aria-expanded={forgotOpen}
+            aria-controls="forgot-access-code"
             onClick={() => setForgotOpen((value) => !value)}
           >
             Forgot Access Code?
+            {forgotOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
           </button>
         </div>
 
         {forgotOpen && (
-          <div className="mt-4 rounded-xl border border-[#DDE5E0] bg-[#F6F9F7] p-4">
+          <div id="forgot-access-code" className="mt-4 rounded-xl border border-[#DDE5E0] bg-[#F6F9F7] p-4">
             <p className="text-sm text-[#64706A]">
               Request another access code{documentTitle ? " for this document" : ""}. Hospital staff will be notified
               and will email the new code to the address below.

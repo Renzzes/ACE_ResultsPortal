@@ -342,8 +342,31 @@ export default function PortalDashboardPage() {
       />
 
       <div className="flex flex-col gap-3 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+        {/* Welcome band — the hospital facade sits behind it and the identity card overlaps its base */}
+        <section className="relative -mx-3 -mt-5 overflow-hidden px-3 pb-16 pt-6 sm:-mx-6 sm:px-6 sm:pb-20 lg:pt-8">
+          <img
+            src={publicAsset("PatientDashboard_BG.png")}
+            alt=""
+            aria-hidden
+            className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center opacity-90"
+          />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#063D2B]/95 via-[#063D2B]/70 to-[#063D2B]/10" />
+          <div className="relative z-10 max-w-xl">
+            <p className="text-[13px] font-medium text-white/90">Welcome to the</p>
+            <h2 className="mt-0.5 text-[1.45rem] font-extrabold leading-[1.15] text-white sm:text-[1.7rem]">
+              ACE Medical Center – Cebu
+              <br />
+              Patient Portal
+            </h2>
+            <p className="mt-2 max-w-md text-[13px] leading-relaxed text-white/90">
+              Your secure and convenient access to your medical records, results, appointments, and
+              more.
+            </p>
+          </div>
+        </section>
+
         {/* Patient identity card */}
-        <section className="flex-shrink-0 rounded-2xl border border-[#DFE9E4] bg-white px-4 py-4 shadow-[0_4px_16px_rgb(21_61_43_/_0.05)] sm:px-5">
+        <section className="relative z-10 -mt-12 flex-shrink-0 rounded-2xl border border-[#DFE9E4] bg-white px-4 py-4 shadow-[0_4px_16px_rgb(21_61_43_/_0.05)] sm:px-5">
           {loading ? (
             <div className="grid animate-pulse gap-4 lg:grid-cols-[auto_1fr_auto]">
               <div className="mx-auto h-20 w-20 rounded-full bg-[#E4F5EC] lg:mx-0" />
@@ -440,7 +463,7 @@ export default function PortalDashboardPage() {
                 src={publicAsset("LEAF_RESUTL_PATIENT_PORTAL1.png")}
                 alt=""
                 aria-hidden
-                className="pointer-events-none absolute right-0 top-0 z-0 h-[8rem] w-auto object-contain object-right-top opacity-70 sm:h-[10rem]"
+                className="pointer-events-none absolute right-3 top-5 z-0 h-[13rem] w-auto object-contain object-right-top opacity-60 sm:right-6 sm:h-[15rem]"
               />
               <div className="relative z-10 flex flex-col gap-5 px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:gap-6">
                 <div className="flex min-w-0 flex-shrink-0 items-start gap-3 sm:gap-4 lg:w-[31%]">
@@ -457,6 +480,11 @@ export default function PortalDashboardPage() {
                     </p>
                   </div>
                 </div>
+
+                <span
+                  className="hidden h-14 w-px flex-shrink-0 bg-[#CFE3D7] lg:block"
+                  aria-hidden
+                />
 
                 <div className="min-w-0 flex-1">
                   {resultsQuery.isError ? (

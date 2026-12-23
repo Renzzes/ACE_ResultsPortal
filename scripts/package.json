@@ -88,6 +88,7 @@
     "test-patient-email-sync": "tsx --test ./src/test-patient-email-sync.ts",
     "test-account-create-his-link": "tsx --test ./src/test-account-create-his-link.ts",
     "test-our-doctors-and-portal-password": "tsx --test ./src/test-our-doctors-and-portal-password.ts",
+    "test-portal-about-and-branding": "tsx --test ./src/test-portal-about-and-branding.ts",
     "inspect-shanscheduler": "tsx ./src/inspect-shanscheduler-schema.ts",
     "inspect-livedb": "tsx ./src/inspect-livedb-schema.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.tests.json --noEmit",
