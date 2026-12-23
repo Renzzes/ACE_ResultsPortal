@@ -82,6 +82,11 @@ default, and the forced change on first staff login is unchanged. `isValidPortal
 by portal registration, activation, recovery confirm and portal change-password — all patient
 paths — so the staff login surface is unaffected.
 
+**Our Doctors lives in the left workspace column**, directly under *Your Diagnostic Results*, not
+as a full-width row below the two-column grid. A full-width row steals the height the grid is
+given inside the fixed-height dashboard shell, which hides Appointments, Messages and Need Help.
+The left column now scrolls on its own and the results card keeps a 20rem floor.
+
 ---
 
 ## Setup before deploying

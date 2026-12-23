@@ -68,6 +68,12 @@ test("admin page and portal container carry Profile and Specialty only", () => {
   assert.match(dashboard, /fetchPortalDoctors/);
   assert.match(dashboard, /no-doctors-illustration\.png/);
   assert.match(dashboard, /No Doctors Available/);
+  // Must stay inside the left workspace column, above the Appointments/Messages sidebar,
+  // otherwise the section spans the page and pushes the sidebar out of view.
+  assert.ok(
+    dashboard.indexOf("Our Doctors — curated directory") < dashboard.indexOf("<aside"),
+    "Our Doctors belongs in the left column, not beside the grid",
+  );
 });
 
 test("the Unlock & View Results button is gone and each document card unlocks itself", () => {

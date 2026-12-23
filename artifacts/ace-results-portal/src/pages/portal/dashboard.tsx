@@ -435,8 +435,8 @@ export default function PortalDashboardPage() {
         {/* Main workspace */}
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 xl:grid-cols-[minmax(0,0.62fr)_minmax(0,0.38fr)] xl:overflow-hidden">
           {/* Left column — diagnostic hero; Available Documents nests inside when present */}
-          <div className="flex min-h-0 flex-col xl:overflow-hidden">
-            <section className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-[#DFE9E4] bg-gradient-to-r from-white via-[#F8FCF9] to-[#EAF7F0] shadow-[0_4px_16px_rgb(21_61_43_/_0.05)]">
+          <div className="flex min-h-0 flex-col gap-3 xl:overflow-auto">
+            <section className="relative flex min-h-[20rem] flex-1 flex-col overflow-hidden rounded-2xl border border-[#DFE9E4] bg-gradient-to-r from-white via-[#F8FCF9] to-[#EAF7F0] shadow-[0_4px_16px_rgb(21_61_43_/_0.05)]">
               <div className="relative flex-shrink-0 overflow-hidden">
                 <div
                   className={`relative z-10 flex flex-col justify-center gap-4 px-5 py-5 sm:px-6 sm:py-6 sm:pr-[38%] md:pr-[40%] ${
@@ -538,6 +538,103 @@ export default function PortalDashboardPage() {
                   </div>
                 </div>
               ) : null}
+            </section>
+
+            {/* Our Doctors — curated directory, profile and specialty only */}
+            <section className="flex-shrink-0 rounded-2xl border border-[#DFE9E4] bg-white p-5 shadow-[0_4px_16px_rgb(21_61_43_/_0.05)] sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-[#E4F5EC] text-[#07864B]">
+                    <UserRound className="h-5 w-5" />
+                  </span>
+                  <div className="min-w-0">
+                    <h2 className="text-[1.15rem] font-bold leading-tight text-[#101D3A] sm:text-[1.25rem]">
+                      Our Doctors
+                    </h2>
+                    <p className="mt-0.5 text-[13px] text-[#687A93]">
+                      Meet our accredited doctors and specialists at ACE Medical Center.
+                    </p>
+                  </div>
+                </div>
+                {portalDoctors.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => setAllDoctorsOpen(true)}
+                    className="inline-flex flex-shrink-0 items-center gap-1 rounded-xl border border-[#CBE0D4] bg-white px-3.5 py-2 text-[12px] font-semibold text-[#075C3B] transition hover:border-[#07864B] hover:bg-[#F3FAF6]"
+                  >
+                    View All Doctors
+                    <ChevronRightIcon className="h-3.5 w-3.5" />
+                  </button>
+                ) : null}
+              </div>
+
+              {doctorsQuery.isLoading ? (
+                <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  {Array.from({ length: 4 }).map((_, i) => (
+                    <div key={i} className="h-48 animate-pulse rounded-2xl border border-[#DFE9E4] bg-[#F6F9F7]" />
+                  ))}
+                </div>
+              ) : portalDoctors.length === 0 ? (
+                <div className="flex flex-col items-center justify-center py-8 text-center">
+                  <img
+                    src={publicAsset("no-doctors-illustration.png")}
+                    alt="No Doctors Available"
+                    className="h-36 w-auto object-contain"
+                  />
+                  <h3 className="mt-4 text-lg font-bold text-[#101D3A]">No Doctors Available</h3>
+                  <p className="mt-1 text-sm text-[#687A93]">
+                    There are currently no doctors or specialists to display.
+                  </p>
+                </div>
+              ) : (
+                <div className="mt-5">
+                  <div className="relative">
+                    {totalDoctorPages > 1 && safeDoctorPage > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => setDoctorPage((p) => Math.max(0, p - 1))}
+                        aria-label="Previous doctors"
+                        className="absolute -left-3 top-1/2 z-10 hidden h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-[#DFE9E4] bg-white text-[#07864B] shadow-md transition hover:bg-[#E4F5EC] lg:flex"
+                      >
+                        <ChevronLeft className="h-4 w-4" />
+                      </button>
+                    ) : null}
+
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                      {visibleDoctors.map((doc) => (
+                        <PortalDoctorCard key={doc.id} doctor={doc} />
+                      ))}
+                    </div>
+
+                    {totalDoctorPages > 1 ? (
+                      <button
+                        type="button"
+                        onClick={() => setDoctorPage((p) => (p + 1 >= totalDoctorPages ? 0 : p + 1))}
+                        aria-label="Next doctors"
+                        className="absolute -right-3 top-1/2 z-10 hidden h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-[#DFE9E4] bg-white text-[#07864B] shadow-md transition hover:bg-[#E4F5EC] lg:flex"
+                      >
+                        <ChevronRightIcon className="h-4 w-4" />
+                      </button>
+                    ) : null}
+                  </div>
+
+                  {totalDoctorPages > 1 ? (
+                    <div className="mt-4 flex items-center justify-center gap-2">
+                      {Array.from({ length: totalDoctorPages }).map((_, idx) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => setDoctorPage(idx)}
+                          aria-label={`Doctors page ${idx + 1}`}
+                          className={`h-2 w-2 rounded-full transition ${
+                            idx === safeDoctorPage ? "bg-[#07864B]" : "bg-[#D2DDD7]"
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              )}
             </section>
           </div>
 
@@ -707,103 +804,6 @@ export default function PortalDashboardPage() {
             </section>
           </aside>
         </div>
-
-        {/* Our Doctors — curated directory, profile and specialty only */}
-        <section className="flex-shrink-0 rounded-2xl border border-[#DFE9E4] bg-white p-5 shadow-[0_4px_16px_rgb(21_61_43_/_0.05)] sm:p-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex min-w-0 items-center gap-3">
-              <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-[#E4F5EC] text-[#07864B]">
-                <UserRound className="h-5 w-5" />
-              </span>
-              <div className="min-w-0">
-                <h2 className="text-[1.15rem] font-bold leading-tight text-[#101D3A] sm:text-[1.25rem]">
-                  Our Doctors
-                </h2>
-                <p className="mt-0.5 text-[13px] text-[#687A93]">
-                  Meet our accredited doctors and specialists at ACE Medical Center.
-                </p>
-              </div>
-            </div>
-            {portalDoctors.length > 0 ? (
-              <button
-                type="button"
-                onClick={() => setAllDoctorsOpen(true)}
-                className="inline-flex flex-shrink-0 items-center gap-1 rounded-xl border border-[#CBE0D4] bg-white px-3.5 py-2 text-[12px] font-semibold text-[#075C3B] transition hover:border-[#07864B] hover:bg-[#F3FAF6]"
-              >
-                View All Doctors
-                <ChevronRightIcon className="h-3.5 w-3.5" />
-              </button>
-            ) : null}
-          </div>
-
-          {doctorsQuery.isLoading ? (
-            <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {Array.from({ length: 4 }).map((_, i) => (
-                <div key={i} className="h-48 animate-pulse rounded-2xl border border-[#DFE9E4] bg-[#F6F9F7]" />
-              ))}
-            </div>
-          ) : portalDoctors.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-8 text-center">
-              <img
-                src={publicAsset("no-doctors-illustration.png")}
-                alt="No Doctors Available"
-                className="h-36 w-auto object-contain"
-              />
-              <h3 className="mt-4 text-lg font-bold text-[#101D3A]">No Doctors Available</h3>
-              <p className="mt-1 text-sm text-[#687A93]">
-                There are currently no doctors or specialists to display.
-              </p>
-            </div>
-          ) : (
-            <div className="mt-5">
-              <div className="relative">
-                {totalDoctorPages > 1 && safeDoctorPage > 0 ? (
-                  <button
-                    type="button"
-                    onClick={() => setDoctorPage((p) => Math.max(0, p - 1))}
-                    aria-label="Previous doctors"
-                    className="absolute -left-3 top-1/2 z-10 hidden h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-[#DFE9E4] bg-white text-[#07864B] shadow-md transition hover:bg-[#E4F5EC] lg:flex"
-                  >
-                    <ChevronLeft className="h-4 w-4" />
-                  </button>
-                ) : null}
-
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                  {visibleDoctors.map((doc) => (
-                    <PortalDoctorCard key={doc.id} doctor={doc} />
-                  ))}
-                </div>
-
-                {totalDoctorPages > 1 ? (
-                  <button
-                    type="button"
-                    onClick={() => setDoctorPage((p) => (p + 1 >= totalDoctorPages ? 0 : p + 1))}
-                    aria-label="Next doctors"
-                    className="absolute -right-3 top-1/2 z-10 hidden h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-[#DFE9E4] bg-white text-[#07864B] shadow-md transition hover:bg-[#E4F5EC] lg:flex"
-                  >
-                    <ChevronRightIcon className="h-4 w-4" />
-                  </button>
-                ) : null}
-              </div>
-
-              {totalDoctorPages > 1 ? (
-                <div className="mt-4 flex items-center justify-center gap-2">
-                  {Array.from({ length: totalDoctorPages }).map((_, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => setDoctorPage(idx)}
-                      aria-label={`Doctors page ${idx + 1}`}
-                      className={`h-2 w-2 rounded-full transition ${
-                        idx === safeDoctorPage ? "bg-[#07864B]" : "bg-[#D2DDD7]"
-                      }`}
-                    />
-                  ))}
-                </div>
-              ) : null}
-            </div>
-          )}
-        </section>
       </div>
 
       <PatientAccountDialog open={accountOpen} onOpenChange={setAccountOpen} />
