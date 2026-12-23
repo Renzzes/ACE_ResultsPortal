@@ -66,8 +66,9 @@ test("it fades by masking, not by gradient over a coloured rail", () => {
 
 test("the patient rail is branded artwork instead of the building facade", () => {
   // The footer artwork already carries the facade, so a second building image behind it reads as
-  // two stacked photos. The patient sidebar keeps the same fade-by-mask technique.
+  // two stacked photos. The artwork is shown whole — natural aspect, capped height — because
+  // object-cover cropped the A+ emblem away on short viewports.
   assert.equal(patientLayout.includes("BuildingBackdrop"), false);
   assert.match(patientLayout, /publicAsset\("NavbarFoot\.png"\)/);
-  assert.match(patientLayout, /object-cover object-bottom/);
+  assert.match(patientLayout, /h-auto max-h-\[45vh\] w-full object-contain object-bottom/);
 });

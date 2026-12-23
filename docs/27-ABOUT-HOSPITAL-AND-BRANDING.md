@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-23
 **Status:** Implemented in source; **not deployed to production**
-**Scope:** Patient sidebar, patient dashboard, unlock dialog, new `/portal/about` page
+**Scope:** Patient sidebar, patient dashboard, unlock dialog, `/portal/about` page
 
 ---
 
@@ -29,12 +29,13 @@ Four UI changes, all patient-side only. No API, no SQL, no schema change.
 | `artifacts/ace-results-portal/public/ACE-MED-CEBU-LOGO.png` | New asset (emblem, RGBA, 1426×1103). |
 | `artifacts/ace-results-portal/public/NavbarFoot.png` | New asset (A+ and tagline artwork, 1182×1330). |
 | `artifacts/ace-results-portal/public/PatientDashboard_BG.png` | New asset (hospital facade band, 2172×724). |
+| `artifacts/ace-results-portal/public/aboutfooter.png` | New asset (About page footer band, RGBA, 1321×95). |
 | `artifacts/ace-results-portal/src/components/portal/results-unlock-dialog.tsx` | Deleted the `codeExpired → setForgotOpen(true)` effect; the button reports `aria-expanded` and points at `#forgot-access-code`; expired copy says "Select Forgot Access Code below". |
 | `artifacts/ace-results-portal/src/components/layout/patient-layout.tsx` | `About Our Hospital` nav item (`Info` icon) after Messages; white `logo_ace.png` card replaced by the emblem + "ACE / Medical Center - Cebu" text; footer text block replaced by `NavbarFoot.png` with a top fade mask; `LeafWatermark` and the patient rail's `BuildingBackdrop` removed; new `chromeless` mode that drops the white top bar and floats the hamburger, bell and avatar over the page banner; the account controls moved into one `accountControls(onBanner)` helper reused by both bars. |
 | `artifacts/ace-results-portal/src/pages/portal/dashboard.tsx` | Renders `chromeless`. Welcome band over `PatientDashboard_BG.png` with the identity card overlapping its base and a `linear-gradient` mask fading the band's lower 42 % away; vertical rule between hero and documents; leaf artwork re-anchored `right-3 top-5 h-[13rem] sm:h-[15rem]`. |
-| `artifacts/ace-results-portal/src/pages/portal/about.tsx` | New page: hero band, About copy, Mission, Vision, four Core Values, tagline footer. |
+| `artifacts/ace-results-portal/src/pages/portal/about.tsx` | New page: full-bleed facade band, one white container holding About + Mission + Vision + Core Values, `aboutfooter.png` band. |
 | `artifacts/ace-results-portal/src/App.tsx` | `/portal/about` route. |
-| `scripts/src/test-portal-about-and-branding.ts` | New suite, 6 tests. |
+| `scripts/src/test-portal-about-and-branding.ts` | New suite, 8 tests. |
 | `scripts/package.json` | `test-portal-about-and-branding` script. |
 | `scripts/src/test-portal-sidebar-branding.ts` | Building-backdrop checks now cover the staff and doctor rails only; the patient rail is asserted to use `NavbarFoot.png` with no facade behind it. |
 
@@ -51,9 +52,30 @@ switched to `chromeless`, and the rule became `self-stretch`.
 
 ---
 
+## Second follow-up review (same day)
+
+Three more screenshots, four more problems, all fixed:
+
+1. **The rail artwork was cropped on short screens.** `h-[13rem] object-cover` sliced the A+ emblem
+   off `NavbarFoot.png` in the mobile drawer. It is now `h-auto max-h-[45vh] w-full object-contain`,
+   so the artwork keeps its natural 1182×1330 aspect and the whole thing is always visible; the top
+   mask was shortened to 24 % so the emblem is not faded away with the edge.
+2. **No separators between the nav groups.** `NAV` entries carry a `group` number and `NavLinks`
+   draws a `mx-5 h-px bg-white/15` rule whenever the group changes, plus one above Sign out —
+   Dashboard…Messages | About Our Hospital, Help & Support | Sign out, as in the sample.
+3. **Our Doctors ended short of the right column.** The workspace grid is `items-stretch` and the
+   section is `flex min-h-0 flex-1 flex-col`, so it absorbs the leftover height and its base lines up
+   with the bottom of the Appointments/Messages/Need Help column.
+4. **About did not match the sample.** Rewritten: `chromeless` so the facade band bleeds to the top
+   edge, one white rounded container holding the About row (photo left, heading + red rule + three
+   paragraphs right), Mission and Vision as icon | rule | text tiles, "Our Core Values" between two
+   hairlines with four icon-and-label tiles, and `aboutfooter.png` as the full-bleed closing band.
+
+---
+
 ## Decisions
 
-**The assets came from the reference tree, the code did not.** The three PNGs only existed in
+**The assets came from the reference tree, the code did not.** The four PNGs only existed in
 `E:\ace-results-portal-source\public` (the forbidden build source). They were copied into
 `work/ae-candidate` because they are binary brand artwork with no logic; every `.tsx` change was
 written against the candidate tree.
@@ -70,19 +92,21 @@ worse than omitting a heading.
 lettering), so "ACE" and "Medical Center - Cebu" are rendered as white text next to it to match the
 sample. `logo_ace.png` stays in `public/` because the sign-in layout still uses it.
 
-**The footer artwork is masked and full-width, not a centred thumbnail.** `NavbarFoot.png` is opaque
-dark green, so drawing it flat would show a rectangle against the `#063D2B` rail. It is now
-`h-[13rem] w-full object-cover object-bottom` with a `linear-gradient` mask that fades its top 42 %,
-so the artwork melts into the rail and the tagline stays crisp — the same technique
-`BuildingBackdrop` uses. Because the artwork already contains the facade, the patient rail no longer
-renders `BuildingBackdrop`; the staff and doctor rails still do.
+**The footer artwork is shown whole and masked, not cropped to a strip.** `NavbarFoot.png` is opaque
+dark green, so drawing it flat would show a rectangle against the `#063D2B` rail. It renders at the
+rail's full width with its natural aspect (`h-auto`, capped at `45vh`) and a `linear-gradient` mask
+that fades its top 24 %, so the artwork melts into the rail, the tagline stays crisp, and the A+
+emblem is never sliced off on a short viewport — the same fade technique `BuildingBackdrop` uses.
+Because the artwork already contains the facade, the patient rail no longer renders
+`BuildingBackdrop`; the staff and doctor rails still do.
 
-**Only the dashboard is chromeless.** `PatientLayout` gained a `chromeless` prop that removes the
-white bar (title, search box) and floats the hamburger, bell and avatar in a translucent pill at the
-top-right of `<main>`. The controls live in one `accountControls(onBanner)` helper so both bars reuse
-the same notification link and account menu, and the overlay is an absolutely positioned child of the
-scrolling `<main>`, so it scrolls away with the banner instead of hovering over the cards. Every
-other portal page keeps the white header, and with it the search box.
+**Only the dashboard and About are chromeless.** `PatientLayout` gained a `chromeless` prop that
+removes the white bar (title, search box) and floats the hamburger, bell and avatar in a translucent
+pill at the top-right of `<main>`. The controls live in one `accountControls(onBanner)` helper so both
+bars reuse the same notification link and account menu, and the overlay is an absolutely positioned
+child of the scrolling `<main>`, so it scrolls away with the banner instead of hovering over the
+cards. Both pages own a full-bleed facade band that starts at the top edge, which a white header above
+it would break. Every other portal page keeps the white header, and with it the search box.
 
 **The expired code no longer opens the request panel.** Expanding it automatically was the reason the
 panel was always in the patient's way. The expired alert now tells the patient to select Forgot Access
@@ -92,20 +116,26 @@ Code, and the panel is still the only path to a new code.
 
 ## Verification
 
-- `pnpm run typecheck` and `pnpm run build` clean.
-- `pnpm --dir scripts run test-portal-about-and-branding` — 6/6.
+- `pnpm run typecheck` and `pnpm run build` clean; `dist/public/aboutfooter.png` present.
+- `pnpm --dir scripts run test-portal-about-and-branding` — 8/8.
 - `pnpm --dir scripts run test-portal-sidebar-branding` — 7/7.
-- Combined portal UI suites — `test-portal-sidebar-branding`, `test-portal-switches-and-location`,
-  `test-identity-capture`, `test-doctor-notes-comments-expiry`, `test-patient-dashboard-refinement`,
+- The nine portal UI source-contract suites — `test-portal-sidebar-branding`,
+  `test-portal-switches-and-location`, `test-identity-capture`, `test-doctor-notes-comments-expiry`,
   `test-our-doctors-and-portal-password`, `test-portal-about-and-branding`,
   `test-announcement-login-prompt`, `test-patient-notifications`, `test-portal-document-access-fix` —
-  88/88.
+  91/91.
 - `test-result-document-access-codes` — 12/12, run with a throwaway `JWT_SECRET`; it reads no env file
   and no database.
 - Pre-existing failure, not caused by this change: `test-access-code-request-and-contact` →
   "service worker leaves API/document requests to the network". It asserts a `fetch` handler that
   `public/sw.js` deliberately dropped (its own comment: "It caches nothing, so it must not intercept
   fetches"). Both files are untouched here and the failure reproduces at HEAD.
+- Also pre-existing: eight `scripts/package.json` entries point at files that are not in the repo
+  (`test-patient-dashboard-refinement`, `test-spa-fallback`, `test-document-access-e2e`,
+  `test-apply-production-env-his`, `test-cross-portal-data-fixes`, `test-cross-portal-security-hardening`,
+  `test-cross-portal-http-integration`, `test-browser-workflow-verification`). They fail with
+  "Could not find" and are unrelated to this change; an earlier note in this document counted
+  `test-patient-dashboard-refinement` as passing, which it cannot.
 - The rendered pages were **not** screenshotted: `/portal/*` needs a patient session, so the layout
   is verified by source review and the build only.
 
@@ -113,7 +143,7 @@ Code, and the panel is still the only path to a new code.
 
 ## Notes
 
-The three new PNGs add ~4.2 MB to `dist/public` (the largest is `PatientDashboard_BG.png` at 1.7 MB).
+The four new PNGs add 4.11 MB to `dist/public` (the largest is `PatientDashboard_BG.png` at 1.7 MB).
 They are served as-is, so first paint of the dashboard pulls them. If that matters, re-encode the two
 opaque photos to JPEG and downscale the emblem to the rendered size; nothing in the source references
 their dimensions.

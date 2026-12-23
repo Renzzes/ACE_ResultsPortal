@@ -461,7 +461,7 @@ export default function PortalDashboardPage() {
         </section>
 
         {/* Main workspace */}
-        <div className="grid grid-cols-1 items-start gap-3 xl:grid-cols-[minmax(0,0.62fr)_minmax(0,0.38fr)]">
+        <div className="grid grid-cols-1 items-stretch gap-3 xl:grid-cols-[minmax(0,0.62fr)_minmax(0,0.38fr)]">
           {/* Left column — diagnostic results, then the curated doctor directory */}
           <div className="flex min-w-0 flex-col gap-3">
             <section className="relative flex-shrink-0 overflow-hidden rounded-2xl border border-[#DFE9E4] bg-gradient-to-r from-white via-[#F8FCF9] to-[#EAF7F0] shadow-[0_4px_16px_rgb(21_61_43_/_0.05)]">
@@ -564,8 +564,9 @@ export default function PortalDashboardPage() {
               </div>
             </section>
 
-            {/* Our Doctors — curated directory, profile and specialty only */}
-            <section className="flex-shrink-0 rounded-2xl border border-[#DFE9E4] bg-white p-5 shadow-[0_4px_16px_rgb(21_61_43_/_0.05)] sm:p-6">
+            {/* Our Doctors — curated directory, profile and specialty only.
+                flex-1 so its base lines up with the bottom of the right-hand column. */}
+            <section className="flex min-h-0 flex-1 flex-col rounded-2xl border border-[#DFE9E4] bg-white p-5 shadow-[0_4px_16px_rgb(21_61_43_/_0.05)] sm:p-6">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex min-w-0 items-center gap-3">
                   <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-[#E4F5EC] text-[#07864B]">
@@ -599,7 +600,7 @@ export default function PortalDashboardPage() {
                   ))}
                 </div>
               ) : portalDoctors.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-8 text-center">
+                <div className="flex flex-1 flex-col items-center justify-center py-8 text-center">
                   <img
                     src={publicAsset("no-doctors-illustration.png")}
                     alt="No Doctors Available"

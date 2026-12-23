@@ -74,6 +74,10 @@ test("admin page and portal container carry Profile and Specialty only", () => {
     dashboard.indexOf("Our Doctors — curated directory") < dashboard.indexOf("<aside"),
     "Our Doctors belongs in the left column, not beside the grid",
   );
+  // The workspace row stretches, and Our Doctors takes the leftover height, so its base
+  // lines up with the bottom of the Appointments/Messages/Need Help column instead of ending short.
+  assert.match(dashboard, /grid grid-cols-1 items-stretch gap-3/);
+  assert.match(dashboard, /Our Doctors — curated directory[\s\S]{0,200}flex min-h-0 flex-1 flex-col/);
 });
 
 test("the Unlock & View Results button is gone and each document card unlocks itself", () => {

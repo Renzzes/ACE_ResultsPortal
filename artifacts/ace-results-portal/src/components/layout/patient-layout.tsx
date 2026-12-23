@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, Redirect, useLocation, useSearch } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -51,12 +51,12 @@ import {
 } from "lucide-react";
 
 const NAV = [
-  { href: "/portal/dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { href: "/portal/results", label: "My Results", icon: FileText },
-  { href: "/portal/history", label: "Appointments", icon: CalendarDays },
-  { href: "/portal/messages", label: "Messages", icon: MessageCircle },
-  { href: "/portal/about", label: "About Our Hospital", icon: Info },
-  { href: "__help__", label: "Help & Support", icon: CircleHelp, help: true },
+  { href: "/portal/dashboard", label: "Dashboard", icon: LayoutDashboard, group: 1 },
+  { href: "/portal/results", label: "My Results", icon: FileText, group: 1 },
+  { href: "/portal/history", label: "Appointments", icon: CalendarDays, group: 1 },
+  { href: "/portal/messages", label: "Messages", icon: MessageCircle, group: 1 },
+  { href: "/portal/about", label: "About Our Hospital", icon: Info, group: 2 },
+  { href: "__help__", label: "Help & Support", icon: CircleHelp, help: true, group: 2 },
 ] as const;
 
 function isActive(location: string, href: string) {
@@ -79,12 +79,18 @@ function NavLinks({
   messageUnreadCount?: number;
   messagesEnabled: boolean;
 }) {
+  const visible = NAV.filter((item) => messagesEnabled || item.href !== "/portal/messages");
+
   return (
     <>
-      {NAV.filter((item) => messagesEnabled || item.href !== "/portal/messages").map((item) => {
+      {visible.map((item, index) => {
         const Icon = item.icon;
         const active = isActive(location, item.href);
         const showBadge = item.href === "/portal/messages" && messageUnreadCount > 0;
+        const rule =
+          index > 0 && item.group !== visible[index - 1].group ? (
+            <span className="mx-5 my-2.5 block h-px bg-white/15" aria-hidden />
+          ) : null;
         const className = `relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] font-medium no-underline transition-colors ${
           active
             ? "bg-[#07864B] text-white shadow-sm"
@@ -93,41 +99,46 @@ function NavLinks({
 
         if ("help" in item && item.help) {
           return (
-            <button
-              key={item.href}
-              type="button"
-              onClick={() => {
-                onHelp();
-                onNavigate?.();
-              }}
-              className={`${className} w-full text-left`}
-            >
-              <Icon className="h-[18px] w-[18px] flex-shrink-0" strokeWidth={1.75} />
-              <span className="flex-1">{item.label}</span>
-            </button>
+            <Fragment key={item.href}>
+              {rule}
+              <button
+                type="button"
+                onClick={() => {
+                  onHelp();
+                  onNavigate?.();
+                }}
+                className={`${className} w-full text-left`}
+              >
+                <Icon className="h-[18px] w-[18px] flex-shrink-0" strokeWidth={1.75} />
+                <span className="flex-1">{item.label}</span>
+              </button>
+            </Fragment>
           );
         }
 
         return (
-          <Link
-            key={item.href}
-            href={item.href}
-            onClick={onNavigate}
-            className={className}
-          >
-            {active ? (
-              <span className="absolute bottom-2 left-0 top-2 w-[3px] rounded-r-full bg-[#B8F0C8]" />
-            ) : null}
-            <Icon className="h-[18px] w-[18px] flex-shrink-0" strokeWidth={1.75} />
-            <span className="flex-1">{item.label}</span>
-            {showBadge ? (
-              <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#C41E3A] px-1 text-[10px] font-bold text-white">
-                {messageUnreadCount > 99 ? "99+" : messageUnreadCount}
-              </span>
-            ) : null}
-          </Link>
+          <Fragment key={item.href}>
+            {rule}
+            <Link
+              href={item.href}
+              onClick={onNavigate}
+              className={className}
+            >
+              {active ? (
+                <span className="absolute bottom-2 left-0 top-2 w-[3px] rounded-r-full bg-[#B8F0C8]" />
+              ) : null}
+              <Icon className="h-[18px] w-[18px] flex-shrink-0" strokeWidth={1.75} />
+              <span className="flex-1">{item.label}</span>
+              {showBadge ? (
+                <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#C41E3A] px-1 text-[10px] font-bold text-white">
+                  {messageUnreadCount > 99 ? "99+" : messageUnreadCount}
+                </span>
+              ) : null}
+            </Link>
+          </Fragment>
         );
       })}
+      <span className="mx-5 my-2.5 block h-px bg-white/15" aria-hidden />
       <button
         type="button"
         onClick={onSignOut}
@@ -194,10 +205,10 @@ function SidebarBrand({
           src={publicAsset("NavbarFoot.png")}
           alt=""
           aria-hidden
-          className="pointer-events-none block h-[13rem] w-full object-cover object-bottom opacity-[0.92]"
+          className="pointer-events-none block h-auto max-h-[45vh] w-full object-contain object-bottom opacity-[0.95]"
           style={{
-            WebkitMaskImage: "linear-gradient(to bottom, transparent 2%, black 42%, black 100%)",
-            maskImage: "linear-gradient(to bottom, transparent 2%, black 42%, black 100%)",
+            WebkitMaskImage: "linear-gradient(to bottom, transparent 0%, black 24%, black 100%)",
+            maskImage: "linear-gradient(to bottom, transparent 0%, black 24%, black 100%)",
           }}
         />
       </div>

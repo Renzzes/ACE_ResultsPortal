@@ -15,14 +15,24 @@ function read(rel: string): string {
   return fs.readFileSync(path.join(root, rel), "utf8");
 }
 
+/** JSX prose wraps at 100 columns, so match copy against the whitespace-collapsed source. */
+function flat(rel: string): string {
+  return read(rel).replace(/\s+/g, " ");
+}
+
 const ABOUT = `${portal}/src/pages/portal/about.tsx`;
 const LAYOUT = `${portal}/src/components/layout/patient-layout.tsx`;
 const DIALOG = `${portal}/src/components/portal/results-unlock-dialog.tsx`;
 const DASHBOARD = `${portal}/src/pages/portal/dashboard.tsx`;
 const APP = `${portal}/src/App.tsx`;
 
-test("the three brand assets ship inside the portal package", () => {
-  for (const file of ["ACE-MED-CEBU-LOGO.png", "NavbarFoot.png", "PatientDashboard_BG.png"]) {
+test("the brand assets ship inside the portal package", () => {
+  for (const file of [
+    "ACE-MED-CEBU-LOGO.png",
+    "NavbarFoot.png",
+    "PatientDashboard_BG.png",
+    "aboutfooter.png",
+  ]) {
     const abs = path.join(root, portal, "public", file);
     assert.ok(fs.existsSync(abs), `public/${file} must be committed with the app`);
     const head = [...fs.readFileSync(abs).subarray(0, 8)];
@@ -30,26 +40,53 @@ test("the three brand assets ship inside the portal package", () => {
   }
 });
 
-test("the About Our Hospital page is routed, linked and carries the hospital copy verbatim", () => {
+test("the About Our Hospital page is routed and linked from the sidebar", () => {
   const app = read(APP);
   assert.match(app, /import PortalAboutPage from "@\/pages\/portal\/about"/);
   assert.match(app, /<Route path="\/portal\/about" component=\{PortalAboutPage\} \/>/);
 
   const layout = read(LAYOUT);
-  assert.match(layout, /\{ href: "\/portal\/about", label: "About Our Hospital", icon: Info \}/);
+  assert.match(layout, /\{ href: "\/portal\/about", label: "About Our Hospital", icon: Info, group: 2 \}/);
+});
 
-  const page = read(ABOUT);
-  assert.match(page, /<PatientLayout title="ABOUT OUR HOSPITAL">/);
-  assert.match(page, /About Our Hospital/);
-  assert.match(page, /ALLIED CARE EXPERTS \(ACE\) MEDICAL CENTER-CEBU stands as a beacon of healthcare/);
+test("the About page carries the hospital copy verbatim", () => {
+  const page = flat(ABOUT);
+  assert.match(page, /ALLIED CARE EXPERTS \(ACE\) MEDICAL CENTER-CEBU stands as a beacon of healthcare excellence in the region\./);
+  assert.match(page, /Our eight-story, state-of-the-art tertiary hospital represents the culmination of decades of medical expertise/);
   assert.match(page, /As the first hospital in Cebu fully owned, built, and managed by doctors themselves/);
   assert.match(page, /We commit to bring together outstanding specialists/);
-  assert.match(page, /leading tertiary Healthcare Center in improving and providing/);
+  assert.match(page, /We are recognized as a leading tertiary Healthcare Center in improving and providing quality and cost effective health outcomes in Visayas and Mindanao with decade\./);
   for (const value of ["Accountability", "Compassion", "Excellence", "Integrity"]) {
     assert.ok(page.includes(`"${value}"`), `core value ${value} must be listed`);
   }
-  assert.match(page, /publicAsset\("building\.jpg"\)/, "the facade comes from the repo asset");
+});
+
+test("the About page is laid out as banner, one white container, artwork footer", () => {
+  const page = read(ABOUT);
+  // No white header: the facade band bleeds to the top edge and the chrome floats over it.
+  assert.match(page, /<PatientLayout title="ABOUT OUR HOSPITAL" chromeless>/);
+  assert.match(page, /className="relative -mx-3 -mt-5 overflow-hidden px-4 pb-12 pt-20/);
   assert.match(page, /publicAsset\("PatientDashboard_BG\.png"\)/);
+  assert.match(page, />\s*ACE Medical Center – Cebu\s*</);
+  assert.match(page, /Compassion\. Expertise\. A Healthier Cebu\./);
+  // About, Mission, Vision and Core Values all live inside the single white container.
+  assert.match(page, /rounded-2xl border border-\[#E3EDE7\] bg-white/);
+  assert.match(page, /publicAsset\("building\.jpg"\)/, "the facade comes from the repo asset");
+  assert.ok(
+    page.indexOf("rounded-2xl border border-[#E3EDE7] bg-white") < page.indexOf("Our Core Values"),
+    "the core values sit inside the container, not in a card of their own",
+  );
+  assert.ok(
+    page.indexOf("Our Core Values") < page.indexOf('publicAsset("aboutfooter.png")'),
+    "the artwork band closes the page, after the container",
+  );
+  // Mission and Vision are icon | rule | text, side by side.
+  assert.match(page, /grid gap-4 md:grid-cols-2/);
+  assert.match(page, /rounded-2xl bg-\[#0B5C3B\] text-white/);
+  assert.match(page, /rounded-2xl bg-\[#C8102E\] text-white/);
+  assert.match(page, /w-px flex-shrink-0 bg-\[#0B5C3B\]\/20/);
+  // The footer is the supplied artwork, not hand-built markup.
+  assert.match(page, /publicAsset\("aboutfooter\.png"\)/);
 });
 
 test("the sidebar shows the ACE emblem, the wordmark text and the footer artwork", () => {
@@ -60,12 +97,21 @@ test("the sidebar shows the ACE emblem, the wordmark text and the footer artwork
   assert.match(layout, /Medical Center - Cebu/);
   assert.match(layout, /Patient Portal/);
   assert.match(layout, /publicAsset\("NavbarFoot\.png"\)/);
-  assert.match(layout, /object-cover object-bottom/, "the artwork spans the rail instead of floating in it");
+  // The whole artwork must stay visible on short screens: natural aspect, never cropped.
+  assert.match(layout, /h-auto max-h-\[45vh\] w-full object-contain object-bottom/);
   assert.match(layout, /maskImage/, "the footer artwork fades into the rail instead of showing a box");
   // The old white logo card, the hand-drawn leaf watermark and the facade behind the artwork are gone.
   assert.equal(layout.includes("logo_ace.png"), false);
   assert.equal(layout.includes("LeafWatermark"), false);
   assert.equal(layout.includes("BuildingBackdrop"), false);
+});
+
+test("the sidebar rail rules separate the page groups from Sign out", () => {
+  const layout = read(LAYOUT);
+  assert.match(layout, /item\.group !== visible\[index - 1\]\.group/, "a rule is drawn between groups");
+  assert.match(layout, /mx-5 my-2\.5 block h-px bg-white\/15/);
+  const groups = [...layout.matchAll(/group: (\d)/g)].map((m) => m[1]);
+  assert.deepEqual(groups, ["1", "1", "1", "1", "2", "2"], "Dashboard…Messages, then About and Help");
 });
 
 test("Forgot Access Code stays collapsed until the patient clicks it", () => {
