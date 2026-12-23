@@ -13,6 +13,7 @@ import {
 } from "@/lib/comms-api";
 import { PatientProfileAvatar } from "@/components/portal/patient-profile-avatar";
 import { PatientAccountDialog } from "@/components/portal/patient-account-dialog";
+import { PatientNotificationsBell } from "@/components/portal/patient-notifications-bell";
 import { PortalPwaInstallDialog } from "@/components/portal/pwa-install-dialog";
 import { ContactSupportDialog } from "@/components/portal/contact-support-dialog";
 import { publicAsset } from "@/components/layout/auth-split-layout";
@@ -36,7 +37,6 @@ import {
   LayoutDashboard,
   FileText,
   CalendarDays,
-  Bell,
   LogOut,
   Menu,
   Search,
@@ -340,24 +340,7 @@ export function PatientLayout({
             <Menu className="h-5 w-5" />
           </button>
         ) : null}
-        <Link
-          href="/portal/notifications"
-          aria-label="Notifications"
-          className={`relative flex items-center justify-center rounded-full transition ${
-            onBanner
-              ? "h-9 w-9 text-white hover:bg-white/20"
-              : "h-10 w-10 text-[#26364C] hover:bg-[#E4F5EC]"
-          }`}
-        >
-          <Bell className="h-5 w-5" strokeWidth={1.75} />
-          {unreadCount > 0 ? (
-            <span
-              className={`absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-[#C41E3A] ring-2 ${
-                onBanner ? "ring-[#0A4A33]" : "ring-white"
-              }`}
-            />
-          ) : null}
-        </Link>
+        <PatientNotificationsBell unreadCount={unreadCount} onBanner={onBanner} />
         {onBanner ? null : <span className="hidden h-6 w-px bg-[#DFE9E4] sm:block" aria-hidden />}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>

@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-23
 **Status:** Implemented in source; **not deployed to production**
-**Scope:** Patient sidebar, patient dashboard, unlock dialog, `/portal/about` page
+**Scope:** Patient sidebar, patient dashboard, unlock dialog, `/portal/about` page, notification bell
 
 ---
 
@@ -34,8 +34,9 @@ Four UI changes, all patient-side only. No API, no SQL, no schema change.
 | `artifacts/ace-results-portal/src/components/layout/patient-layout.tsx` | `About Our Hospital` nav item (`Info` icon) after Messages; white `logo_ace.png` card replaced by the emblem + "ACE / Medical Center - Cebu" text; footer text block replaced by `NavbarFoot.png` with a top fade mask; `LeafWatermark` and the patient rail's `BuildingBackdrop` removed; new `chromeless` mode that drops the white top bar and floats the hamburger, bell and avatar over the page banner; the account controls moved into one `accountControls(onBanner)` helper reused by both bars. |
 | `artifacts/ace-results-portal/src/pages/portal/dashboard.tsx` | Renders `chromeless`. Welcome band over `PatientDashboard_BG.png` with the identity card overlapping its base and a `linear-gradient` mask fading the band's lower 42 % away; vertical rule between hero and documents; leaf artwork re-anchored `right-3 top-5 h-[13rem] sm:h-[15rem]`. |
 | `artifacts/ace-results-portal/src/pages/portal/about.tsx` | New page: full-bleed facade band, one white container holding About + Mission + Vision + Core Values, `aboutfooter.png` band. |
+| `artifacts/ace-results-portal/src/components/portal/patient-notifications-bell.tsx` | New popover bell for the patient rail, mirroring the staff/doctor/admin one. |
 | `artifacts/ace-results-portal/src/App.tsx` | `/portal/about` route. |
-| `scripts/src/test-portal-about-and-branding.ts` | New suite, 8 tests. |
+| `scripts/src/test-portal-about-and-branding.ts` | New suite, 10 tests. |
 | `scripts/package.json` | `test-portal-about-and-branding` script. |
 | `scripts/src/test-portal-sidebar-branding.ts` | Building-backdrop checks now cover the staff and doctor rails only; the patient rail is asserted to use `NavbarFoot.png` with no facade behind it. |
 
@@ -85,6 +86,20 @@ Three more screenshots, four more problems, all fixed:
 
 ---
 
+## Fourth follow-up review (same day)
+
+- The eyebrow pill was dropped from the dashboard hero (the hospital name already lives in the rail)
+  and the type was pulled back to `1.5rem → 1.85rem` for the heading and `12.5px → 13.5px` for the
+  subtitle. The gradient headline, accent rule and emphasised subtitle stay.
+- **The patient bell no longer navigates.** It was a `<Link href="/portal/notifications">`, so opening
+  it replaced the page. `PatientNotificationsBell` is now a Radix `Popover` — newest 15 notifications
+  in a `max-h-[22rem] overflow-y-auto` list, "Mark all read", and "View all notifications" for the
+  page — matching `PortalNotificationsBell`, which the staff, doctor and admin rails already used.
+  No API change: `/api/portal/notifications` already sorts `created_at DESC`, and the list query is
+  `enabled: token && open` so it only fetches when the panel is opened.
+
+---
+
 ## Decisions
 
 **The assets came from the reference tree, the code did not.** The four PNGs only existed in
@@ -129,13 +144,13 @@ Code, and the panel is still the only path to a new code.
 ## Verification
 
 - `pnpm run typecheck` and `pnpm run build` clean; `dist/public/aboutfooter.png` present.
-- `pnpm --dir scripts run test-portal-about-and-branding` — 8/8.
+- `pnpm --dir scripts run test-portal-about-and-branding` — 10/10.
 - `pnpm --dir scripts run test-portal-sidebar-branding` — 7/7.
 - The nine portal UI source-contract suites — `test-portal-sidebar-branding`,
   `test-portal-switches-and-location`, `test-identity-capture`, `test-doctor-notes-comments-expiry`,
   `test-our-doctors-and-portal-password`, `test-portal-about-and-branding`,
   `test-announcement-login-prompt`, `test-patient-notifications`, `test-portal-document-access-fix` —
-  91/91.
+  92/92.
 - `test-result-document-access-codes` — 12/12, run with a throwaway `JWT_SECRET`; it reads no env file
   and no database.
 - Pre-existing failure, not caused by this change: `test-access-code-request-and-contact` →

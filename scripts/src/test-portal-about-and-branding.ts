@@ -23,6 +23,8 @@ function flat(rel: string): string {
 const ABOUT = `${portal}/src/pages/portal/about.tsx`;
 const LAYOUT = `${portal}/src/components/layout/patient-layout.tsx`;
 const DIALOG = `${portal}/src/components/portal/results-unlock-dialog.tsx`;
+const BELL = `${portal}/src/components/portal/patient-notifications-bell.tsx`;
+const SHARED_BELL = `${portal}/src/components/comms/notifications-bell.tsx`;
 const DASHBOARD = `${portal}/src/pages/portal/dashboard.tsx`;
 const APP = `${portal}/src/App.tsx`;
 
@@ -120,6 +122,26 @@ test("the sidebar rail rules separate the page groups from Sign out", () => {
   assert.deepEqual(groups, ["1", "1", "1", "1", "2", "2"], "Dashboard…Messages, then About and Help");
 });
 
+test("the patient bell opens a scrollable preview instead of a page", () => {
+  const layout = read(LAYOUT);
+  const bell = read(BELL);
+  assert.equal(layout.includes('href="/portal/notifications"'), false, "no more full-page navigation");
+  assert.match(layout, /<PatientNotificationsBell unreadCount=\{unreadCount\} onBanner=\{onBanner\} \/>/);
+  assert.match(bell, /<Popover open=\{open\} onOpenChange=\{setOpen\}>/);
+  // Newest first comes from the API (ORDER BY created_at DESC); the panel caps its height and scrolls.
+  assert.match(bell, /fetchPortalNotifications\(\{ page: 1, limit: 15 \}\)/);
+  assert.match(bell, /max-h-\[22rem\] overflow-y-auto/);
+  assert.match(bell, /enabled: Boolean\(portalAuth\.token\) && open/);
+  assert.match(bell, /markPortalNotificationRead/);
+  assert.match(bell, /markAllPortalNotificationsRead/);
+  assert.match(bell, /notificationHref\(item, "patient"\)/);
+  assert.match(bell, /setLocation\("\/portal\/notifications"\)/, "View all still reaches the page");
+  // The staff, doctor and admin bells already behave this way; they must keep the same shape.
+  const shared = read(SHARED_BELL);
+  assert.match(shared, /max-h-\[22rem\] overflow-y-auto/);
+  assert.match(shared, /fetchNotifications\(\{ page: 1, limit: 15 \}\)/);
+});
+
 test("Forgot Access Code stays collapsed until the patient clicks it", () => {
   const dialog = read(DIALOG);
   assert.match(dialog, /const \[forgotOpen, setForgotOpen\] = useState\(false\)/);
@@ -149,6 +171,12 @@ test("the dashboard opens with the hero band and separates the titles with a rul
   assert.match(dash, /publicAsset\("PatientDashboard_BG\.png"\)/);
   assert.match(dash, /Your Health,/);
   assert.equal(dash.includes("Welcome to the"), false, "the old greeting is replaced");
+  assert.equal(
+    dash.includes("ACE Medical Center – Cebu"),
+    false,
+    "the hospital name belongs in the sidebar, not the hero",
+  );
+  assert.match(dash, /text-\[1\.5rem\] font-extrabold leading-\[1\.1\][^"]*sm:text-\[1\.85rem\]/);
   assert.match(dash, />\s*Our Commitment\s*</);
   assert.match(dash, /Quality Care\./);
   assert.match(dash, /Accessible Records\./);
