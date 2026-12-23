@@ -157,6 +157,7 @@ import PhysicianSettings from "@/pages/physician/settings";
 import AdminOverviewPage from "@/pages/admin/overview";
 import AdminStaffPage from "@/pages/admin/staff";
 import AdminDoctorsPage from "@/pages/admin/doctors";
+import AdminOurDoctorsPage from "@/pages/admin/our-doctors";
 import AdminPatientsPage from "@/pages/admin/patients";
 import AdminSupportRequestsPage from "@/pages/admin/support-requests";
 import PortalChangePasswordPage from "@/pages/portal/change-password";
@@ -274,6 +275,7 @@ function Router() {
       {/* Admin Control */}
       <Route path="/admin/staff">{() => <RoleRoute component={AdminStaffPage} roles={["super_admin"]} />}</Route>
       <Route path="/admin/doctors">{() => <RoleRoute component={AdminDoctorsPage} roles={["super_admin"]} />}</Route>
+      <Route path="/admin/our-doctors">{() => <RoleRoute component={AdminOurDoctorsPage} roles={["super_admin"]} />}</Route>
       <Route path="/admin/patients">{() => <RoleRoute component={AdminPatientsPage} roles={["super_admin"]} />}</Route>
       <Route path="/admin/support-requests">{() => <RoleRoute component={AdminSupportRequestsPage} roles={["super_admin"]} />}</Route>
       <Route path="/admin/roles">{() => <RoleRoute component={AdminRolesPage} roles={["super_admin"]} />}</Route>

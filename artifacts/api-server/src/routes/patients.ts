@@ -1201,14 +1201,8 @@ router.post("/patients/:id/reset-portal-password", requireAuth, requireRole("sup
     return;
   }
   const newPassword = typeof req.body?.newPassword === "string" ? req.body.newPassword : "";
-  if (
-    newPassword.length < 8 ||
-    !/\d/.test(newPassword) ||
-    !/[A-Z]/.test(newPassword) ||
-    !/[a-z]/.test(newPassword) ||
-    !/[^A-Za-z0-9]/.test(newPassword)
-  ) {
-    res.status(400).json({ error: "New password does not meet the security requirements" });
+  if (!newPassword || newPassword.length > 128) {
+    res.status(400).json({ error: "New password is required" });
     return;
   }
 

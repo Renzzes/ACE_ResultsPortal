@@ -46,6 +46,10 @@ import {
   usePortalResultGrants,
 } from "@/lib/portal-results-access";
 import {
+  fetchPortalDoctors,
+  type OurDoctorItem,
+} from "@/lib/admin-api";
+import {
   fetchPortalMessageThreads,
   fetchPortalMessageUnreadCount,
   usePortalMessagesEnabled,
@@ -65,19 +69,27 @@ import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/lib/auth";
 import {
   CalendarDays,
+  ChevronLeft,
   ChevronRight as ChevronRightIcon,
   ExternalLink,
   FileText,
   Headphones,
   Lock,
+  LockOpen,
   Mail,
   MessageSquare,
   Pencil,
   Phone,
+  Search,
+  Stethoscope,
+  UserRound,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import type { PortalResult } from "@workspace/api-client-react";
+
+const DOCTORS_PER_PAGE = 4;
 
 function DocumentHeroIcon() {
   return (
@@ -111,7 +123,8 @@ export default function PortalDashboardPage() {
   const [requestBusy, setRequestBusy] = useState(false);
   const [requestMessage, setRequestMessage] = useState<string | null>(null);
   const [requestSucceeded, setRequestSucceeded] = useState(true);
-  const [documentPickerOpen, setDocumentPickerOpen] = useState(false);
+  const [doctorPage, setDoctorPage] = useState(0);
+  const [allDoctorsOpen, setAllDoctorsOpen] = useState(false);
   const [documentOpening, setDocumentOpening] = useState(false);
   const [unlockResultId, setUnlockResultId] = useState<number | null>(null);
   const [unlockNotice, setUnlockNotice] = useState<string | null>(null);
@@ -172,6 +185,20 @@ export default function PortalDashboardPage() {
     [resultsQuery.data],
   );
   const latestResult = sortedResults[0] ?? null;
+  const displayedResults = sortedResults.slice(0, 5);
+
+  const doctorsQuery = useQuery({
+    queryKey: ["portal-doctors"],
+    queryFn: fetchPortalDoctors,
+    retry: false,
+  });
+  const portalDoctors = doctorsQuery.data?.data ?? [];
+  const totalDoctorPages = Math.max(1, Math.ceil(portalDoctors.length / DOCTORS_PER_PAGE));
+  const safeDoctorPage = Math.min(doctorPage, totalDoctorPages - 1);
+  const visibleDoctors = portalDoctors.slice(
+    safeDoctorPage * DOCTORS_PER_PAGE,
+    safeDoctorPage * DOCTORS_PER_PAGE + DOCTORS_PER_PAGE,
+  );
 
   const loading = overviewQuery.isLoading;
   const errored = overviewQuery.isError;
@@ -267,22 +294,9 @@ export default function PortalDashboardPage() {
     if (outcome.ok) toast({ title: "Access code requested", description: outcome.message });
   }
 
-  function handleUnlockAndView() {
-    if (resultsQuery.isLoading || documentOpening) return;
-    if (sortedResults.length === 0) {
-      toast({
-        title: "No released results yet",
-        description: "When a diagnostic report is released, you can unlock and view it here.",
-      });
-      return;
-    }
-    setDocumentPickerOpen(true);
-  }
-
   function handlePickDocument(resultId: number) {
     const target = sortedResults.find((row) => row.id === resultId);
     if (!target) return;
-    setDocumentPickerOpen(false);
     void openResultDocument(target);
   }
 
@@ -326,15 +340,6 @@ export default function PortalDashboardPage() {
           setUnlockNotice(null);
         }}
         onRequestAccessCode={(email) => void handleRequestAccessCode(email)}
-      />
-
-      <PortalDocumentPickerDialog
-        open={documentPickerOpen}
-        results={sortedResults}
-        locked={anyLocked}
-        busy={documentOpening}
-        onPick={handlePickDocument}
-        onClose={() => setDocumentPickerOpen(false)}
       />
 
       <div className="flex h-auto min-h-0 flex-col gap-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] xl:h-full xl:overflow-hidden xl:pb-0">
@@ -452,16 +457,6 @@ export default function PortalDashboardPage() {
                         View your laboratory, radiology, and other diagnostic reports released by ACE
                         Medical Center. An access code is required to unlock your documents.
                       </p>
-                      <button
-                        type="button"
-                        onClick={() => handleUnlockAndView()}
-                        disabled={documentOpening || unlockBusy}
-                        className="mt-4 inline-flex h-11 items-center gap-2 rounded-xl bg-[#07864B] px-4 text-sm font-semibold text-white shadow-[0_6px_16px_rgb(7_134_75_/_0.28)] transition hover:bg-[#075C3B] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#07864B] disabled:opacity-70"
-                      >
-                        <Lock className="h-4 w-4" strokeWidth={2} />
-                        Unlock &amp; View Results
-                        <ChevronRightIcon className="h-4 w-4" />
-                      </button>
                       <p className="mt-3 text-[12px] text-[#687A93]">
                         No access code? Contact the hospital staff or check your reference slip.
                       </p>
@@ -516,16 +511,22 @@ export default function PortalDashboardPage() {
                   </div>
 
                   <div className="min-h-0 flex-1 overflow-auto px-4 pb-3 sm:px-5">
-                    <ul className="space-y-2">
-                      {sortedResults.map((result) => (
-                        <AvailableDocumentRow key={result.id} result={result} />
+                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5">
+                      {displayedResults.map((result) => (
+                        <DiagnosticDocumentCard
+                          key={result.id}
+                          result={result}
+                          unlocked={hasPortalResultGrant(result.id)}
+                          busy={documentOpening || unlockBusy}
+                          onOpen={() => handlePickDocument(result.id)}
+                        />
                       ))}
-                    </ul>
+                    </div>
                   </div>
 
                   <div className="flex flex-shrink-0 items-center justify-between gap-2 border-t border-[#DFE9E4] px-4 py-2.5 sm:px-5">
                     <p className="text-xs text-[#687A93]">
-                      Showing {sortedResults.length} of {sortedResults.length} document
+                      Showing {displayedResults.length} of {sortedResults.length} document
                       {sortedResults.length === 1 ? "" : "s"}
                     </p>
                     <Link
@@ -706,11 +707,109 @@ export default function PortalDashboardPage() {
             </section>
           </aside>
         </div>
+
+        {/* Our Doctors — curated directory, profile and specialty only */}
+        <section className="flex-shrink-0 rounded-2xl border border-[#DFE9E4] bg-white p-5 shadow-[0_4px_16px_rgb(21_61_43_/_0.05)] sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-[#E4F5EC] text-[#07864B]">
+                <UserRound className="h-5 w-5" />
+              </span>
+              <div className="min-w-0">
+                <h2 className="text-[1.15rem] font-bold leading-tight text-[#101D3A] sm:text-[1.25rem]">
+                  Our Doctors
+                </h2>
+                <p className="mt-0.5 text-[13px] text-[#687A93]">
+                  Meet our accredited doctors and specialists at ACE Medical Center.
+                </p>
+              </div>
+            </div>
+            {portalDoctors.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => setAllDoctorsOpen(true)}
+                className="inline-flex flex-shrink-0 items-center gap-1 rounded-xl border border-[#CBE0D4] bg-white px-3.5 py-2 text-[12px] font-semibold text-[#075C3B] transition hover:border-[#07864B] hover:bg-[#F3FAF6]"
+              >
+                View All Doctors
+                <ChevronRightIcon className="h-3.5 w-3.5" />
+              </button>
+            ) : null}
+          </div>
+
+          {doctorsQuery.isLoading ? (
+            <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div key={i} className="h-48 animate-pulse rounded-2xl border border-[#DFE9E4] bg-[#F6F9F7]" />
+              ))}
+            </div>
+          ) : portalDoctors.length === 0 ? (
+            <div className="flex flex-col items-center justify-center py-8 text-center">
+              <img
+                src={publicAsset("no-doctors-illustration.png")}
+                alt="No Doctors Available"
+                className="h-36 w-auto object-contain"
+              />
+              <h3 className="mt-4 text-lg font-bold text-[#101D3A]">No Doctors Available</h3>
+              <p className="mt-1 text-sm text-[#687A93]">
+                There are currently no doctors or specialists to display.
+              </p>
+            </div>
+          ) : (
+            <div className="mt-5">
+              <div className="relative">
+                {totalDoctorPages > 1 && safeDoctorPage > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => setDoctorPage((p) => Math.max(0, p - 1))}
+                    aria-label="Previous doctors"
+                    className="absolute -left-3 top-1/2 z-10 hidden h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-[#DFE9E4] bg-white text-[#07864B] shadow-md transition hover:bg-[#E4F5EC] lg:flex"
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                  </button>
+                ) : null}
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  {visibleDoctors.map((doc) => (
+                    <PortalDoctorCard key={doc.id} doctor={doc} />
+                  ))}
+                </div>
+
+                {totalDoctorPages > 1 ? (
+                  <button
+                    type="button"
+                    onClick={() => setDoctorPage((p) => (p + 1 >= totalDoctorPages ? 0 : p + 1))}
+                    aria-label="Next doctors"
+                    className="absolute -right-3 top-1/2 z-10 hidden h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-[#DFE9E4] bg-white text-[#07864B] shadow-md transition hover:bg-[#E4F5EC] lg:flex"
+                  >
+                    <ChevronRightIcon className="h-4 w-4" />
+                  </button>
+                ) : null}
+              </div>
+
+              {totalDoctorPages > 1 ? (
+                <div className="mt-4 flex items-center justify-center gap-2">
+                  {Array.from({ length: totalDoctorPages }).map((_, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => setDoctorPage(idx)}
+                      aria-label={`Doctors page ${idx + 1}`}
+                      className={`h-2 w-2 rounded-full transition ${
+                        idx === safeDoctorPage ? "bg-[#07864B]" : "bg-[#D2DDD7]"
+                      }`}
+                    />
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          )}
+        </section>
       </div>
 
       <PatientAccountDialog open={accountOpen} onOpenChange={setAccountOpen} />
       <ContactSupportDialog open={helpOpen} onOpenChange={setHelpOpen} />
       <AccessCodeInstructionsDialog open={accessHelpOpen} onOpenChange={setAccessHelpOpen} />
+      <AllDoctorsDialog open={allDoctorsOpen} onOpenChange={setAllDoctorsOpen} doctors={portalDoctors} />
     </PatientLayout>
   );
 }
@@ -741,8 +840,8 @@ function AccessCodeInstructionsDialog({
             If an email is on your record, staff may also send the code to your registered email address.
           </li>
           <li>
-            Use <span className="font-semibold">Unlock &amp; View Results</span> on the dashboard, or open{" "}
-            <span className="font-semibold">My Results</span>, and enter the code when prompted.
+            Click any document under <span className="font-semibold">Your Diagnostic Results</span> on the
+            dashboard, or open <span className="font-semibold">My Results</span>, and enter the code when prompted.
           </li>
           <li>
             If you still cannot unlock results, use the{" "}
@@ -809,125 +908,168 @@ function EmptyPanel({
   );
 }
 
-function AvailableDocumentRow({ result }: { result: PortalResult }) {
-  const released = formatPortalDate(resultReleasedAt(result));
-  return (
-    <li className="flex items-center gap-2 rounded-xl border border-[#DFE9E4] bg-white px-3 py-3 sm:gap-3 sm:px-4">
-      <span
-        className={`flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg text-[10px] font-bold uppercase ${
-          result.fileType === "pdf" ? "bg-[#FBECEF] text-[#A20F2F]" : "bg-[#E4F5EC] text-[#07864B]"
-        }`}
-      >
-        {result.fileType === "pdf" ? "PDF" : result.fileType.slice(0, 4)}
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-semibold text-[#101D3A]">
-          {resultCategoryLabel(result.category)} Result
-        </p>
-        <p className="mt-0.5 truncate font-mono text-[11px] text-[#687A93]" title={result.originalFileName}>
-          {result.originalFileName}
-        </p>
-        <p className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-[#26364C] sm:hidden">
-          <CalendarDays className="h-3.5 w-3.5 text-[#07864B]" />
-          {released}
-        </p>
-      </div>
-      <div className="hidden min-w-[7rem] flex-shrink-0 text-right sm:block">
-        <p className="inline-flex items-center gap-1 text-[12px] font-medium text-[#26364C]">
-          <CalendarDays className="h-3.5 w-3.5 text-[#07864B]" />
-          {released}
-        </p>
-        <p className="mt-0.5 text-[10px] text-[#687A93]">Released Date</p>
-      </div>
-    </li>
-  );
+const DOCUMENT_CARD_TITLES: Record<string, string> = {
+  laboratory: "Laboratory Result",
+  radiology: "Radiology Report",
+  ultrasound: "Ultrasound Report",
+  ct_scan: "CT Scan Report",
+  mri: "MRI Report",
+  ecg: "ECG Report",
+  echo_2d: "2D Echo Report",
+  rehabilitation: "Rehabilitation Report",
+  other: "Other Report",
+};
+
+function diagnosticCardTitle(category: string): string {
+  return DOCUMENT_CARD_TITLES[category] ?? `${resultCategoryLabel(category)} Report`;
 }
 
-function PortalDocumentPickerDialog({
-  open,
-  results,
-  locked,
-  busy,
-  onPick,
-  onClose,
-}: {
-  open: boolean;
-  results: PortalResult[];
-  locked: boolean;
-  busy: boolean;
-  onPick: (resultId: number) => void;
-  onClose: () => void;
-}) {
-  if (!open) return null;
+function doctorInitials(fullName: string): string {
+  const cleaned = fullName.replace(/^Dr\.?\s+/i, "").trim();
+  const parts = cleaned.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0] ?? ""}${parts[parts.length - 1][0] ?? ""}`.toUpperCase();
+  }
+  return (parts[0]?.slice(0, 2) ?? "DR").toUpperCase();
+}
 
+function DocumentFileBadgeIcon({ fileType, unlocked }: { fileType: string; unlocked: boolean }) {
+  const isPdf = fileType === "pdf";
+  const label = isPdf ? "PDF" : fileType.slice(0, 4).toUpperCase();
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+    <div className="relative inline-flex items-center justify-center">
       <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="portal-document-picker-title"
-        className="relative w-full max-w-lg rounded-2xl border border-[#DFE9E4] bg-white p-5 shadow-xl sm:p-6"
+        className={`relative flex h-12 w-10 flex-col items-center justify-end rounded-lg border shadow-xs ${
+          isPdf ? "border-[#E9C3C3] bg-[#FFF8F8]" : "border-[#CBE5D6] bg-[#F5FBF7]"
+        }`}
       >
-        <button
-          type="button"
-          onClick={onClose}
-          className="absolute right-4 top-4 rounded-lg p-1.5 text-gray-400 hover:bg-gray-100 hover:text-gray-600"
-          aria-label="Close document picker"
+        <span
+          className={`absolute right-0 top-0 h-3 w-3 rounded-bl-md ${
+            isPdf ? "bg-[#F3D4D4]" : "bg-[#D5EEDF]"
+          }`}
+          aria-hidden
+        />
+        <span
+          className={`mb-2 rounded px-1.5 py-0.5 text-[10px] font-extrabold tracking-wide text-white ${
+            isPdf ? "bg-[#D92D20]" : "bg-[#07864B]"
+          }`}
         >
-          <X className="h-5 w-5" />
-        </button>
-
-        <h2 id="portal-document-picker-title" className="pr-10 text-xl font-bold text-[#101D3A]">
-          Choose a document
-        </h2>
-        <p className="mt-2 text-sm text-[#687A93]">
-          Select which diagnostic report to open
-          {locked ? ". Documents stay locked until you enter your access code." : "."}
-        </p>
-
-        <ul className="mt-4 max-h-[min(24rem,55vh)] space-y-2 overflow-auto">
-          {results.map((result) => {
-            const released = formatPortalDate(resultReleasedAt(result));
-            return (
-              <li key={result.id}>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => onPick(result.id)}
-                  className="flex w-full items-center gap-3 rounded-xl border border-[#DFE9E4] bg-[#F8FCF9] px-3 py-3 text-left transition hover:border-[#07864B] hover:bg-[#E4F5EC] disabled:opacity-70"
-                >
-                  <span
-                    className={`flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg text-[10px] font-bold uppercase ${
-                      result.fileType === "pdf"
-                        ? "bg-[#FBECEF] text-[#A20F2F]"
-                        : "bg-[#E4F5EC] text-[#07864B]"
-                    }`}
-                  >
-                    {result.fileType === "pdf" ? "PDF" : result.fileType.slice(0, 4)}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold text-[#101D3A]">
-                      {resultCategoryLabel(result.category)} Result
-                    </p>
-                    <p
-                      className="mt-0.5 truncate font-mono text-[11px] text-[#687A93]"
-                      title={result.originalFileName}
-                    >
-                      {result.originalFileName}
-                    </p>
-                    <p className="mt-1 text-[11px] text-[#687A93]">Released {released}</p>
-                  </div>
-                  <ChevronRightIcon className="h-4 w-4 flex-shrink-0 text-[#07864B]" />
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-
-        <Button type="button" variant="ghost" className="mt-4 h-10 w-full text-[#687A93]" onClick={onClose}>
-          Cancel
-        </Button>
+          {label}
+        </span>
       </div>
+      <span
+        className={`absolute -bottom-1 -right-2 flex h-5 w-5 items-center justify-center rounded-full border-2 border-white shadow-xs ${
+          unlocked ? "bg-[#07864B] text-white" : "bg-[#E4F5EC] text-[#07864B]"
+        }`}
+      >
+        {unlocked ? (
+          <LockOpen className="h-2.5 w-2.5" strokeWidth={2.5} />
+        ) : (
+          <Lock className="h-2.5 w-2.5" strokeWidth={2.5} />
+        )}
+      </span>
     </div>
   );
 }
+
+/** Opening a card runs the same unlock flow the previous "Unlock & View Results" button did. */
+function DiagnosticDocumentCard({
+  result,
+  unlocked,
+  busy,
+  onOpen,
+}: {
+  result: PortalResult;
+  unlocked: boolean;
+  busy: boolean;
+  onOpen: () => void;
+}) {
+  const released = formatPortalDate(resultReleasedAt(result));
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      disabled={busy}
+      title={result.originalFileName}
+      className="group flex flex-col items-center justify-center rounded-xl border border-[#DFE9E4] bg-white px-3 py-4 text-center shadow-[0_2px_8px_rgb(21_61_43_/_0.04)] transition hover:border-[#07864B] hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#07864B] disabled:opacity-70"
+    >
+      <DocumentFileBadgeIcon fileType={result.fileType} unlocked={unlocked} />
+      <p className="mt-3 line-clamp-2 text-[13px] font-bold leading-snug text-[#101D3A] group-hover:text-[#075C3B]">
+        {diagnosticCardTitle(result.category)}
+      </p>
+      <p className="mt-1 text-[11px] font-medium text-[#687A93]">{released}</p>
+    </button>
+  );
+}
+
+function PortalDoctorCard({ doctor }: { doctor: OurDoctorItem }) {
+  return (
+    <article className="flex flex-col items-center rounded-2xl border border-[#DFE9E4] bg-white px-4 py-6 text-center shadow-[0_2px_10px_rgb(21_61_43_/_0.04)]">
+      <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-full bg-[#E4F5EC] text-xl font-bold text-[#075C3B]">
+        {doctor.photoDataUrl ? (
+          <img src={doctor.photoDataUrl} alt={doctor.fullName} className="h-full w-full object-cover" />
+        ) : (
+          doctorInitials(doctor.fullName)
+        )}
+      </div>
+      <h3 className="mt-4 text-[15px] font-bold leading-snug text-[#101D3A]">{doctor.fullName}</h3>
+      <span className="mt-2.5 inline-flex items-center gap-1.5 rounded-full bg-[#E8F5ED] px-3 py-1 text-[12px] font-semibold text-[#075C3B]">
+        <Stethoscope className="h-3.5 w-3.5 flex-shrink-0" />
+        {doctor.specialty}
+      </span>
+    </article>
+  );
+}
+
+function AllDoctorsDialog({
+  open,
+  onOpenChange,
+  doctors,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  doctors: OurDoctorItem[];
+}) {
+  const [search, setSearch] = useState("");
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return doctors;
+    return doctors.filter(
+      (d) => d.fullName.toLowerCase().includes(q) || d.specialty.toLowerCase().includes(q),
+    );
+  }, [doctors, search]);
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="ace-scroll max-h-[88vh] w-[min(96vw,56rem)] max-w-4xl overflow-y-auto border-[#DFE9E4] bg-white sm:rounded-2xl">
+        <DialogHeader className="text-left">
+          <DialogTitle className="text-[#101D3A]">Our Doctors ({doctors.length})</DialogTitle>
+          <DialogDescription className="text-[#687A93]">
+            Meet our accredited doctors and specialists at ACE Medical Center.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#687A93]" />
+          <Input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search doctor name or specialty…"
+            className="border-[#DFE9E4] pl-9"
+          />
+        </div>
+
+        {filtered.length === 0 ? (
+          <p className="py-10 text-center text-sm text-[#687A93]">No doctors match your search.</p>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3">
+            {filtered.map((doctor) => (
+              <PortalDoctorCard key={doctor.id} doctor={doctor} />
+            ))}
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+

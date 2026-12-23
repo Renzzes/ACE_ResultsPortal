@@ -81,6 +81,8 @@ export type {
   HospitalDoctorFailure,
   HospitalDoctorSearchResult,
 } from "./repos/his-doctors";
+export * as ourDoctorsRepo from "./repos/hospital-doctors";
+export type { OurDoctor } from "./repos/hospital-doctors";
 export * as physicianPaymentsRepo from "./repos/physician-payments";
 export type {
   DoctorPaymentMonthRow,

@@ -201,6 +201,8 @@ export function PasswordDialog({
   description,
   pending,
   onSubmit,
+  minLength = 8,
+  hint = "Minimum 8 characters. The user should change this after signing in.",
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -208,6 +210,8 @@ export function PasswordDialog({
   description: string;
   pending?: boolean;
   onSubmit: (password: string) => void;
+  minLength?: number;
+  hint?: string;
 }) {
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -218,7 +222,7 @@ export function PasswordDialog({
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (password !== confirm) return;
+    if (password.length < minLength || password !== confirm) return;
     onSubmit(password);
   }
 
@@ -235,10 +239,10 @@ export function PasswordDialog({
           {password && confirm && password !== confirm ? (
             <p className="text-[12px] text-[#8E3344]">Passwords do not match.</p>
           ) : null}
-          <p className="text-[11px] text-[#64706A]">Minimum 8 characters. The user should change this after signing in.</p>
+          {hint ? <p className="text-[11px] text-[#64706A]">{hint}</p> : null}
           <button
             type="submit"
-            disabled={pending || password.length < 8 || password !== confirm}
+            disabled={pending || password.length < minLength || password !== confirm}
             className="w-full rounded-lg bg-[#2F7D4A] py-2.5 text-sm font-semibold text-white disabled:opacity-60"
           >
             {pending ? "Updating…" : "Set password"}

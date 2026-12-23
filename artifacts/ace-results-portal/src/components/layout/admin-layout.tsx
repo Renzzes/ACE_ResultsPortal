@@ -156,6 +156,7 @@ function SidebarNav({
       <SectionLabel>Clinical operations</SectionLabel>
       <NavLink item={{ href: "/admin/results", label: "Results Management", icon: FileText }} location={location} onNavigate={onNavigate} />
       <NavLink item={{ href: "/admin/archive", label: "Archive", icon: Archive }} location={location} onNavigate={onNavigate} />
+      <NavLink item={{ href: "/admin/our-doctors", label: "Our Doctors", icon: Stethoscope }} location={location} onNavigate={onNavigate} />
 
       <SectionLabel>Communication</SectionLabel>
       <NavLink item={{ href: "/admin/messages", label: "Messages", icon: MessageSquare }} location={location} onNavigate={onNavigate} />

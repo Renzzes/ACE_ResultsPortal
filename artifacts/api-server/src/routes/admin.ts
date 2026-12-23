@@ -9,6 +9,7 @@ import {
   resultsRepo,
   schedulerDoctorsRepo,
   hisDoctorsRepo,
+  ourDoctorsRepo,
   usersRepo,
   resultAccessCodeExpiryRepo,
   listRbacRoles,
@@ -23,7 +24,7 @@ import { requireAuth, requireRole } from "../middlewares/auth";
 import { logAudit, logAuditBestEffort } from "../lib/audit";
 import { setPatientMessagesEnabled } from "../lib/portal-features";
 import { logger } from "../lib/logger";
-import { formatPatient, physicianName } from "../lib/formatters";
+import { formatPatient, formatOurDoctor, physicianName } from "../lib/formatters";
 import {
   ACCESS_CODE_EXPIRY_SCHEMA_MESSAGE,
   accessCodeExpiresAt,
@@ -553,6 +554,181 @@ router.put("/admin/results/access-code-expiry", requireAuth, requireRole("super_
     }) for ${parsed.target.all ? "all results" : `${parsed.target.resultIds.length} result(s)`}`,
   });
   res.json({ updated, cleared: parsed.durationDays == null });
+});
+
+const OUR_DOCTORS_MISSING_MESSAGE =
+  "The Our Doctors directory is not set up yet. Run docs/migration/sql/034_create_hospital_doctors.sql in SSMS.";
+
+const OUR_DOCTOR_PHOTO_RE = /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+const MAX_OUR_DOCTOR_PHOTO_LEN = 700_000;
+
+function parseOurDoctorPhotoInput(raw: unknown): { ok: true; value: string | null } | { ok: false; error: string } {
+  if (raw === null || raw === "") return { ok: true, value: null };
+  if (typeof raw !== "string") return { ok: false, error: "Invalid profile photo." };
+  const trimmed = raw.trim();
+  if (!trimmed) return { ok: true, value: null };
+  if (trimmed.length > MAX_OUR_DOCTOR_PHOTO_LEN) {
+    return { ok: false, error: "Profile photo is too large. Please choose a smaller image." };
+  }
+  if (!OUR_DOCTOR_PHOTO_RE.test(trimmed)) {
+    return { ok: false, error: "Profile photo must be a JPG, PNG, or WebP image." };
+  }
+  return { ok: true, value: trimmed };
+}
+
+function parseOurDoctorTextField(raw: unknown, label: string, max: number): { ok: true; value: string } | { ok: false; error: string } {
+  const value = typeof raw === "string" ? raw.trim() : "";
+  if (!value) return { ok: false, error: `${label} is required.` };
+  if (value.length > max) return { ok: false, error: `${label} is too long (max ${max} characters).` };
+  return { ok: true, value };
+}
+
+router.get("/admin/our-doctors", requireAuth, requireRole("super_admin"), async (_req, res): Promise<void> => {
+  if (!(await ourDoctorsRepo.tableExists())) {
+    res.status(503).json({ error: OUR_DOCTORS_MISSING_MESSAGE });
+    return;
+  }
+  try {
+    const rows = await ourDoctorsRepo.listDoctors();
+    res.json({ data: rows.map(formatOurDoctor) });
+  } catch {
+    res.status(500).json({ error: "Unable to load doctors." });
+  }
+});
+
+router.post("/admin/our-doctors", requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {
+  const parsedName = parseOurDoctorTextField(req.body?.fullName, "Doctor name", 150);
+  if (!parsedName.ok) {
+    res.status(400).json({ error: parsedName.error });
+    return;
+  }
+  const parsedSpecialty = parseOurDoctorTextField(req.body?.specialty, "Specialty", 120);
+  if (!parsedSpecialty.ok) {
+    res.status(400).json({ error: parsedSpecialty.error });
+    return;
+  }
+  let photoDataUrl: string | null = null;
+  if (req.body?.photoDataUrl !== undefined) {
+    const parsedPhoto = parseOurDoctorPhotoInput(req.body.photoDataUrl);
+    if (!parsedPhoto.ok) {
+      res.status(400).json({ error: parsedPhoto.error });
+      return;
+    }
+    photoDataUrl = parsedPhoto.value;
+  }
+  if (!(await ourDoctorsRepo.tableExists())) {
+    res.status(503).json({ error: OUR_DOCTORS_MISSING_MESSAGE });
+    return;
+  }
+  try {
+    const created = await ourDoctorsRepo.insertDoctor({
+      fullName: parsedName.value,
+      specialty: parsedSpecialty.value,
+      photoDataUrl,
+      isActive: req.body?.isActive !== false,
+    });
+    await logAuditBestEffort({
+      action: "edit",
+      req,
+      userId: req.user?.userId,
+      userName: req.user?.username,
+      details: `Added Our Doctors entry: ${created.fullName} (${created.specialty})`,
+    });
+    res.status(201).json(formatOurDoctor(created));
+  } catch {
+    res.status(400).json({ error: "Could not add doctor." });
+  }
+});
+
+router.patch("/admin/our-doctors/:id", requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    res.status(400).json({ error: "Invalid doctor id." });
+    return;
+  }
+  if (!(await ourDoctorsRepo.tableExists())) {
+    res.status(503).json({ error: OUR_DOCTORS_MISSING_MESSAGE });
+    return;
+  }
+  const patch: {
+    fullName?: string;
+    specialty?: string;
+    photoDataUrl?: string | null;
+    isActive?: boolean;
+  } = {};
+  if (req.body?.fullName !== undefined) {
+    const parsed = parseOurDoctorTextField(req.body.fullName, "Doctor name", 150);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.error });
+      return;
+    }
+    patch.fullName = parsed.value;
+  }
+  if (req.body?.specialty !== undefined) {
+    const parsed = parseOurDoctorTextField(req.body.specialty, "Specialty", 120);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.error });
+      return;
+    }
+    patch.specialty = parsed.value;
+  }
+  if (req.body?.photoDataUrl !== undefined) {
+    const parsedPhoto = parseOurDoctorPhotoInput(req.body.photoDataUrl);
+    if (!parsedPhoto.ok) {
+      res.status(400).json({ error: parsedPhoto.error });
+      return;
+    }
+    patch.photoDataUrl = parsedPhoto.value;
+  }
+  if (req.body?.isActive !== undefined) {
+    patch.isActive = Boolean(req.body.isActive);
+  }
+  try {
+    const updated = await ourDoctorsRepo.updateDoctor(id, patch);
+    if (!updated) {
+      res.status(404).json({ error: "Doctor not found." });
+      return;
+    }
+    await logAuditBestEffort({
+      action: "edit",
+      req,
+      userId: req.user?.userId,
+      userName: req.user?.username,
+      details: `Updated Our Doctors entry: ${updated.fullName}`,
+    });
+    res.json(formatOurDoctor(updated));
+  } catch {
+    res.status(400).json({ error: "Could not update doctor." });
+  }
+});
+
+router.delete("/admin/our-doctors/:id", requireAuth, requireRole("super_admin"), async (req, res): Promise<void> => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    res.status(400).json({ error: "Invalid doctor id." });
+    return;
+  }
+  if (!(await ourDoctorsRepo.tableExists())) {
+    res.status(503).json({ error: OUR_DOCTORS_MISSING_MESSAGE });
+    return;
+  }
+  try {
+    const deleted = await ourDoctorsRepo.deleteDoctor(id);
+    if (!deleted) {
+      res.status(404).json({ error: "Doctor not found." });
+      return;
+    }
+    await logAuditBestEffort({
+      action: "delete",
+      req,
+      userId: req.user?.userId,
+      userName: req.user?.username,
+      details: `Deleted Our Doctors entry #${id}`,
+    });
+    res.json({ deleted: true });
+  } catch {
+    res.status(500).json({ error: "Could not delete doctor." });
+  }
 });
 
 export default router;

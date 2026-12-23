@@ -37,11 +37,8 @@ const emailSchema = z
     confirmEmail: z.string().trim().max(255),
     password: z
       .string()
-      .min(8, "Password must be at least 8 characters")
-      .regex(/\d/, "Include at least one number")
-      .regex(/[A-Z]/, "Include at least one uppercase letter")
-      .regex(/[a-z]/, "Include at least one lowercase letter")
-      .regex(/[^A-Za-z0-9]/, "Include at least one special character"),
+      .min(1, "Password is required")
+      .max(128, "Password must be at most 128 characters"),
     confirmPassword: z.string().min(1, "Confirm your password"),
   })
   .refine((values) => values.useEmailOnFile || EMAIL_PATTERN.test(values.email), {

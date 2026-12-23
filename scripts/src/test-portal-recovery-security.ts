@@ -32,7 +32,7 @@ import {
 
 import { setPortalEmailSenderForTests } from "../../artifacts/api-server/src/lib/portal-email.js";
 
-import { confirmPasswordRecovery, verifyPasswordRecoveryOtp } from "../../artifacts/api-server/src/lib/portal-recovery.js";
+import { confirmPasswordRecovery, parseRecoveryConfirmBody, verifyPasswordRecoveryOtp } from "../../artifacts/api-server/src/lib/portal-recovery.js";
 
 import {
 
@@ -428,7 +428,7 @@ test("confirm recovery rejects patient without activated portal account", async 
 
 
 
-test("confirm recovery rejects weak password without updating hash", async () => {
+test("confirm recovery rejects an empty password without updating hash", async () => {
 
   const otp = "888999";
 
@@ -436,7 +436,7 @@ test("confirm recovery rejects weak password without updating hash", async () =>
 
 
 
-  const result = await confirmPasswordRecovery({ recoveryToken, otp, newPassword: "weak" }, hooks());
+  const result = await confirmPasswordRecovery({ recoveryToken, otp, newPassword: "" }, hooks());
 
   assert.equal(result.ok, false);
 
@@ -445,6 +445,24 @@ test("confirm recovery rejects weak password without updating hash", async () =>
   assert.equal(passwordUpdates.length, 0);
 
   assert.equal(emailsSent.length, 0);
+
+});
+
+
+
+test("recovery confirm accepts any password the patient chooses", () => {
+
+  const parsed = parseRecoveryConfirmBody({ recoveryToken: "token", otp: "123456", newPassword: "weak" });
+
+  assert.equal(parsed?.newPassword, "weak");
+
+  assert.equal(
+
+    parseRecoveryConfirmBody({ recoveryToken: "token", otp: "123456", newPassword: "x".repeat(129) }),
+
+    null,
+
+  );
 
 });
 

@@ -24,7 +24,6 @@ import {
 import { type AdminPatientAccount } from "@/lib/admin-mock-data";
 import { AlertTriangle, Eye, FileKey2, KeyRound, Trash2 } from "lucide-react";
 
-const STRONG_PASSWORD = /^(?=.*\d)(?=.*[A-Z])(?=.*[a-z])(?=.*[^A-Za-z0-9]).{8,}$/;
 const DELETE_CONFIRM_WORD = "CONFIRM";
 
 async function resetPortalPassword(patientId: number, newPassword: string) {
@@ -104,10 +103,10 @@ export default function AdminPatientsPage() {
 
   async function onResetPassword(password: string) {
     if (!passwordFor) return;
-    if (!STRONG_PASSWORD.test(password)) {
+    if (!password) {
       toast({
-        title: "Password is too weak",
-        description: "Use 8+ characters with upper, lower, number, and special character.",
+        title: "Password is required",
+        description: "Enter the new portal password for this patient.",
         variant: "destructive",
       });
       return;
@@ -395,7 +394,9 @@ export default function AdminPatientsPage() {
           if (!open) setPasswordFor(null);
         }}
         title={`Reset portal password · ${passwordFor ? `${passwordFor.firstName} ${passwordFor.lastName}` : ""}`}
-        description="This updates the patient portal password. Use 8+ characters with upper, lower, number, and special character."
+        description="This updates the patient portal password. Any password is accepted."
+        minLength={1}
+        hint=""
         pending={resetting}
         onSubmit={(password) => void onResetPassword(password)}
       />

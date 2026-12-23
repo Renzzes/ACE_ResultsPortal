@@ -8,6 +8,7 @@ import {
   identityDocumentsRepo,
   withTransaction,
   notificationsRepo,
+  ourDoctorsRepo,
   patientsRepo,
   prescriptionsRepo,
   resultsRepo,
@@ -17,7 +18,7 @@ import {
   type ResultRow,
   type SchedulerAppointmentRow,
 } from "@workspace/db";
-import { formatPatient } from "../lib/formatters";
+import { formatOurDoctor, formatPatient } from "../lib/formatters";
 import { listPortalAssignedDoctors } from "../lib/portal-assigned-doctors";
 import { GetPortalResultDownloadUrlParams } from "@workspace/api-zod";
 import { requirePortalAuth } from "../middlewares/auth";
@@ -1451,6 +1452,19 @@ router.patch("/portal/profile", requirePortalAuth, async (req, res): Promise<voi
 /** Which optional patient-portal pages the hospital has turned on. */
 router.get("/portal/features", requirePortalAuth, async (_req, res): Promise<void> => {
   res.json({ messages: await patientMessagesEnabled() });
+});
+
+/**
+ * Curated doctor directory (profile + specialty, no schedule).
+ * Missing table reads as an empty list so the portal renders its empty state instead of an error.
+ */
+router.get("/portal/doctors", requirePortalAuth, async (_req, res): Promise<void> => {
+  try {
+    const rows = await ourDoctorsRepo.listDoctors({ activeOnly: true });
+    res.json({ data: rows.map(formatOurDoctor) });
+  } catch {
+    res.status(500).json({ error: "Unable to load doctors." });
+  }
 });
 
 /**

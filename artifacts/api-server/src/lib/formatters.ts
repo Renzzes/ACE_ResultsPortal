@@ -1,4 +1,4 @@
-import { roleHasPermission, type Patient, type ResultRow, type User } from "@workspace/db";
+import { roleHasPermission, type OurDoctor, type Patient, type ResultRow, type User } from "@workspace/db";
 
 /**
  * Patients may store HIS contact + portal email as "hisEmail\\nportalEmail".
@@ -117,4 +117,17 @@ export function formatResult(
 
 export function physicianName(lastName: string, firstName: string): string {
   return `Dr. ${lastName}, ${firstName}`;
+}
+
+export function formatOurDoctor(d: OurDoctor) {
+  return {
+    id: d.id,
+    fullName: d.fullName,
+    specialty: d.specialty,
+    photoDataUrl: d.photoDataUrl,
+    isActive: d.isActive,
+    sortOrder: d.sortOrder,
+    createdAt: d.createdAt.toISOString(),
+    updatedAt: d.updatedAt.toISOString(),
+  };
 }

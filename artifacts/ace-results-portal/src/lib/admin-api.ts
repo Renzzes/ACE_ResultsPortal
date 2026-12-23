@@ -318,3 +318,53 @@ export function lookupHospitalDoctor(id: number | string) {
     `/api/admin/his-doctors?${params.toString()}`,
   );
 }
+
+/** Curated "Our Doctors" directory: profile and specialty only, no schedule. */
+export type OurDoctorItem = {
+  id: number;
+  fullName: string;
+  specialty: string;
+  photoDataUrl: string | null;
+  isActive: boolean;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export function fetchAdminOurDoctors() {
+  return customFetch<{ data: OurDoctorItem[] }>("/api/admin/our-doctors");
+}
+
+export function createAdminOurDoctor(input: {
+  fullName: string;
+  specialty: string;
+  photoDataUrl?: string | null;
+  isActive?: boolean;
+}) {
+  return customFetch<OurDoctorItem>("/api/admin/our-doctors", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateAdminOurDoctor(
+  id: number,
+  patch: Partial<Pick<OurDoctorItem, "fullName" | "specialty" | "photoDataUrl" | "isActive">>,
+) {
+  return customFetch<OurDoctorItem>(`/api/admin/our-doctors/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+}
+
+export function deleteAdminOurDoctor(id: number) {
+  return customFetch<{ deleted: boolean }>(`/api/admin/our-doctors/${id}`, {
+    method: "DELETE",
+  });
+}
+
+export function fetchPortalDoctors() {
+  return customFetch<{ data: OurDoctorItem[] }>("/api/portal/doctors");
+}

@@ -42,15 +42,9 @@ function isIsoDate(value: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(value);
 }
 
+// Patient portal accounts only; staff and doctor passwords keep their own policy.
 function isStrongPassword(value: string): boolean {
-  return (
-    value.length >= 8 &&
-    value.length <= 128 &&
-    /\d/.test(value) &&
-    /[A-Z]/.test(value) &&
-    /[a-z]/.test(value) &&
-    /[^A-Za-z0-9]/.test(value)
-  );
+  return value.length >= 1 && value.length <= 128;
 }
 
 export function parseVerifyPatientBody(body: unknown): PortalIdentityInput | null {
