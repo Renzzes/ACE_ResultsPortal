@@ -129,12 +129,12 @@ export default function PortalAboutPage() {
         </section>
       </div>
 
-      {/* Brand artwork footer band, full-bleed. */}
+      {/* Brand artwork footer band, bled to every edge so no page background shows around it. */}
       <img
         src={publicAsset("aboutfooter.png")}
         alt=""
         aria-hidden
-        className="pointer-events-none -mb-5 mt-4 block h-auto w-full"
+        className="pointer-events-none -mx-3 -mb-5 -mt-2 block h-auto w-[calc(100%+1.5rem)] sm:-mx-6 sm:w-[calc(100%+3rem)]"
       />
     </PatientLayout>
   );

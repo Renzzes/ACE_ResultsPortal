@@ -73,6 +73,18 @@ Three more screenshots, four more problems, all fixed:
 
 ---
 
+## Third follow-up review (same day)
+
+- The About footer band sat inside `<main>`'s horizontal padding, so a strip of page background
+  showed on both ends. It now carries `-mx-3 sm:-mx-6` with a matching
+  `w-[calc(100%+1.5rem)] sm:w-[calc(100%+3rem)]`, which is how the hero band already bleeds, and
+  `-mt-2` tucks its transparent top corner under the container so the diagonal rises out of the card.
+- The dashboard greeting was replaced with the requested hero copy — eyebrow pill, "Your Health,
+  Our Commitment" with the second line in a `bg-clip-text` gradient, a red→green accent rule and
+  "Quality Care. Accessible Records. For Everyone." — instead of three plain paragraphs.
+
+---
+
 ## Decisions
 
 **The assets came from the reference tree, the code did not.** The four PNGs only existed in

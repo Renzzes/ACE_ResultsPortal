@@ -85,8 +85,14 @@ test("the About page is laid out as banner, one white container, artwork footer"
   assert.match(page, /rounded-2xl bg-\[#0B5C3B\] text-white/);
   assert.match(page, /rounded-2xl bg-\[#C8102E\] text-white/);
   assert.match(page, /w-px flex-shrink-0 bg-\[#0B5C3B\]\/20/);
-  // The footer is the supplied artwork, not hand-built markup.
+  // The footer is the supplied artwork, not hand-built markup, and it bleeds past <main>'s
+  // horizontal padding so neither edge of the band shows page background.
   assert.match(page, /publicAsset\("aboutfooter\.png"\)/);
+  assert.match(
+    page,
+    /-mx-3 -mb-5 -mt-2 block h-auto w-\[calc\(100%\+1\.5rem\)\] sm:-mx-6 sm:w-\[calc\(100%\+3rem\)\]/,
+    "the artwork spans the full content width, not the padded one",
+  );
 });
 
 test("the sidebar shows the ACE emblem, the wordmark text and the footer artwork", () => {
@@ -138,11 +144,16 @@ test("the dashboard banner carries the page chrome and fades out at its base", (
   assert.match(dash, /maskImage: "linear-gradient\(to bottom, black 58%, transparent 100%\)"/);
 });
 
-test("the dashboard opens with the welcome band and separates the titles with a rule", () => {
+test("the dashboard opens with the hero band and separates the titles with a rule", () => {
   const dash = read(DASHBOARD);
   assert.match(dash, /publicAsset\("PatientDashboard_BG\.png"\)/);
-  assert.match(dash, /Welcome to the/);
-  assert.match(dash, /Your secure and convenient access to your medical records/);
+  assert.match(dash, /Your Health,/);
+  assert.equal(dash.includes("Welcome to the"), false, "the old greeting is replaced");
+  assert.match(dash, />\s*Our Commitment\s*</);
+  assert.match(dash, /Quality Care\./);
+  assert.match(dash, /Accessible Records\./);
+  assert.match(dash, /For Everyone\./);
+  assert.match(dash, /bg-clip-text text-transparent/, "the heading is gradient-set, not plain text");
   // The hero title, a full-height vertical rule, then the documents heading, all in one container.
   assert.match(dash, /w-px flex-shrink-0 self-stretch bg-\[#CFE3D7\] lg:block/);
   assert.ok(

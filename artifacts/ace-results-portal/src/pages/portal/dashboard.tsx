@@ -358,15 +358,24 @@ export default function PortalDashboardPage() {
           />
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#063D2B]/95 via-[#063D2B]/70 to-[#063D2B]/10" />
           <div className="relative z-10 max-w-xl">
-            <p className="text-[13px] font-medium text-white/90">Welcome to the</p>
-            <h2 className="mt-0.5 text-[1.45rem] font-extrabold leading-[1.15] text-white sm:text-[1.7rem]">
+            <span className="inline-flex items-center gap-2 rounded-full border border-white/25 bg-white/10 px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.22em] text-white/90 backdrop-blur-sm">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#B8F0C8]" aria-hidden />
               ACE Medical Center – Cebu
-              <br />
-              Patient Portal
+            </span>
+            <h2 className="mt-3 text-[1.9rem] font-extrabold leading-[1.06] tracking-tight text-white sm:text-[2.4rem]">
+              Your Health,
+              <span className="mt-0.5 block bg-gradient-to-r from-[#DFF7E7] via-white to-[#6FDCA0] bg-clip-text text-transparent drop-shadow-[0_2px_10px_rgb(6_61_43_/_0.35)]">
+                Our Commitment
+              </span>
             </h2>
-            <p className="mt-2 max-w-md text-[13px] leading-relaxed text-white/90">
-              Your secure and convenient access to your medical records, results, appointments, and
-              more.
+            <span
+              className="mt-3 block h-[3px] w-28 rounded-full bg-gradient-to-r from-[#E8283C] via-[#C8102E] to-[#07864B]"
+              aria-hidden
+            />
+            <p className="mt-3 max-w-md text-[13.5px] leading-relaxed sm:text-[15px]">
+              <span className="font-bold text-white">Quality Care.</span>{" "}
+              <span className="font-bold text-white">Accessible Records.</span>{" "}
+              <span className="font-semibold italic text-[#B8F0C8]">For Everyone.</span>
             </p>
           </div>
         </section>
