@@ -16,7 +16,6 @@ import { PatientAccountDialog } from "@/components/portal/patient-account-dialog
 import { PortalPwaInstallDialog } from "@/components/portal/pwa-install-dialog";
 import { ContactSupportDialog } from "@/components/portal/contact-support-dialog";
 import { publicAsset } from "@/components/layout/auth-split-layout";
-import { BuildingBackdrop } from "@/components/layout/building-backdrop";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -158,17 +157,18 @@ function SidebarBrand({
 }) {
   return (
     <div className="relative flex h-full flex-col overflow-hidden">
-      <BuildingBackdrop opacity={0.45} height="11rem" />
       <div className="relative z-10 border-b border-white/20 px-3 pb-4 pt-5">
-        <div className="flex items-center justify-center gap-2.5">
+        <div className="flex items-center justify-center gap-3">
           <img
             src={publicAsset("ACE-MED-CEBU-LOGO.png")}
             alt="ACE Medical Center - Cebu"
-            className="h-11 w-auto flex-shrink-0 object-contain"
+            className="h-14 w-auto flex-shrink-0 object-contain"
           />
           <div className="min-w-0 text-left">
-            <p className="text-[1.4rem] font-extrabold leading-none tracking-tight text-white">ACE</p>
-            <p className="mt-1 text-[8.5px] font-semibold uppercase leading-none tracking-[0.16em] text-white/80">
+            <p className="text-[1.75rem] font-extrabold leading-none tracking-tight text-white">
+              ACE
+            </p>
+            <p className="mt-1.5 text-[9.5px] font-semibold uppercase leading-none tracking-[0.14em] text-white/85">
               Medical Center - Cebu
             </p>
           </div>
@@ -189,15 +189,15 @@ function SidebarBrand({
         />
       </nav>
 
-      <div className="relative z-10 mt-auto px-3 pb-2">
+      <div className="relative z-10 mt-auto">
         <img
           src={publicAsset("NavbarFoot.png")}
           alt=""
           aria-hidden
-          className="pointer-events-none mx-auto block h-[9.5rem] w-auto max-w-full object-contain opacity-95"
+          className="pointer-events-none block h-[13rem] w-full object-cover object-bottom opacity-[0.92]"
           style={{
-            WebkitMaskImage: "linear-gradient(to bottom, transparent 4%, black 34%, black 100%)",
-            maskImage: "linear-gradient(to bottom, transparent 4%, black 34%, black 100%)",
+            WebkitMaskImage: "linear-gradient(to bottom, transparent 2%, black 42%, black 100%)",
+            maskImage: "linear-gradient(to bottom, transparent 2%, black 42%, black 100%)",
           }}
         />
       </div>
@@ -209,10 +209,13 @@ export function PatientLayout({
   children,
   title,
   fill = false,
+  chromeless = false,
 }: {
   children: ReactNode;
   title: string;
   fill?: boolean;
+  /** Dashboard only: no white top bar, the account controls float over the page's own banner. */
+  chromeless?: boolean;
 }) {
   const { toast } = useToast();
   const [location, setLocation] = useLocation();
@@ -313,6 +316,96 @@ export function PatientLayout({
     }
   }
 
+  function accountControls(onBanner: boolean) {
+    return (
+      <>
+        {onBanner ? (
+          <button
+            type="button"
+            onClick={() => setMobileOpen(true)}
+            aria-label="Open menu"
+            className="flex h-9 w-9 items-center justify-center rounded-full text-white transition hover:bg-white/20 lg:hidden"
+          >
+            <Menu className="h-5 w-5" />
+          </button>
+        ) : null}
+        <Link
+          href="/portal/notifications"
+          aria-label="Notifications"
+          className={`relative flex items-center justify-center rounded-full transition ${
+            onBanner
+              ? "h-9 w-9 text-white hover:bg-white/20"
+              : "h-10 w-10 text-[#26364C] hover:bg-[#E4F5EC]"
+          }`}
+        >
+          <Bell className="h-5 w-5" strokeWidth={1.75} />
+          {unreadCount > 0 ? (
+            <span
+              className={`absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-[#C41E3A] ring-2 ${
+                onBanner ? "ring-[#0A4A33]" : "ring-white"
+              }`}
+            />
+          ) : null}
+        </Link>
+        {onBanner ? null : <span className="hidden h-6 w-px bg-[#DFE9E4] sm:block" aria-hidden />}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              className="flex items-center gap-1.5 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#07864B] focus-visible:ring-offset-2"
+              aria-label="Open account menu"
+            >
+              <PatientProfileAvatar
+                patientId={photoKey}
+                firstName={patient?.firstName}
+                lastName={patient?.lastName}
+                fullName={fullName}
+                size="sm"
+              />
+              <ChevronDown
+                className={onBanner ? "h-4 w-4 text-white" : "hidden h-4 w-4 text-[#687A93] sm:block"}
+              />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-52">
+            <DropdownMenuItem
+              className="cursor-pointer gap-2"
+              onSelect={() => setAccountOpen(true)}
+            >
+              <UserRound className="h-4 w-4 text-[#07864B]" />
+              Account / Edit Profile
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              className="cursor-pointer gap-2"
+              onSelect={() => setLocation("/portal/history")}
+            >
+              <Clock3 className="h-4 w-4 text-[#07864B]" />
+              Care History
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              className="cursor-pointer gap-2"
+              onSelect={() => setLocation("/portal/medications")}
+            >
+              <Pill className="h-4 w-4 text-[#07864B]" />
+              Medications
+            </DropdownMenuItem>
+            {showInstallMenu ? (
+              <DropdownMenuItem
+                className="cursor-pointer gap-2"
+                onSelect={() => {
+                  void installFromMenu();
+                }}
+              >
+                <MonitorDown className="h-4 w-4 text-[#07864B]" />
+                Install app
+              </DropdownMenuItem>
+            ) : null}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </>
+    );
+  }
+
   return (
     <div className="patient-shell flex h-screen overflow-hidden bg-[#F6F9F7]">
       <aside className="hidden w-[228px] flex-shrink-0 flex-col bg-[#063D2B] text-white lg:flex">
@@ -326,107 +419,55 @@ export function PatientLayout({
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="flex h-[3.75rem] flex-shrink-0 items-center justify-between gap-3 border-b border-[#DFE9E4] bg-white px-4 shadow-[0_1px_0_rgb(15_40_30_/_0.03)] sm:px-5">
-          <div className="flex min-w-0 items-center gap-3">
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="lg:hidden"
-              onClick={() => setMobileOpen(true)}
-              aria-label="Open menu"
-            >
-              <Menu className="h-5 w-5" />
-            </Button>
-            <h1 className="truncate text-[15px] font-bold uppercase tracking-[0.16em] text-[#101D3A] sm:text-[17px]">
-              {title}
-            </h1>
-          </div>
-          <div className="flex items-center gap-2 sm:gap-3">
-            <form onSubmit={submitSearch} className="hidden md:block">
-              <label className="relative block">
-                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#687A93]" />
-                <input
-                  type="search"
-                  value={searchQuery}
-                  onChange={(event) => setSearchQuery(event.target.value)}
-                  placeholder="Search results, appointments..."
-                  className="h-10 w-[260px] rounded-full border border-[#DFE9E4] bg-[#F3F6F4] pl-10 pr-4 text-sm text-[#26364C] outline-none placeholder:text-[#687A93] focus:border-[#07864B] lg:w-[320px]"
-                />
-              </label>
-            </form>
-            <Link
-              href="/portal/notifications"
-              className="relative flex h-10 w-10 items-center justify-center rounded-full text-[#26364C] hover:bg-[#E4F5EC]"
-              aria-label="Notifications"
-            >
-              <Bell className="h-5 w-5" strokeWidth={1.75} />
-              {unreadCount > 0 ? (
-                <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-[#C41E3A] ring-2 ring-white" />
-              ) : null}
-            </Link>
-            <span className="hidden h-6 w-px bg-[#DFE9E4] sm:block" aria-hidden />
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  className="flex items-center gap-1.5 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#07864B] focus-visible:ring-offset-2"
-                  aria-label="Open account menu"
-                >
-                  <PatientProfileAvatar
-                    patientId={photoKey}
-                    firstName={patient?.firstName}
-                    lastName={patient?.lastName}
-                    fullName={fullName}
-                    size="sm"
-                  />
-                  <ChevronDown className="hidden h-4 w-4 text-[#687A93] sm:block" />
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-52">
-                <DropdownMenuItem
-                  className="cursor-pointer gap-2"
-                  onSelect={() => setAccountOpen(true)}
-                >
-                  <UserRound className="h-4 w-4 text-[#07864B]" />
-                  Account / Edit Profile
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  className="cursor-pointer gap-2"
-                  onSelect={() => setLocation("/portal/history")}
-                >
-                  <Clock3 className="h-4 w-4 text-[#07864B]" />
-                  Care History
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  className="cursor-pointer gap-2"
-                  onSelect={() => setLocation("/portal/medications")}
-                >
-                  <Pill className="h-4 w-4 text-[#07864B]" />
-                  Medications
-                </DropdownMenuItem>
-                {showInstallMenu ? (
-                  <DropdownMenuItem
-                    className="cursor-pointer gap-2"
-                    onSelect={() => {
-                      void installFromMenu();
-                    }}
-                  >
-                    <MonitorDown className="h-4 w-4 text-[#07864B]" />
-                    Install app
-                  </DropdownMenuItem>
-                ) : null}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-        </header>
         <main
           className={
-            fill
-              ? "min-h-0 flex-1 overflow-y-auto px-3 py-3 sm:px-5 lg:overflow-hidden lg:px-6 lg:py-4"
-              : "pt-scroll flex-1 overflow-y-auto px-3 py-5 sm:px-6"
+            chromeless
+              ? "pt-scroll relative flex-1 overflow-y-auto px-3 py-5 sm:px-6"
+              : fill
+                ? "min-h-0 flex-1 overflow-y-auto px-3 py-3 sm:px-5 lg:overflow-hidden lg:px-6 lg:py-4"
+                : "pt-scroll flex-1 overflow-y-auto px-3 py-5 sm:px-6"
           }
         >
+          {chromeless ? (
+            <header className="pointer-events-none absolute inset-x-0 top-0 z-30 flex h-[4.5rem] items-center justify-end px-4 sm:px-6">
+              <div className="pointer-events-auto flex items-center gap-1 rounded-full bg-[#0A4A33]/45 p-1 backdrop-blur-sm">
+                {accountControls(true)}
+              </div>
+            </header>
+          ) : (
+            <header className="flex h-[3.75rem] flex-shrink-0 items-center justify-between gap-3 border-b border-[#DFE9E4] bg-white px-4 shadow-[0_1px_0_rgb(15_40_30_/_0.03)] sm:px-5">
+              <div className="flex min-w-0 items-center gap-3">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="lg:hidden"
+                  onClick={() => setMobileOpen(true)}
+                  aria-label="Open menu"
+                >
+                  <Menu className="h-5 w-5" />
+                </Button>
+                <h1 className="truncate text-[15px] font-bold uppercase tracking-[0.16em] text-[#101D3A] sm:text-[17px]">
+                  {title}
+                </h1>
+              </div>
+              <div className="flex items-center gap-2 sm:gap-3">
+                <form onSubmit={submitSearch} className="hidden md:block">
+                  <label className="relative block">
+                    <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#687A93]" />
+                    <input
+                      type="search"
+                      value={searchQuery}
+                      onChange={(event) => setSearchQuery(event.target.value)}
+                      placeholder="Search results, appointments..."
+                      className="h-10 w-[260px] rounded-full border border-[#DFE9E4] bg-[#F3F6F4] pl-10 pr-4 text-sm text-[#26364C] outline-none placeholder:text-[#687A93] focus:border-[#07864B] lg:w-[320px]"
+                    />
+                  </label>
+                </form>
+                {accountControls(false)}
+              </div>
+            </header>
+          )}
           {children}
         </main>
       </div>

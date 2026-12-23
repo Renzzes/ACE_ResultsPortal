@@ -56,14 +56,16 @@ test("the sidebar shows the ACE emblem, the wordmark text and the footer artwork
   const layout = read(LAYOUT);
   assert.match(layout, /publicAsset\("ACE-MED-CEBU-LOGO\.png"\)/);
   assert.match(layout, /alt="ACE Medical Center - Cebu"/);
-  assert.match(layout, />ACE</, "the wordmark reads exactly ACE");
+  assert.match(layout, />\s*ACE\s*</, "the wordmark reads exactly ACE");
   assert.match(layout, /Medical Center - Cebu/);
   assert.match(layout, /Patient Portal/);
   assert.match(layout, /publicAsset\("NavbarFoot\.png"\)/);
+  assert.match(layout, /object-cover object-bottom/, "the artwork spans the rail instead of floating in it");
   assert.match(layout, /maskImage/, "the footer artwork fades into the rail instead of showing a box");
-  // The old white logo card and the hand-drawn leaf watermark are gone.
+  // The old white logo card, the hand-drawn leaf watermark and the facade behind the artwork are gone.
   assert.equal(layout.includes("logo_ace.png"), false);
   assert.equal(layout.includes("LeafWatermark"), false);
+  assert.equal(layout.includes("BuildingBackdrop"), false);
 });
 
 test("Forgot Access Code stays collapsed until the patient clicks it", () => {
@@ -74,19 +76,35 @@ test("Forgot Access Code stays collapsed until the patient clicks it", () => {
   assert.match(dialog, /aria-expanded=\{forgotOpen\}/);
 });
 
+test("the dashboard banner carries the page chrome and fades out at its base", () => {
+  const layout = read(LAYOUT);
+  const dash = read(DASHBOARD);
+  assert.match(layout, /chromeless = false/, "the layout can drop its white top bar");
+  assert.match(layout, /\? "pt-scroll relative flex-1 overflow-y-auto px-3 py-5 sm:px-6"/);
+  assert.match(dash, /<PatientLayout title="DASHBOARD" chromeless>/);
+  // Bell, avatar and the mobile hamburger live inside the banner; the search box does not.
+  assert.match(layout, /accountControls\(true\)/);
+  assert.match(layout, /pointer-events-auto flex items-center gap-1 rounded-full bg-\[#0A4A33\]\/45/);
+  assert.ok(
+    dash.indexOf("PatientDashboard_BG.png") < dash.indexOf("Patient identity card"),
+    "the greeting and its fade mask sit above the identity card",
+  );
+  assert.match(dash, /maskImage: "linear-gradient\(to bottom, black 58%, transparent 100%\)"/);
+});
+
 test("the dashboard opens with the welcome band and separates the titles with a rule", () => {
   const dash = read(DASHBOARD);
   assert.match(dash, /publicAsset\("PatientDashboard_BG\.png"\)/);
   assert.match(dash, /Welcome to the/);
   assert.match(dash, /Your secure and convenient access to your medical records/);
-  // The hero title, a vertical rule, then the documents heading, all in one container.
-  assert.match(dash, /w-px flex-shrink-0 bg-\[#CFE3D7\] lg:block/);
+  // The hero title, a full-height vertical rule, then the documents heading, all in one container.
+  assert.match(dash, /w-px flex-shrink-0 self-stretch bg-\[#CFE3D7\] lg:block/);
   assert.ok(
-    dash.indexOf("Your Diagnostic Results") < dash.indexOf("w-px flex-shrink-0 bg-[#CFE3D7]"),
+    dash.indexOf("Your Diagnostic Results") < dash.indexOf("self-stretch bg-[#CFE3D7]"),
     "the rule sits after the hero title",
   );
   assert.ok(
-    dash.indexOf("w-px flex-shrink-0 bg-[#CFE3D7]") < dash.indexOf("Available Document"),
+    dash.indexOf("self-stretch bg-[#CFE3D7]") < dash.indexOf("Available Document"),
     "the rule sits before the documents heading",
   );
   // Leaf artwork sits behind the View All pill and is larger than the old 8rem strip.

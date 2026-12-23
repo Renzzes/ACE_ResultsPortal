@@ -300,7 +300,7 @@ export default function PortalDashboardPage() {
   }
 
   return (
-    <PatientLayout title="DASHBOARD">
+    <PatientLayout title="DASHBOARD" chromeless>
       {viewer ? <ResultFileViewer viewer={viewer} /> : null}
       {documentOpening ? <ResultDocumentLoadingOverlay /> : null}
       {captureFor ? (
@@ -342,8 +342,14 @@ export default function PortalDashboardPage() {
       />
 
       <div className="flex flex-col gap-3 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-        {/* Welcome band — the hospital facade sits behind it and the identity card overlaps its base */}
-        <section className="relative -mx-3 -mt-5 overflow-hidden px-3 pb-16 pt-6 sm:-mx-6 sm:px-6 sm:pb-20 lg:pt-8">
+        {/* Welcome band — the facade fades out at its base and the identity card overlaps it */}
+        <section
+          className="relative -mx-3 -mt-5 overflow-hidden px-3 pb-16 pt-16 sm:-mx-6 sm:px-6 sm:pb-20 sm:pt-20"
+          style={{
+            WebkitMaskImage: "linear-gradient(to bottom, black 58%, transparent 100%)",
+            maskImage: "linear-gradient(to bottom, black 58%, transparent 100%)",
+          }}
+        >
           <img
             src={publicAsset("PatientDashboard_BG.png")}
             alt=""
@@ -465,7 +471,7 @@ export default function PortalDashboardPage() {
                 aria-hidden
                 className="pointer-events-none absolute right-3 top-5 z-0 h-[13rem] w-auto object-contain object-right-top opacity-60 sm:right-6 sm:h-[15rem]"
               />
-              <div className="relative z-10 flex flex-col gap-5 px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:gap-6">
+              <div className="relative z-10 flex flex-col gap-5 px-5 py-5 sm:px-6 lg:flex-row lg:items-stretch lg:gap-6">
                 <div className="flex min-w-0 flex-shrink-0 items-start gap-3 sm:gap-4 lg:w-[31%]">
                   <div className="flex h-14 w-14 flex-shrink-0 items-center justify-center rounded-full bg-[#E4F5EC] sm:h-[4.5rem] sm:w-[4.5rem]">
                     <DocumentHeroIcon />
@@ -482,7 +488,7 @@ export default function PortalDashboardPage() {
                 </div>
 
                 <span
-                  className="hidden h-14 w-px flex-shrink-0 bg-[#CFE3D7] lg:block"
+                  className="hidden w-px flex-shrink-0 self-stretch bg-[#CFE3D7] lg:block"
                   aria-hidden
                 />
 

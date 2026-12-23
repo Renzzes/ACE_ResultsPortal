@@ -18,8 +18,9 @@ const read = (rel: string) => fs.readFileSync(path.join(root, rel), "utf8");
 const layouts = {
   staff: `${portal}/src/components/layout/staff-layout.tsx`,
   doctor: `${portal}/src/components/layout/doctor-layout.tsx`,
-  patient: `${portal}/src/components/layout/patient-layout.tsx`,
 };
+
+const patientLayout = read(`${portal}/src/components/layout/patient-layout.tsx`);
 
 const backdrop = read(`${portal}/src/components/layout/building-backdrop.tsx`);
 
@@ -61,4 +62,12 @@ test("navigation is stacked above the backdrop", () => {
 test("it fades by masking, not by gradient over a coloured rail", () => {
   assert.match(backdrop, /maskImage/, "a transparent colour stop interpolates toward transparent black and hazes the rail");
   assert.match(backdrop, /WebkitMaskImage/, "Safari needs the prefixed property");
+});
+
+test("the patient rail is branded artwork instead of the building facade", () => {
+  // The footer artwork already carries the facade, so a second building image behind it reads as
+  // two stacked photos. The patient sidebar keeps the same fade-by-mask technique.
+  assert.equal(patientLayout.includes("BuildingBackdrop"), false);
+  assert.match(patientLayout, /publicAsset\("NavbarFoot\.png"\)/);
+  assert.match(patientLayout, /object-cover object-bottom/);
 });
