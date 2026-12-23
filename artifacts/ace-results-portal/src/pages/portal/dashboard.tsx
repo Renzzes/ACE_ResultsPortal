@@ -206,7 +206,6 @@ export default function PortalDashboardPage() {
     resultsQuery.isError &&
     resultsQuery.error instanceof ApiError &&
     resultsQuery.error.status === 403;
-  const anyLocked = sortedResults.some((r) => !hasPortalResultGrant(r.id));
 
   async function openResultDocument(result: NonNullable<typeof latestResult>) {
     if (!hasPortalResultGrant(result.id)) {
@@ -301,7 +300,7 @@ export default function PortalDashboardPage() {
   }
 
   return (
-    <PatientLayout title="DASHBOARD" fill>
+    <PatientLayout title="DASHBOARD">
       {viewer ? <ResultFileViewer viewer={viewer} /> : null}
       {documentOpening ? <ResultDocumentLoadingOverlay /> : null}
       {captureFor ? (
@@ -342,7 +341,7 @@ export default function PortalDashboardPage() {
         onRequestAccessCode={(email) => void handleRequestAccessCode(email)}
       />
 
-      <div className="flex h-auto min-h-0 flex-col gap-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] xl:h-full xl:overflow-hidden xl:pb-0">
+      <div className="flex flex-col gap-3 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
         {/* Patient identity card */}
         <section className="flex-shrink-0 rounded-2xl border border-[#DFE9E4] bg-white px-4 py-4 shadow-[0_4px_16px_rgb(21_61_43_/_0.05)] sm:px-5">
           {loading ? (
@@ -433,111 +432,102 @@ export default function PortalDashboardPage() {
         </section>
 
         {/* Main workspace */}
-        <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 xl:grid-cols-[minmax(0,0.62fr)_minmax(0,0.38fr)] xl:overflow-hidden">
-          {/* Left column — diagnostic hero; Available Documents nests inside when present */}
-          <div className="flex min-h-0 flex-col gap-3 xl:overflow-auto">
-            <section className="relative flex min-h-[20rem] flex-1 flex-col overflow-hidden rounded-2xl border border-[#DFE9E4] bg-gradient-to-r from-white via-[#F8FCF9] to-[#EAF7F0] shadow-[0_4px_16px_rgb(21_61_43_/_0.05)]">
-              <div className="relative flex-shrink-0 overflow-hidden">
-                <div
-                  className={`relative z-10 flex flex-col justify-center gap-4 px-5 py-5 sm:px-6 sm:py-6 sm:pr-[38%] md:pr-[40%] ${
-                    sortedResults.length > 0
-                      ? "min-h-[10.5rem] pb-6"
-                      : "min-h-[11rem] pb-28 sm:min-h-[12rem] sm:pb-6"
-                  }`}
-                >
-                  <div className="flex min-w-0 items-start gap-3 sm:gap-4">
-                    <div className="flex h-16 w-16 flex-shrink-0 items-center justify-center rounded-full bg-[#E4F5EC] sm:h-[4.75rem] sm:w-[4.75rem]">
-                      <DocumentHeroIcon />
-                    </div>
-                    <div className="min-w-0 pt-0.5">
-                      <h2 className="text-[1.35rem] font-bold leading-[1.15] tracking-tight text-[#101D3A] sm:text-[1.7rem]">
-                        Your Diagnostic Results
-                      </h2>
-                      <p className="mt-2 max-w-[24rem] text-[13px] leading-relaxed text-[#687A93] sm:text-[14px]">
-                        View your laboratory, radiology, and other diagnostic reports released by ACE
-                        Medical Center. An access code is required to unlock your documents.
-                      </p>
-                      <p className="mt-3 text-[12px] text-[#687A93]">
-                        No access code? Contact the hospital staff or check your reference slip.
-                      </p>
-                    </div>
+        <div className="grid grid-cols-1 items-start gap-3 xl:grid-cols-[minmax(0,0.62fr)_minmax(0,0.38fr)]">
+          {/* Left column — diagnostic results, then the curated doctor directory */}
+          <div className="flex min-w-0 flex-col gap-3">
+            <section className="relative flex-shrink-0 overflow-hidden rounded-2xl border border-[#DFE9E4] bg-gradient-to-r from-white via-[#F8FCF9] to-[#EAF7F0] shadow-[0_4px_16px_rgb(21_61_43_/_0.05)]">
+              <img
+                src={publicAsset("LEAF_RESUTL_PATIENT_PORTAL1.png")}
+                alt=""
+                aria-hidden
+                className="pointer-events-none absolute right-0 top-0 z-0 h-[8rem] w-auto object-contain object-right-top opacity-70 sm:h-[10rem]"
+              />
+              <div className="relative z-10 flex flex-col gap-5 px-5 py-5 sm:px-6 lg:flex-row lg:items-start lg:gap-6">
+                <div className="flex min-w-0 flex-shrink-0 items-start gap-3 sm:gap-4 lg:w-[31%]">
+                  <div className="flex h-14 w-14 flex-shrink-0 items-center justify-center rounded-full bg-[#E4F5EC] sm:h-[4.5rem] sm:w-[4.5rem]">
+                    <DocumentHeroIcon />
+                  </div>
+                  <div className="min-w-0 pt-0.5">
+                    <h2 className="text-[1.3rem] font-bold leading-[1.15] tracking-tight text-[#101D3A] sm:text-[1.55rem]">
+                      Your Diagnostic Results
+                    </h2>
+                    <p className="mt-2 text-[13px] leading-relaxed text-[#687A93]">
+                      View your laboratory, radiology, and other diagnostic reports released by ACE
+                      Medical Center. An access code is required to unlock your documents.
+                    </p>
                   </div>
                 </div>
-                <img
-                  src={publicAsset("LEAF_RESUTL_PATIENT_PORTAL1.png")}
-                  alt=""
-                  aria-hidden
-                  className={`pointer-events-none absolute bottom-0 right-0 w-auto object-contain object-right-bottom opacity-90 sm:opacity-95 ${
-                    sortedResults.length > 0
-                      ? "h-[8.5rem] max-w-[42%] sm:h-[10.5rem] sm:max-w-[40%]"
-                      : "h-[9.5rem] max-w-[55%] sm:h-[12.5rem] sm:max-w-[46%] md:h-[14rem]"
-                  }`}
-                />
-              </div>
 
-              {resultsQuery.isError ? (
-                <div className="border-t border-[#DFE9E4] bg-white/80 px-5 py-6 text-center">
-                  <p className="text-sm font-semibold text-[#101D3A]">Unable to load documents</p>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="mt-3 rounded-xl"
-                    onClick={() => void resultsQuery.refetch()}
-                  >
-                    Retry
-                  </Button>
-                </div>
-              ) : null}
-
-              {sortedResults.length > 0 ? (
-                <div className="flex min-h-0 flex-1 flex-col border-t border-[#DFE9E4] bg-white/90 xl:min-h-0">
-                  <div className="flex flex-shrink-0 items-center justify-between gap-2 px-4 py-3 sm:px-5">
-                    <div className="flex min-w-0 items-center gap-2">
-                      <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-[#E4F5EC] text-[#07864B]">
-                        <FileText className="h-4 w-4" />
-                      </span>
-                      <h3 className="truncate text-[15px] font-bold text-[#101D3A]">
-                        Available Documents ({sortedResults.length})
-                      </h3>
+                <div className="min-w-0 flex-1">
+                  {resultsQuery.isError ? (
+                    <div className="flex flex-col items-center rounded-2xl border border-[#DFE9E4] bg-white/85 px-4 py-7 text-center">
+                      <p className="text-sm font-semibold text-[#101D3A]">Unable to load documents</p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="mt-3 rounded-xl"
+                        onClick={() => void resultsQuery.refetch()}
+                      >
+                        Retry
+                      </Button>
                     </div>
-                    <span
-                      className={`inline-flex flex-shrink-0 items-center gap-1 text-[12px] font-semibold ${
-                        anyLocked ? "text-[#A20F2F]" : "text-[#07864B]"
-                      }`}
-                    >
-                      <Lock className="h-3.5 w-3.5" />
-                      {anyLocked ? "Documents locked" : "Ready"}
-                    </span>
-                  </div>
-
-                  <div className="min-h-0 flex-1 overflow-auto px-4 pb-3 sm:px-5">
-                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5">
-                      {displayedResults.map((result) => (
-                        <DiagnosticDocumentCard
-                          key={result.id}
-                          result={result}
-                          unlocked={hasPortalResultGrant(result.id)}
-                          busy={documentOpening || unlockBusy}
-                          onOpen={() => handlePickDocument(result.id)}
+                  ) : resultsQuery.isLoading ? (
+                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+                      {Array.from({ length: 5 }).map((_, i) => (
+                        <div
+                          key={i}
+                          className="h-[8.5rem] animate-pulse rounded-xl border border-[#DFE9E4] bg-white/70"
                         />
                       ))}
                     </div>
-                  </div>
+                  ) : sortedResults.length > 0 ? (
+                    <>
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-[#E4F5EC] text-[#07864B]">
+                            <FileText className="h-4 w-4" />
+                          </span>
+                          <div className="min-w-0">
+                            <h3 className="truncate text-[15px] font-bold text-[#101D3A]">
+                              {sortedResults.length} Available Document{sortedResults.length === 1 ? "" : "s"}
+                            </h3>
+                            <p className="text-[12px] text-[#687A93]">
+                              Your latest released results and reports.
+                            </p>
+                          </div>
+                        </div>
+                        <Link
+                          href="/portal/results"
+                          className="inline-flex flex-shrink-0 items-center gap-1 rounded-xl border border-[#CBE0D4] bg-white px-3 py-1.5 text-[12px] font-semibold text-[#075C3B] no-underline transition hover:border-[#07864B] hover:bg-[#F3FAF6]"
+                        >
+                          View All ({sortedResults.length})
+                          <ChevronRightIcon className="h-3.5 w-3.5" />
+                        </Link>
+                      </div>
 
-                  <div className="flex flex-shrink-0 items-center justify-between gap-2 border-t border-[#DFE9E4] px-4 py-2.5 sm:px-5">
-                    <p className="text-xs text-[#687A93]">
-                      Showing {displayedResults.length} of {sortedResults.length} document
-                      {sortedResults.length === 1 ? "" : "s"}
-                    </p>
-                    <Link
-                      href="/portal/results"
-                      className="text-[12px] font-semibold text-[#07864B] no-underline hover:underline"
-                    >
-                      Open My Results
-                    </Link>
-                  </div>
+                      <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+                        {displayedResults.map((result) => (
+                          <DiagnosticDocumentCard
+                            key={result.id}
+                            result={result}
+                            unlocked={hasPortalResultGrant(result.id)}
+                            busy={documentOpening || unlockBusy}
+                            onOpen={() => handlePickDocument(result.id)}
+                          />
+                        ))}
+                      </div>
+                    </>
+                  ) : (
+                    <div className="flex flex-col items-center rounded-2xl border border-dashed border-[#CBE0D4] bg-white/85 px-4 py-8 text-center">
+                      <p className="text-sm font-semibold text-[#101D3A]">No released documents yet</p>
+                      <p className="mt-1 max-w-[26rem] text-[12px] text-[#687A93]">
+                        Diagnostic reports appear here once ACE Medical Center releases them. An access
+                        code is required to unlock each document.
+                      </p>
+                    </div>
+                  )}
                 </div>
-              ) : null}
+              </div>
             </section>
 
             {/* Our Doctors — curated directory, profile and specialty only */}
@@ -639,7 +629,7 @@ export default function PortalDashboardPage() {
           </div>
 
           {/* Right column */}
-          <aside className="flex min-h-0 flex-col gap-3 xl:overflow-auto">
+          <aside className="flex min-w-0 flex-col gap-3">
             <section
               id="portal-appointments"
               className="rounded-2xl border border-[#DFE9E4] bg-white p-4 shadow-[0_4px_16px_rgb(21_61_43_/_0.05)]"

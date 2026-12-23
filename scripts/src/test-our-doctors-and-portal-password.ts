@@ -84,6 +84,11 @@ test("the Unlock & View Results button is gone and each document card unlocks it
   assert.match(dashboard, /onOpen=\{\(\) => handlePickDocument\(result\.id\)\}/);
   assert.match(dashboard, /hasPortalResultGrant\(result\.id\)/);
   assert.match(dashboard, /openResultDocument\(target\)/);
+  // The cards sit beside the hero in the one results container, and the page flows:
+  // no fixed-height shell and no column that scrolls on its own.
+  assert.equal(dashboard.includes('<PatientLayout title="DASHBOARD" fill>'), false);
+  assert.equal(/xl:overflow-(hidden|auto|scroll)/.test(dashboard), false);
+  assert.equal(dashboard.includes("min-h-[20rem]"), false);
 });
 
 test("patient portal passwords are accepted as typed, staff passwords keep their policy", () => {

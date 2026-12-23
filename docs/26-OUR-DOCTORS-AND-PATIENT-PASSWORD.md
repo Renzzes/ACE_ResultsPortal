@@ -84,8 +84,13 @@ paths — so the staff login surface is unaffected.
 
 **Our Doctors lives in the left workspace column**, directly under *Your Diagnostic Results*, not
 as a full-width row below the two-column grid. A full-width row steals the height the grid is
-given inside the fixed-height dashboard shell, which hides Appointments, Messages and Need Help.
-The left column now scrolls on its own and the results card keeps a 20rem floor.
+given, which hides Appointments, Messages and Need Help.
+
+**No nested scrollbars on the dashboard.** The results container holds the hero on the left and
+the document cards on the right inside the *same* card — the cards are not wrapped in a second
+"Available Documents" panel. Everything sizes to its content (`flex-shrink-0`, no `min-h-[20rem]`
+floor) and the dashboard drops `PatientLayout`'s `fill` mode, so the page flows and `<main>` is the
+only scroll region instead of the card, the left column and the sidebar each scrolling on their own.
 
 ---
 
