@@ -10,7 +10,6 @@ import {
 } from "@workspace/api-client-react";
 import { PatientLayout } from "@/components/layout/patient-layout";
 import { PatientProfileAvatar } from "@/components/portal/patient-profile-avatar";
-import { ContactSupportDialog } from "@/components/portal/contact-support-dialog";
 import { AssignedDoctorsSummary } from "@/components/portal/assigned-doctors-summary";
 import { PortalResultsUnlockDialog } from "@/components/portal/results-unlock-dialog";
 import { IdentityCaptureDialog } from "@/components/portal/identity-capture-dialog";
@@ -76,9 +75,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight as ChevronRightIcon,
-  ExternalLink,
   FileText,
-  Headphones,
   Lock,
   LockOpen,
   Mail,
@@ -124,7 +121,6 @@ export default function PortalDashboardPage() {
   const { portalAuth } = useAuth();
   const { toast } = useToast();
   const [viewer, setViewer] = useState<ResultViewerState | null>(null);
-  const [helpOpen, setHelpOpen] = useState(false);
   const [accessHelpOpen, setAccessHelpOpen] = useState(false);
   const [unlockOpen, setUnlockOpen] = useState(false);
   const [unlockBusy, setUnlockBusy] = useState(false);
@@ -138,7 +134,6 @@ export default function PortalDashboardPage() {
   const [documentOpening, setDocumentOpening] = useState(false);
   const [promotionIndex, setPromotionIndex] = useState(0);
   const [allPromotionsOpen, setAllPromotionsOpen] = useState(false);
-  const [allFaqsOpen, setAllFaqsOpen] = useState(false);
   const [faqAnswer, setFaqAnswer] = useState<FaqItem | null>(null);
   const [unlockResultId, setUnlockResultId] = useState<number | null>(null);
   const [unlockNotice, setUnlockNotice] = useState<string | null>(null);
@@ -188,6 +183,9 @@ export default function PortalDashboardPage() {
   const doctors = overviewQuery.data?.assignedDoctors ?? [];
   const appointments = overviewQuery.data?.appointments;
   const nextAppointment = appointments?.next ?? null;
+  const todaysAppointments = appointments?.today ?? [];
+  // Today's booking is the live one, so it wins over the next future date.
+  const featuredAppointment = todaysAppointments[0] ?? nextAppointment;
   const appointmentsUnavailable =
     appointments?.status === "unavailable" || appointments?.status === "unconfigured";
   const fullName = portalFullName(patient);
@@ -455,6 +453,8 @@ export default function PortalDashboardPage() {
                   </h2>
                   <p className="mt-1.5 text-[13px] text-[#687A93]">
                     {age != null ? `${age} years old` : "Age —"}
+                    {" · DOB: "}
+                    {formatPortalDate(patient.dateOfBirth)}
                   </p>
                   <div className="mt-2.5 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-[13px] text-[#26364C] sm:justify-start">
                     <span className="inline-flex items-center gap-1.5">
@@ -486,9 +486,9 @@ export default function PortalDashboardPage() {
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <p className="text-[11px] font-medium text-[#687A93]">Appointments</p>
-                      {!overviewQuery.isLoading && nextAppointment ? (
+                      {!overviewQuery.isLoading && featuredAppointment ? (
                         <span className="inline-flex rounded-full bg-[#E4F5EC] px-2 py-0.5 text-[10px] font-semibold text-[#07864B]">
-                          Upcoming
+                          {todaysAppointments.length > 0 ? "Today" : "Upcoming"}
                         </span>
                       ) : null}
                     </div>
@@ -507,21 +507,26 @@ export default function PortalDashboardPage() {
                             "Appointment information could not be reached right now. Please check again later or contact the hospital."}
                         </p>
                       </>
-                    ) : nextAppointment ? (
+                    ) : featuredAppointment ? (
                       <>
                         <p className="mt-1 truncate text-[13px] font-semibold text-[#101D3A]">
-                          {formatPortalLongDate(nextAppointment.date)}
+                          {formatPortalLongDate(featuredAppointment.date)}
                         </p>
                         <p className="mt-0.5 truncate text-[11px] text-[#075C3B]">
-                          {nextAppointment.time ?? "Time TBD"}
+                          {featuredAppointment.time ?? "Time TBD"}
                           {" · "}
-                          {nextAppointment.doctorName?.trim() || "Doctor not specified"}
+                          {featuredAppointment.doctorName?.trim() || "Doctor not specified"}
                         </p>
                         <p className="mt-0.5 truncate text-[11px] text-[#687A93]">
-                          {nextAppointment.departmentName?.trim() ||
-                            nextAppointment.specialtyName?.trim() ||
+                          {featuredAppointment.departmentName?.trim() ||
+                            featuredAppointment.specialtyName?.trim() ||
                             "Clinic not specified"}
                         </p>
+                        {todaysAppointments.length > 1 ? (
+                          <p className="mt-0.5 truncate text-[11px] font-semibold text-[#07864B]">
+                            +{todaysAppointments.length - 1} more today
+                          </p>
+                        ) : null}
                       </>
                     ) : (
                       <>
@@ -534,7 +539,7 @@ export default function PortalDashboardPage() {
                       </>
                     )}
                     <Link
-                      href="/portal/history"
+                      href="/portal/appointments"
                       className="mt-1.5 inline-flex items-center gap-1 text-[12px] font-semibold text-[#07864B] no-underline hover:underline"
                     >
                       View all
@@ -569,7 +574,14 @@ export default function PortalDashboardPage() {
                     </h2>
                     <p className="mt-2 text-[13px] leading-relaxed text-[#687A93]">
                       View your laboratory, radiology, and other diagnostic reports released by ACE
-                      Medical Center. An access code is required to unlock your documents.
+                      Medical Center. An access code is required to unlock your documents.{" "}
+                      <button
+                        type="button"
+                        onClick={() => setAccessHelpOpen(true)}
+                        className="font-semibold text-[#07864B] underline underline-offset-2"
+                      >
+                        How to get my access code?
+                      </button>
                     </p>
                   </div>
                 </div>
@@ -859,15 +871,14 @@ export default function PortalDashboardPage() {
                     </p>
                   </div>
                 </div>
-                {portalFaqs.length > FAQ_PREVIEW_COUNT ? (
-                  <button
-                    type="button"
-                    onClick={() => setAllFaqsOpen(true)}
+                {portalFaqs.length > 0 ? (
+                  <Link
+                    href="/portal/faqs"
                     className="inline-flex flex-shrink-0 items-center gap-1 text-[13px] font-semibold text-[#07864B] no-underline hover:underline"
                   >
                     View All
                     <ChevronRightIcon className="h-4 w-4" />
-                  </button>
+                  </Link>
                 ) : null}
               </div>
 
@@ -965,63 +976,16 @@ export default function PortalDashboardPage() {
               )}
             </section>
             ) : null}
-
-            <section className="rounded-2xl border border-[#DFE9E4] bg-white p-4 shadow-[0_4px_16px_rgb(21_61_43_/_0.05)]">
-              <div className="mb-3 flex items-center gap-2">
-                <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#FBECEF] text-[#A20F2F]">
-                  <Headphones className="h-4 w-4" />
-                </span>
-                <div>
-                  <h3 className="text-[15px] font-bold text-[#101D3A]">Need Help?</h3>
-                  <p className="mt-0.5 text-[12px] leading-snug text-[#687A93]">
-                    If you cannot view your results or have questions, contact the hospital staff.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setHelpOpen(true)}
-                className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#A20F2F] text-sm font-semibold text-white transition hover:opacity-95"
-              >
-                <Headphones className="h-4 w-4" />
-                Get Help
-              </button>
-
-              <div className="mt-3 rounded-xl border border-[#F3D5DB] bg-[#FBECEF] px-3 py-3">
-                <div className="flex items-start gap-2.5">
-                  <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-white text-[#A20F2F]">
-                    <Lock className="h-4 w-4" />
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-sm font-bold text-[#A20F2F]">Results are secured</p>
-                    <p className="mt-1 text-[12px] leading-snug text-[#8E3344]/90]">
-                      You may be required to enter an access code to view your results. This code is
-                      provided by the hospital.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setAccessHelpOpen(true)}
-                      className="mt-2 inline-flex items-center gap-1 text-[12px] font-semibold text-[#A20F2F] underline underline-offset-2"
-                    >
-                      How to get my access code?
-                      <ExternalLink className="h-3 w-3" />
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </section>
           </aside>
         </div>
       </div>
 
-      <ContactSupportDialog open={helpOpen} onOpenChange={setHelpOpen} />
       <AccessCodeInstructionsDialog open={accessHelpOpen} onOpenChange={setAccessHelpOpen} />
       <PromotionGalleryDialog
         open={allPromotionsOpen}
         onOpenChange={setAllPromotionsOpen}
         promotions={promotions}
       />
-      <FaqAllDialog open={allFaqsOpen} onOpenChange={setAllFaqsOpen} faqs={portalFaqs} />
       <FaqAnswerDialog
         faq={faqAnswer}
         onOpenChange={(open) => (!open ? setFaqAnswer(null) : undefined)}
@@ -1407,64 +1371,6 @@ function FaqAnswerDialog({
             </p>
           </div>
         ) : null}
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function FaqAllDialog({
-  open,
-  onOpenChange,
-  faqs,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  faqs: FaqItem[];
-}) {
-  const [search, setSearch] = useState("");
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return faqs;
-    return faqs.filter(
-      (faq) =>
-        faq.question.toLowerCase().includes(q) || faq.answer.toLowerCase().includes(q),
-    );
-  }, [faqs, search]);
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="ace-scroll max-h-[88vh] w-[min(96vw,42rem)] max-w-2xl overflow-y-auto border-[#DFE9E4] bg-white sm:rounded-2xl">
-        <DialogHeader className="text-left">
-          <DialogTitle className="text-[#101D3A]">FAQs ({faqs.length})</DialogTitle>
-          <DialogDescription className="text-[#687A93]">
-            Answers about your account, results, appointments, and other hospital services.
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#687A93]" />
-          <Input
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search questions…"
-            className="border-[#DFE9E4] pl-9"
-          />
-        </div>
-
-        {filtered.length === 0 ? (
-          <p className="py-10 text-center text-sm text-[#687A93]">No FAQs match your search.</p>
-        ) : (
-          <ul className="divide-y divide-[#DFE9E4] overflow-hidden rounded-2xl border border-[#E3EDE7]">
-            {filtered.map((faq) => (
-              <li key={faq.id} className="bg-white px-4 py-3">
-                <p className="text-[13.5px] font-bold text-[#101D3A]">{faq.question}</p>
-                <p className="mt-1.5 whitespace-pre-line text-[13px] leading-relaxed text-[#2A3B52]">
-                  {faq.answer}
-                </p>
-              </li>
-            ))}
-          </ul>
-        )}
       </DialogContent>
     </Dialog>
   );

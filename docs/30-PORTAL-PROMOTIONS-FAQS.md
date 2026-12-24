@@ -61,7 +61,8 @@ phone, email) | Assigned Doctors | Appointments. On narrow screens the columns s
 border instead of a left border.
 
 - Edit Profile is gone from the card; it remains available from the account menu in the header.
-- Date of Birth and Latest Result were removed with it. Age is still derived from the date of birth.
+- Date of Birth stays in the card (`45 years old · DOB: March 4, 1981`) — see
+  `docs/31-PORTAL-APPOINTMENTS-BOOKING.md`. Latest Result was dropped.
 - "Sex —" was dropped too: no gender column exists in `dbo.patients`, so it advertised an empty field.
 
 **Promotions and Updates** — megaphone icon, subtitle, `View All` when there is more than one slide,
@@ -71,7 +72,7 @@ blocked image. `View All` opens every slide in a scrollable dialog.
 
 **FAQs** — chat-bubble icon, subtitle, the first five questions as rows with a chevron. Clicking a row
 opens the answer in a dialog; nothing expands inline, so the card height never changes. `View All`
-(shown past five) opens a searchable dialog of every question and answer.
+navigates to `/portal/faqs`, the searchable full list added in `docs/31-PORTAL-APPOINTMENTS-BOOKING.md`.
 
 ---
 
@@ -82,8 +83,8 @@ opens the answer in a dialog; nothing expands inline, so the card height never c
   column and audience semantics to a table three other portals read.
 - **No body/link column on a slide.** Promo copy is designed into the artwork by whoever uploads it, so
   a second text field would contradict the image. The title is the list label and the accessible name.
-- **Dialog instead of accordion.** An expanding answer pushes Messages and Need Help down and reflows
-  the column; a dialog keeps the container fixed.
+- **Dialog instead of accordion.** An expanding answer pushes the cards below it down and reflows the
+  column; a dialog keeps the container fixed.
 - **`sort_order` + `is_active`, ordered `sort_order ASC, id ASC`.** Identical to Our Doctors, so admin
   behaviour is already familiar and the portal never shows unpublished rows.
 

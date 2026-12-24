@@ -48,14 +48,16 @@ import {
   Clock3,
   Pill,
   Info,
+  MessagesSquare,
 } from "lucide-react";
 
 const NAV = [
   { href: "/portal/dashboard", label: "Dashboard", icon: LayoutDashboard, group: 1 },
   { href: "/portal/results", label: "My Results", icon: FileText, group: 1 },
-  { href: "/portal/history", label: "Appointments", icon: CalendarDays, group: 1 },
+  { href: "/portal/appointments", label: "Appointments", icon: CalendarDays, group: 1 },
   { href: "/portal/messages", label: "Messages", icon: MessageCircle, group: 1 },
   { href: "/portal/about", label: "About Our Hospital", icon: Info, group: 2 },
+  { href: "/portal/faqs", label: "FAQs", icon: MessagesSquare, group: 2 },
   { href: "__help__", label: "Help & Support", icon: CircleHelp, help: true, group: 2 },
 ] as const;
 

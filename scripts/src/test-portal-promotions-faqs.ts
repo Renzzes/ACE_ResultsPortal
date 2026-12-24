@@ -201,25 +201,30 @@ test("the admin screens exist and are reachable only by super_admin", () => {
   assert.match(nav, /href: "\/admin\/faqs", label: "FAQs"/);
 });
 
-test("the patient card is three columns and drops Edit Profile, Date of Birth and Latest Result", () => {
+test("the patient card keeps Date of Birth and links appointments to their own page", () => {
   const dashboard = read(DASHBOARD);
   assert.match(dashboard, /lg:grid-cols-\[minmax\(0,1\.25fr\)_minmax\(0,1fr\)_minmax\(0,1fr\)\]/);
   assert.match(dashboard, /<AssignedDoctorsSummary/);
+  assert.match(dashboard, /DOB: /, "date of birth stays beside the name");
+  assert.match(dashboard, /\{formatPortalDate\(patient\.dateOfBirth\)\}/);
 
   assert.equal(dashboard.includes("Edit Profile"), false, "moved to the account menu");
   assert.equal(dashboard.includes("PatientAccountDialog"), false);
-  assert.equal(dashboard.includes('label="Date of Birth"'), false);
   assert.equal(dashboard.includes("Latest Result"), false);
   assert.equal(dashboard.includes("latestResultLabel"), false);
   assert.equal(dashboard.includes("Sex —"), false, "no sex/gender column exists, so the placeholder was removed");
+  assert.equal(dashboard.includes("Need Help"), false, "the navbar already offers Help & Support");
+  assert.equal(dashboard.includes("ContactSupportDialog"), false);
+
+  assert.match(dashboard, /const featuredAppointment = todaysAppointments\[0\] \?\? nextAppointment;/);
 
   const card = dashboard.slice(
     dashboard.indexOf("{/* Patient identity card */}"),
     dashboard.indexOf("{/* Right column */}"),
   );
   assert.match(card, /Appointments/, "appointments now live inside the patient card");
-  assert.match(card, /formatPortalLongDate\(nextAppointment\.date\)/);
-  assert.match(card, /href="\/portal\/history"/);
+  assert.match(card, /formatPortalLongDate\(featuredAppointment\.date\)/);
+  assert.match(card, /href="\/portal\/appointments"/, "many appointments go to the Appointments page");
   assert.equal(card.includes('id="portal-appointments"'), false, "the sidebar appointments panel is gone");
 });
 
@@ -244,6 +249,7 @@ test("promotions render as a carousel and FAQ answers open in a dialog", () => {
     false,
     "a question row must not render its answer inline",
   );
-  assert.match(dashboard, /function FaqAllDialog/);
+  assert.match(dashboard, /href="\/portal\/faqs"/, "the dashboard sends the full list to its own page");
+  assert.equal(dashboard.includes("FaqAllDialog"), false, "superseded by the FAQs page");
   assert.match(dashboard, /function PromotionGalleryDialog/);
 });

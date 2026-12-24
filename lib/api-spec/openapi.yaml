@@ -2041,6 +2041,240 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /portal/appointments:
+    get:
+      operationId: getPortalAppointments
+      tags: [patient-portal]
+      summary: The patient's upcoming, past and cancelled appointments
+      description: |
+        Read-only from ShanScheduler, joined on `Appointments.PatientHisId =
+        patients.patient_his_id`. Cancelled statuses are included so the Cancelled tab can be built
+        without a second query.
+      security:
+        - portalBearer: []
+      responses:
+        "200":
+          description: Appointment lists
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalAppointmentLists"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: Patient not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      operationId: postPortalAppointment
+      tags: [patient-portal]
+      summary: Request an appointment through the ShanScheduler booking API
+      description: |
+        The Portal never writes to ShanScheduler. It calls the scheduler's own public booking
+        endpoint, which stores the request as `pending` for the clinic secretary to confirm. Patient
+        identity always comes from the portal session, never the request body.
+      security:
+        - portalBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [doctorId, date, reasonForVisit]
+              properties:
+                doctorId:
+                  type: string
+                  maxLength: 50
+                date:
+                  type: string
+                  format: date
+                reasonForVisit:
+                  type: string
+                  minLength: 3
+                  maxLength: 1000
+      responses:
+        "201":
+          description: Request sent, awaiting clinic confirmation
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message, reference]
+                properties:
+                  message:
+                    type: string
+                  reference:
+                    type: string
+        "400":
+          description: Input rejected by the Portal or the clinic schedule
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: Account not bookable online, or the request already exists
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: ShanScheduler could not be reached
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /portal/appointments/doctors:
+    get:
+      operationId: getPortalAppointmentDoctors
+      tags: [patient-portal]
+      summary: Scheduler-side doctor picker for booking
+      security:
+        - portalBearer: []
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 60
+      responses:
+        "200":
+          description: Matching ShanScheduler doctors
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, data]
+                properties:
+                  status:
+                    type: string
+                  truncated:
+                    type: boolean
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/SchedulerDoctorOption"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+
+  /portal/appointments/availability:
+    get:
+      operationId: getPortalAppointmentAvailability
+      tags: [patient-portal]
+      summary: Bookable dates for one scheduler doctor
+      security:
+        - portalBearer: []
+      parameters:
+        - name: doctorId
+          in: query
+          required: true
+          schema:
+            type: string
+            maxLength: 50
+        - name: days
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 60
+      responses:
+        "200":
+          description: Calendar days with the scheduler's own availability verdict
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, dates]
+                properties:
+                  status:
+                    type: string
+                  offDuty:
+                    type: boolean
+                  dates:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/BookableDate"
+        "400":
+          description: No doctor selected
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          description: ShanScheduler could not be reached
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /portal/appointments/cancel:
+    post:
+      operationId: postPortalAppointmentCancel
+      tags: [patient-portal]
+      summary: Cancel the patient's own pending appointment request
+      description: |
+        The scheduler cancel endpoint is open by reference alone, so the Portal first proves the
+        reference belongs to this patient and is still `pending`. Confirmed visits stay with the clinic.
+      security:
+        - portalBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reference]
+              properties:
+                reference:
+                  type: string
+                  maxLength: 40
+      responses:
+        "200":
+          description: Request cancelled
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message]
+                properties:
+                  message:
+                    type: string
+        "400":
+          description: The clinic refused the cancellation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: That appointment is not on your record
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Not a pending request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: ShanScheduler could not be reached
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /portal/messages/unread-count:
     get:
       operationId: getPortalMessageUnreadCount
@@ -6348,6 +6582,57 @@ components:
             - type: "null"
         message:
           type: string
+
+    PortalAppointmentLists:
+      type: object
+      required: [status, bookingEnabled, upcoming, past, cancelled]
+      properties:
+        status:
+          type: string
+          enum: [ok, unavailable, unconfigured]
+        bookingEnabled:
+          type: boolean
+        upcoming:
+          type: array
+          items:
+            $ref: "#/components/schemas/PortalAppointment"
+        past:
+          type: array
+          items:
+            $ref: "#/components/schemas/PortalAppointment"
+        cancelled:
+          type: array
+          items:
+            $ref: "#/components/schemas/PortalAppointment"
+        message:
+          type: string
+
+    SchedulerDoctorOption:
+      type: object
+      required: [id, fullName]
+      properties:
+        id:
+          type: string
+        fullName:
+          type: string
+        departmentName:
+          type: ["string", "null"]
+        specialtyName:
+          type: ["string", "null"]
+
+    BookableDate:
+      type: object
+      required: [date, bookable]
+      properties:
+        date:
+          type: string
+          format: date
+        bookable:
+          type: boolean
+        hasClinic:
+          type: boolean
+        blocked:
+          type: boolean
 
     PortalCareHistorySource:
       type: object

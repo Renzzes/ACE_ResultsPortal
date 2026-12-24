@@ -146,6 +146,8 @@ import PortalMedicationsPage from "@/pages/portal/medications";
 import PortalNotificationsPage from "@/pages/portal/notifications";
 import PortalMessagesPage from "@/pages/portal/messages";
 import PortalAboutPage from "@/pages/portal/about";
+import PortalFaqsPage from "@/pages/portal/faqs";
+import PortalAppointmentsPage from "@/pages/portal/appointments";
 import PhysicianSearchPage from "@/pages/physician/search";
 import PhysicianOverview from "@/pages/physician/overview";
 import PhysicianAppointmentsPage from "@/pages/physician/appointments";
@@ -321,6 +323,8 @@ function Router() {
       <Route path="/portal/medications" component={PortalMedicationsPage} />
       <Route path="/portal/notifications" component={PortalNotificationsPage} />
       <Route path="/portal/about" component={PortalAboutPage} />
+      <Route path="/portal/faqs" component={PortalFaqsPage} />
+      <Route path="/portal/appointments" component={PortalAppointmentsPage} />
       <Route path="/portal" component={PatientPortalPage} />
 
       <Route component={NotFound} />

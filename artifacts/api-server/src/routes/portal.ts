@@ -15,6 +15,7 @@ import {
   prescriptionsRepo,
   resultsRepo,
   schedulerAppointmentsRepo,
+  schedulerDoctorsRepo,
   usersRepo,
   type PrescriptionWithItems,
   type ResultRow,
@@ -124,8 +125,15 @@ import {
 } from "../lib/patient-support";
 import {
   buildPortalAppointmentsPayload,
+  formatPortalAppointment,
   hospitalTodayIso,
 } from "../lib/portal-appointments";
+import {
+  bookSchedulerAppointment,
+  cancelSchedulerAppointment,
+  fetchBookableDates,
+  schedulerApiBaseUrl,
+} from "../lib/scheduler-api";
 import {
   appointmentsSourceFromResult,
   buildCareHistoryEvents,
@@ -143,10 +151,16 @@ const portalLimiter = createRateLimiter({
   message: { error: "Too many attempts. Try again later.", reason: "RATE_LIMITED" },
 });
 
+/** Booking and cancelling reach ShanScheduler, so each patient gets a modest hourly budget. */
+const appointmentWriteLimiter = createRateLimiter({
+  windowMs: 60 * 60 * 1000,
+  limit: 8,
+  message: { error: "Too many appointment attempts. Please try again later.", reason: "RATE_LIMITED" },
+});
+
 const identityVerifyLimiter = createRateLimiter({
   windowMs: 15 * 60 * 1000,
-  limit: 10,
-  message: { error: "Too many attempts. Try again later.", reason: "RATE_LIMITED" },
+  limit: 10,  message: { error: "Too many attempts. Try again later.", reason: "RATE_LIMITED" },
 });
 
 const identityCaptureLimiter = createRateLimiter({
@@ -1490,6 +1504,277 @@ router.get("/portal/faqs", requirePortalAuth, async (_req, res): Promise<void> =
   } catch {
     res.status(500).json({ error: "Unable to load FAQs." });
   }
+});
+
+/**
+ * Appointments page: the patient's upcoming / past / cancelled list, read from ShanScheduler.
+ * Booking and cancelling are delegated to the scheduler's own API further below, so the Portal never
+ * writes to ShanScheduler directly and the secretary-approval flow stays in charge.
+ */
+router.get("/portal/appointments", requirePortalAuth, async (req, res): Promise<void> => {
+  const resolved = await resolvePortalProfilePatient(Number(req.portalUser!.patientId));
+  if (!resolved.ok) {
+    res.status(resolved.reason === "inactive" ? 401 : 404).json({
+      error:
+        resolved.reason === "inactive"
+          ? "Invalid or expired portal session"
+          : "Patient not found",
+    });
+    return;
+  }
+  const patient = resolved.patient;
+  const hisId = (patient.patientHisId ?? "").trim();
+
+  const lists = await schedulerAppointmentsRepo.findPatientAppointmentLists(
+    hisId || null,
+    hospitalTodayIso(),
+  );
+  if (!lists.ok) {
+    res.json({
+      status: lists.reason,
+      bookingEnabled: false,
+      upcoming: [],
+      past: [],
+      cancelled: [],
+      message: "Appointment information could not be reached right now. Please try again shortly.",
+    });
+    return;
+  }
+
+  res.json({
+    status: "ok",
+    // A portal account without its HIS id cannot be matched to a scheduler row, so booking is off.
+    bookingEnabled: Boolean(hisId) && schedulerApiBaseUrl() !== "",
+    upcoming: lists.upcoming.map(formatPortalAppointment),
+    past: lists.past.map(formatPortalAppointment),
+    cancelled: lists.cancelled.map(formatPortalAppointment),
+  });
+});
+
+/** Scheduler-side doctor picker: ShanScheduler owns the doctor rows a booking must reference. */
+router.get("/portal/appointments/doctors", requirePortalAuth, async (req, res): Promise<void> => {
+  const raw = req.query.q;
+  const search = await schedulerDoctorsRepo.searchSchedulerDoctors(
+    typeof raw === "string" ? raw : "",
+  );
+  if (!search.ok) {
+    res.json({ status: search.reason, data: [], truncated: false });
+    return;
+  }
+  res.json({ status: "ok", data: search.rows, truncated: search.truncated });
+});
+
+/** Bookable dates for one scheduler doctor, straight from the scheduler's availability rules. */
+router.get("/portal/appointments/availability", requirePortalAuth, async (req, res): Promise<void> => {
+  const doctorId = typeof req.query.doctorId === "string" ? req.query.doctorId.trim() : "";
+  if (!doctorId || doctorId.length > 50) {
+    res.status(400).json({ error: "Select a doctor first." });
+    return;
+  }
+  const requested = Number(req.query.days);
+  const result = await fetchBookableDates(doctorId, Number.isFinite(requested) ? requested : 21);
+  if (!result.ok) {
+    res.status(result.reason === "rejected" ? 400 : 503).json({
+      error: "Could not load the clinic calendar right now.",
+    });
+    return;
+  }
+  res.json({ status: "ok", offDuty: result.data.offDuty, dates: result.data.dates });
+});
+
+/**
+ * Book an appointment. Everything identifying the patient comes from the portal session, never the
+ * request body; the scheduler records it as pending and the clinic secretary confirms it later.
+ */
+router.post("/portal/appointments", requirePortalAuth, appointmentWriteLimiter, async (req, res): Promise<void> => {
+  const resolved = await resolvePortalProfilePatient(Number(req.portalUser!.patientId));
+  if (!resolved.ok) {
+    res.status(resolved.reason === "inactive" ? 401 : 404).json({
+      error:
+        resolved.reason === "inactive"
+          ? "Invalid or expired portal session"
+          : "Patient not found",
+    });
+    return;
+  }
+  const patient = resolved.patient;
+
+  const doctorId = typeof req.body?.doctorId === "string" ? req.body.doctorId.trim() : "";
+  const date = typeof req.body?.date === "string" ? req.body.date.trim() : "";
+  const reason = typeof req.body?.reasonForVisit === "string" ? req.body.reasonForVisit.trim() : "";
+
+  if (!doctorId || doctorId.length > 50) {
+    res.status(400).json({ error: "Select the doctor you want to see." });
+    return;
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    res.status(400).json({ error: "Choose an appointment date." });
+    return;
+  }
+  if (date < hospitalTodayIso()) {
+    res.status(400).json({ error: "Past dates cannot be booked." });
+    return;
+  }
+  if (reason.length < 3 || reason.length > 1_000) {
+    res.status(400).json({ error: "Describe the reason for your visit in a few words." });
+    return;
+  }
+
+  const hisId = (patient.patientHisId ?? "").trim();
+  if (!hisId) {
+    res.status(409).json({
+      error:
+        "This account is not linked to a hospital record yet, so it cannot be booked online. " +
+        "Please contact the front desk.",
+      reason: "HIS_ID_MISSING",
+    });
+    return;
+  }
+  const email = (patient.email ?? "").trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 100) {
+    res.status(409).json({
+      error: "A valid email address is required to book online. Update it under Account / Edit Profile.",
+      reason: "EMAIL_REQUIRED",
+    });
+    return;
+  }
+  const mobile = (patient.mobileNumber ?? "").trim();
+  if (!mobile) {
+    res.status(409).json({
+      error: "A mobile number is required to book online. Update it under Account / Edit Profile.",
+      reason: "CONTACT_REQUIRED",
+    });
+    return;
+  }
+
+  const booking = await bookSchedulerAppointment({
+    doctorId,
+    date,
+    firstName: patient.firstName,
+    middleName: patient.middleName ?? null,
+    lastName: patient.lastName,
+    contactNumber: mobile.slice(0, 50),
+    email,
+    reasonForVisit: reason,
+    patientHisId: hisId,
+  });
+
+  if (!booking.ok) {
+    if (booking.reason === "unconfigured") {
+      res.status(503).json({ error: "Online booking is not available right now.", reason: "BOOKING_DISABLED" });
+      return;
+    }
+    if (booking.reason === "unreachable") {
+      res.status(503).json({
+        error: "The scheduling service could not be reached. Please try again shortly.",
+        reason: "SCHEDULER_UNREACHABLE",
+      });
+      return;
+    }
+    if (booking.reason === "identity_unmatched") {
+      res.status(409).json({
+        error:
+          "We could not match this account to a hospital record for online booking. " +
+          "Please contact the front desk.",
+        reason: "HIS_NOT_VERIFIED",
+      });
+      return;
+    }
+    if (booking.reason === "conflict") {
+      res.status(409).json({ error: booking.message ?? "That request was already booked.", reason: "DUPLICATE" });
+      return;
+    }
+    res.status(400).json({ error: booking.message ?? "That appointment could not be booked.", reason: "REJECTED" });
+    return;
+  }
+
+  // CK_audit_logs_action is a closed list, so online bookings reuse "edit"; ShanScheduler's own
+  // dbo.Logs row remains the authoritative record of the appointment itself.
+  await logAuditBestEffort({
+    action: "edit",
+    req,
+    patientHisId: hisId,
+    userId: req.portalUser!.userId,
+    details: `portal_appointment_book ${booking.reference} doctor=${doctorId} date=${date}`,
+  });
+  res.status(201).json({
+    message: "Appointment request sent. The clinic will confirm it, then it appears in your appointments.",
+    reference: booking.reference,
+  });
+});
+
+/**
+ * Cancel one of the patient's own pending requests. The scheduler's cancel endpoint is open by
+ * reference alone, so ownership and status are checked against this patient's rows first.
+ */
+router.post("/portal/appointments/cancel", requirePortalAuth, appointmentWriteLimiter, async (req, res): Promise<void> => {
+  const resolved = await resolvePortalProfilePatient(Number(req.portalUser!.patientId));
+  if (!resolved.ok) {
+    res.status(resolved.reason === "inactive" ? 401 : 404).json({
+      error:
+        resolved.reason === "inactive"
+          ? "Invalid or expired portal session"
+          : "Patient not found",
+    });
+    return;
+  }
+  const patient = resolved.patient;
+  const hisId = (patient.patientHisId ?? "").trim();
+  const reference =
+    typeof req.body?.reference === "string" ? req.body.reference.trim().toUpperCase() : "";
+  if (!reference || reference.length > 40) {
+    res.status(400).json({ error: "Which appointment would you like to cancel?" });
+    return;
+  }
+  if (!hisId) {
+    res.status(409).json({ error: "This account is not linked to a hospital record.", reason: "HIS_ID_MISSING" });
+    return;
+  }
+
+  const lists = await schedulerAppointmentsRepo.findPatientAppointmentLists(
+    hisId,
+    hospitalTodayIso(),
+  );
+  if (!lists.ok) {
+    res.status(503).json({ error: "Appointment information is unavailable right now." });
+    return;
+  }
+  const mine = [...lists.upcoming, ...lists.past, ...lists.cancelled].find(
+    (row) => row.appointmentReference.toUpperCase() === reference,
+  );
+  if (!mine) {
+    res.status(404).json({ error: "That appointment is not on your record." });
+    return;
+  }
+  if (mine.status.trim().toLowerCase() !== "pending") {
+    res.status(409).json({
+      error: "Confirmed appointments are changed by the clinic. Please use Help & Support.",
+      reason: "NOT_PENDING",
+    });
+    return;
+  }
+
+  const cancelled = await cancelSchedulerAppointment(reference);
+  if (!cancelled.ok) {
+    if (cancelled.reason === "unconfigured" || cancelled.reason === "unreachable") {
+      res.status(503).json({
+        error: "The scheduling service could not be reached. Please try again shortly.",
+        reason: "SCHEDULER_UNREACHABLE",
+      });
+      return;
+    }
+    res.status(400).json({ error: cancelled.message ?? "That appointment could not be cancelled." });
+    return;
+  }
+
+  await logAuditBestEffort({
+    action: "edit",
+    req,
+    patientHisId: hisId,
+    userId: req.portalUser!.userId,
+    details: `portal_appointment_cancel ${reference}`,
+  });
+  res.json({ message: "Your appointment request has been cancelled." });
 });
 
 /**

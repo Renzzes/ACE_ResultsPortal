@@ -92,6 +92,7 @@
     "test-doctor-notes-comments-expiry": "tsx --test ./src/test-doctor-notes-comments-expiry.ts",
     "test-our-doctors-and-portal-password": "tsx --test ./src/test-our-doctors-and-portal-password.ts",
     "test-portal-promotions-faqs": "tsx --test ./src/test-portal-promotions-faqs.ts",
+    "test-portal-appointments-page": "tsx --test ./src/test-portal-appointments-page.ts",
     "test-demo-tenant": "tsx --test ./src/test-demo-tenant.ts",
     "test-portal-about-and-branding": "tsx --test ./src/test-portal-about-and-branding.ts",
     "inspect-shanscheduler": "tsx ./src/inspect-shanscheduler-schema.ts",

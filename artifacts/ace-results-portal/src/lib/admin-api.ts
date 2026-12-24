@@ -466,3 +466,71 @@ export function deleteAdminFaq(id: number) {
 export function fetchPortalFaqs() {
   return customFetch<{ data: FaqItem[] }>("/api/portal/faqs");
 }
+
+export type PortalAppointment = {
+  id: string;
+  reference: string;
+  date: string;
+  time: string | null;
+  status: string;
+  doctorName: string | null;
+  departmentName: string | null;
+  specialtyName: string | null;
+  reasonForVisit: string;
+};
+
+export type PortalAppointmentLists = {
+  status: "ok" | "unavailable" | "unconfigured";
+  bookingEnabled: boolean;
+  upcoming: PortalAppointment[];
+  past: PortalAppointment[];
+  cancelled: PortalAppointment[];
+  message?: string;
+};
+
+export function fetchPortalAppointments() {
+  return customFetch<PortalAppointmentLists>("/api/portal/appointments");
+}
+
+/** Doctors as ShanScheduler knows them — a booking must reference one of these ids. */
+export function fetchPortalBookingDoctors(query: string) {
+  return customFetch<{ status: string; data: SchedulerDoctorOption[]; truncated: boolean }>(
+    `/api/portal/appointments/doctors?q=${encodeURIComponent(query)}`,
+  );
+}
+
+export type SchedulerDoctorOption = {
+  id: string;
+  fullName: string;
+  departmentName: string | null;
+  specialtyName: string | null;
+};
+
+export function fetchPortalBookingDates(doctorId: string, days = 21) {
+  return customFetch<{ status: string; offDuty: boolean; dates: BookableDate[] }>(
+    `/api/portal/appointments/availability?doctorId=${encodeURIComponent(doctorId)}&days=${days}`,
+  );
+}
+
+export type BookableDate = {
+  date: string;
+  bookable: boolean;
+  hasClinic: boolean;
+  blocked: boolean;
+};
+
+export function createPortalAppointment(input: { doctorId: string; date: string; reasonForVisit: string }) {
+  return customFetch<{ message: string; reference: string }>("/api/portal/appointments", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export function cancelPortalAppointment(reference: string) {
+  return customFetch<{ message: string }>("/api/portal/appointments/cancel", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ reference }),
+  });
+}

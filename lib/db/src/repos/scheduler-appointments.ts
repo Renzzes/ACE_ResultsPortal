@@ -298,6 +298,99 @@ export async function findCareTimelineAppointments(
   }
 }
 
+/** Statuses the Appointments page shows under Cancelled, including historical spellings. */
+export const CANCELLED_APPOINTMENT_STATUSES = [
+  "cancelled",
+  "canceled",
+  "no-show",
+  "no show",
+  "noshow",
+  "rescheduled",
+  "rejected",
+  "void",
+  "voided",
+  "deleted",
+] as const;
+
+/** Statuses that still occupy a slot in ShanScheduler. */
+const ACTIVE_APPOINTMENT_STATUSES = ["pending", "confirmed"] as const;
+
+export type SchedulerAppointmentLists = {
+  upcoming: SchedulerAppointmentRow[];
+  past: SchedulerAppointmentRow[];
+  cancelled: SchedulerAppointmentRow[];
+};
+
+/**
+ * Read-only: the patient's appointment lists for the Appointments page.
+ * One bounded 13-month SELECT bucketed in TypeScript; nothing is written to ShanScheduler.
+ * Matching key ONLY: Appointments.PatientHisId = patients.patient_his_id
+ */
+export async function findPatientAppointmentLists(
+  patientHisId: string | null | undefined,
+  hospitalToday: string,
+): Promise<
+  { ok: true } & SchedulerAppointmentLists | { ok: false; reason: "unconfigured" | "unavailable" }
+> {
+  const hisId = normalizePatientHisIdForLookup(patientHisId);
+  if (!hisId) return { ok: false, reason: "unconfigured" };
+  if (!(await appointmentPatientHisIdColumnExists())) return { ok: false, reason: "unconfigured" };
+
+  const pc = bracketId(configuredPatientHisIdColumn());
+  // Every status is selected here, so the cancelled tab can be built without a second query.
+  const statement = `
+SELECT
+  a.ID AS id,
+  a.AppointmentReference AS appointmentReference,
+  a.DoctorID AS doctorId,
+  CONVERT(varchar(10), a.AppointmentDate, 23) AS appointmentDate,
+  a.AppointmentTime AS appointmentTime,
+  a.Status AS status,
+  a.ReasonForVisit AS reasonForVisit,
+  d.FullName AS doctorName,
+  dept.Name AS departmentName,
+  sp.Name AS specialtyName
+FROM dbo.Appointments a
+LEFT JOIN dbo.Doctors d ON d.ID = a.DoctorID
+LEFT JOIN dbo.Departments dept ON dept.ID = d.DepartmentID
+LEFT JOIN dbo.Specialties sp ON sp.ID = d.SpecialtyID
+WHERE a.${pc} = @patientHisId
+  AND a.AppointmentDate >= DATEADD(MONTH, -13, @hospitalToday)
+ORDER BY a.AppointmentDate ASC, a.AppointmentTime ASC, a.AppointmentReference ASC
+`;
+  assertReadOnlySelect(statement);
+
+  try {
+    const req = await schedulerRequest();
+    const result = await req
+      .input("patientHisId", sql.NVarChar(64), hisId)
+      .input("hospitalToday", sql.Date, hospitalToday)
+      .query(statement);
+    const rows = (result.recordset as Record<string, unknown>[]).map(mapRow);
+
+    const upcoming: SchedulerAppointmentRow[] = [];
+    const past: SchedulerAppointmentRow[] = [];
+    const cancelled: SchedulerAppointmentRow[] = [];
+    for (const row of rows) {
+      const status = row.status.trim().toLowerCase();
+      const isFuture = row.appointmentDate >= hospitalToday;
+      if ((CANCELLED_APPOINTMENT_STATUSES as readonly string[]).includes(status)) {
+        cancelled.push(row);
+      } else if ((ACTIVE_APPOINTMENT_STATUSES as readonly string[]).includes(status) && isFuture) {
+        upcoming.push(row);
+      } else {
+        past.push(row);
+      }
+    }
+
+    past.sort((a, b) => b.appointmentDate.localeCompare(a.appointmentDate));
+    cancelled.sort((a, b) => b.appointmentDate.localeCompare(a.appointmentDate));
+    return { ok: true, upcoming, past: past.slice(0, 50), cancelled: cancelled.slice(0, 50) };
+  } catch {
+    return { ok: false, reason: "unavailable" };
+  }
+}
+
 export async function checkSchedulerSchemaReady(): Promise<boolean> {
   try {
     await getPool();
