@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { PatientLayout } from "@/components/layout/patient-layout";
+import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -41,6 +42,8 @@ const BOOKING_LOOKAHEAD_DAYS = 21;
 /** A request the clinic has not decided on yet is worth checking often; a settled list is not. */
 const APPOINTMENT_POLL_PENDING_MS = 10_000;
 const APPOINTMENT_POLL_SETTLED_MS = 60_000;
+/** Long enough to read the reference, short enough that it is gone before the patient scrolls. */
+const TOAST_DISMISS_MS = 5_000;
 
 type Tab = "upcoming" | "past" | "cancelled";
 
@@ -646,12 +649,14 @@ function CancelDialog({
 
 export default function PortalAppointmentsPage() {
   const queryClient = useQueryClient();
+  // Both outcomes are transient confirmations, so they belong in the corner toast, not in the page body,
+  // where a stale banner used to sit above the list long after the patient had moved on.
+  const { toast } = useToast();
   const [tab, setTab] = useState<Tab>("upcoming");
   const [details, setDetails] = useState<PortalAppointment | null>(null);
   const [bookingOpen, setBookingOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelTarget, setCancelTarget] = useState<PortalAppointment | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const [rescheduleHint, setRescheduleHint] = useState(false);
 
   const appointmentsQuery = useQuery({
@@ -761,12 +766,6 @@ export default function PortalAppointmentsPage() {
           </svg>
         </section>
 
-        {notice ? (
-          <p className="mt-3 flex items-start gap-2 rounded-2xl border border-[#CFE9DA] bg-[#F1FAF5] px-4 py-3 text-[13px] font-medium text-[#0B5C3B]">
-            <Check className="mt-0.5 h-4 w-4 flex-shrink-0 text-[#07864B]" aria-hidden />
-            {notice}
-          </p>
-        ) : null}
         {bookingDisabledReason && payload ? (
           <p className="mt-3 rounded-2xl border border-[#F3E2C7] bg-[#FDF7EA] px-4 py-3 text-[13px] font-medium text-[#9A6700]">
             {bookingDisabledReason}
@@ -976,11 +975,11 @@ export default function PortalAppointmentsPage() {
           setBookingOpen(false);
           setRescheduleHint(false);
           setTab("upcoming");
-          setNotice(
-            reference
-              ? `Request ${reference} sent. The clinic will confirm it, then it appears here.`
-              : "Request sent. The clinic will confirm it, then it appears here.",
-          );
+          toast({
+            title: reference ? `Request ${reference} sent` : "Request sent",
+            description: "The clinic will confirm it, then it appears here. Watch your email for the confirmation.",
+            duration: TOAST_DISMISS_MS,
+          });
           refresh();
         }}
       />
@@ -997,7 +996,11 @@ export default function PortalAppointmentsPage() {
         onCancelled={(appt) => {
           setCancelOpen(false);
           setCancelTarget(null);
-          setNotice(`Appointment ${appt.reference} was cancelled. The clinic has your reason.`);
+          toast({
+            title: `Appointment ${appt.reference} cancelled`,
+            description: "The clinic has your reason.",
+            duration: TOAST_DISMISS_MS,
+          });
           refresh();
         }}
       />

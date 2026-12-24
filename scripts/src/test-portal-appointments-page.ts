@@ -264,3 +264,19 @@ test("the appointments page settles on its own and never shows a stale time", ()
   assert.match(page, /const canSubmit = reason\.trim\(\)\.length >= CANCEL_REASON_MIN_LEN && !cancelMutation\.isPending;/);
   assert.match(page, /cancelPortalAppointment\(target!\.reference, reason\.trim\(\)\)/);
 });
+
+test("a booking or cancellation is confirmed by a toast that removes itself", () => {
+  const page = read(APPOINTMENTS_PAGE);
+
+  // The corner toast is the house pattern (App.tsx mounts <Toaster />); it dismisses on its own, so the
+  // page body never keeps a green banner naming an appointment the patient already dealt with.
+  assert.match(page, /import \{ useToast \} from "@\/hooks\/use-toast";/);
+  assert.match(page, /const \{ toast \} = useToast\(\);/);
+  assert.match(page, /const TOAST_DISMISS_MS = 5_000;/);
+  assert.match(page, /title: reference \? `Request \$\{reference\} sent` : "Request sent"/);
+  assert.match(page, /title: `Appointment \$\{appt\.reference\} cancelled`/);
+  assert.match(page, /description: "The clinic has your reason\.",\s*\n\s*duration: TOAST_DISMISS_MS,/);
+
+  assert.equal(page.includes("setNotice"), false, "no page-body banner is left to go stale");
+  assert.equal(page.includes("{notice}"), false);
+});

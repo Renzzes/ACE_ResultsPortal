@@ -895,7 +895,9 @@ export default function PortalDashboardPage() {
                   />
                 </div>
               ) : (
-                <ul className="ace-scroll min-h-0 flex-1 divide-y divide-[#DFE9E4] overflow-y-auto rounded-xl border border-[#DFE9E4]">
+                // Two rows tall (13px text + py-2.5 + hairline dividers): the card must not stretch the
+                // column past Our Doctors, so the remaining questions scroll inside it.
+                <ul className="ace-scroll max-h-[84px] divide-y divide-[#DFE9E4] overflow-y-auto rounded-xl border border-[#DFE9E4]">
                   {portalFaqs.map((faq) => (
                     <li key={faq.id}>
                       <button

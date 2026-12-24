@@ -60,13 +60,28 @@ Admin (`pages/admin/promotions.tsx`) states the standard in the add and edit for
 The patient dashboard renders the carousel, its skeleton and its empty state at `aspect-[16/9]` — the
 same frame, so what the admin sees is what the patient gets. `aspect-[16/7]` is gone.
 
-## Step 3 — FAQs scroll, Our Doctors stays aligned
+## Step 3 — FAQs show two rows and never resize the column
 
-`pages/portal/dashboard.tsx`: the FAQ card is now `flex min-h-0 flex-1 flex-col` and its list is
-`<ul className="ace-scroll min-h-0 flex-1 … overflow-y-auto">`. Every active question is reachable by
-scrolling inside the card (`FAQ_PREVIEW_COUNT` and `visibleFaqs` were deleted); the card grows to the
-row height set by Our Doctors, so both bottoms line up at `xl` and above. The loading and empty states
-are `flex-shrink-0` so they do not eat the scroll area.
+`pages/portal/dashboard.tsx`: the FAQ list is
+`<ul className="ace-scroll max-h-[84px] … overflow-y-auto">` — 84 px is two rows at this card's metrics
+(13 px question + `py-2.5` + hairline dividers). Every active question is still reachable by scrolling
+inside the box (`FAQ_PREVIEW_COUNT` and `visibleFaqs` were deleted), but the list's height no longer
+depends on how many FAQs the admin published, so the card cannot stretch the right column and resize the
+Our Doctors card next to it. The loading and empty states are `flex-shrink-0`.
+
+`flex-1` on the `<ul>` was the first attempt and is wrong here: the aside's height is content-driven, so a
+flex-basis list simply took its content height (all seven questions showed) and the grid row grew with it.
+The cap is what makes the height definite.
+
+## Step 3b — outcomes are toasts, not page banners
+
+`pages/portal/appointments.tsx` used to write the booking and cancellation confirmations into a `notice`
+state rendered as a green banner above the tabs. It stayed until the patient navigated away, which read as
+a permanent status on a row that had already moved on. Both now call the house `useToast()`
+(`@/hooks/use-toast`, `<Toaster />` is mounted once in `App.tsx`, viewport is bottom-right) with
+`duration: TOAST_DISMISS_MS = 5_000`, so the message names the reference, sits in the corner, and removes
+itself. The amber *"online booking is not available"* notice stays in the page body — that one is a
+condition, not an event.
 
 ---
 
@@ -211,7 +226,7 @@ already in that file. The acknowledgement deliberately says *"still has to confi
 ```
 pnpm.cmd run typecheck
 pnpm.cmd --dir scripts run test-contract
-pnpm.cmd --dir scripts run test-portal-appointments-page     # 10/10
+pnpm.cmd --dir scripts run test-portal-appointments-page     # 11/11
 pnpm.cmd --dir scripts run test-portal-promotions-faqs       # 12/12
 pnpm.cmd --dir scripts run test-patient-notifications        # 14/14
 pnpm.cmd --dir scripts run test-our-doctors-and-portal-password

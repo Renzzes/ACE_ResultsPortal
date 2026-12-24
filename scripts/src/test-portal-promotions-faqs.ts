@@ -264,11 +264,17 @@ test("promotions render as a carousel and FAQ answers open in a dialog", () => {
   assert.equal(dashboard.includes("FaqAllDialog"), false, "superseded by the FAQs page");
   assert.match(dashboard, /function PromotionGalleryDialog/);
 
-  // The banner frame is the same 16:9 the uploader enforces, and the FAQ panel scrolls in place so its
-  // bottom edge lines up with Our Doctors instead of pushing the page taller.
+  // The banner frame is the same 16:9 the uploader enforces. The FAQ panel is two rows tall and scrolls in
+  // place: its own height never depends on how many questions the admin published, so it cannot stretch
+  // the column and resize the Our Doctors card beside it.
   assert.equal(dashboard.includes("aspect-[16/7]"), false, "the compressed frame is gone");
   assert.match(dashboard, /aspect-\[16\/9\]/);
-  assert.match(dashboard, /<ul className="ace-scroll min-h-0 flex-1[^"]*overflow-y-auto/);
-  assert.match(dashboard, /className="flex min-h-0 flex-1 flex-col[^"]*"/, "the FAQ card stretches and scrolls");
+  assert.match(dashboard, /<ul className="ace-scroll max-h-\[84px\][^"]*overflow-y-auto/);
+  assert.equal(
+    /<ul className="ace-scroll[^"]*flex-1[^"]*"/.test(dashboard),
+    false,
+    "a flex-1 list has no definite height to scroll inside, so it grew with the data",
+  );
+  assert.match(dashboard, /className="flex min-h-0 flex-1 flex-col[^"]*"/, "the FAQ card fills the column");
   assert.equal(dashboard.includes("FAQ_PREVIEW_COUNT"), false, "every FAQ is reachable without leaving the card");
 });
