@@ -686,6 +686,15 @@ export default function PortalAppointmentsPage() {
   );
   const rows = lists[tab];
   const cancellable = lists.upcoming;
+  // The list polls, so an open dialog has to follow the row instead of freezing the moment it was clicked.
+  const liveDetails = useMemo(() => {
+    if (!details) return null;
+    return (
+      [...lists.upcoming, ...lists.past, ...lists.cancelled].find(
+        (appt) => appt.reference === details.reference,
+      ) ?? details
+    );
+  }, [details, lists]);
 
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ["portal-appointments"] });
@@ -947,7 +956,7 @@ export default function PortalAppointmentsPage() {
       </div>
 
       <AppointmentDetailsDialog
-        appt={details}
+        appt={liveDetails}
         open={details != null}
         onOpenChange={(next) => (!next ? setDetails(null) : undefined)}
       />

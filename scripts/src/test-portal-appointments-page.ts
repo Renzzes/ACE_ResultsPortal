@@ -239,6 +239,19 @@ test("the appointments page settles on its own and never shows a stale time", ()
     /formatTime\(appt\.time\) \?\? \(isPending\(appt\) \? "Time to be confirmed by the clinic" : "Confirmed"\)/,
   );
   assert.match(page, /\{timeLabel\(appt\)\}/);
+
+  // A dialog left open across a poll must show the row the clinic has now, so it is re-resolved by reference.
+  assert.match(page, /const liveDetails = useMemo\(\(\) => \{/);
+  assert.match(
+    page,
+    /\[\.\.\.lists\.upcoming, \.\.\.lists\.past, \.\.\.lists\.cancelled\]\.find\(\s*\(appt\) => appt\.reference === details\.reference,/,
+  );
+  assert.match(page, /<AppointmentDetailsDialog\s+appt=\{liveDetails\}/);
+  assert.equal(
+    /<AppointmentDetailsDialog\s*\n?\s*appt=\{details\}/.test(page),
+    false,
+    "the details dialog must not freeze the clicked snapshot",
+  );
   assert.match(page, /<DetailRow label="Time" value=\{timeLabel\(appt\)\} \/>/);
 
   // Every upcoming card can be cancelled, and the reason is required before the mutation runs.

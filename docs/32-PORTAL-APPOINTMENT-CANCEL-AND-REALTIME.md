@@ -100,6 +100,9 @@ invited to retry and create a duplicate.
   assigning a time — the case in the reported screenshot;
 - the list refreshes itself: `refetchInterval` is **10 s** while any upcoming row is pending and 60 s
   once the list is settled, with `refetchIntervalInBackground: false`. No reload, no button.
+- an open details dialog follows that poll instead of freezing the card that was clicked: `liveDetails`
+  re-resolves the row by `reference` from all three buckets, so **View Details** flips to *Confirmed* (and
+  to the assigned time) while it is on screen.
 
 ## Step 6 — notifications that actually fire
 
