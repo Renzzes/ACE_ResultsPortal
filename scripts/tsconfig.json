@@ -12,6 +12,8 @@
     "src/seed-doctor.ts",
     "src/seed-patient.ts",
     "src/seed-staff.ts",
+    "src/seed-demo.ts",
+    "src/clear-demo.ts",
     "src/verify-env.ts",
     "src/verify-storage.ts",
     "src/verify-admin-overview.ts",

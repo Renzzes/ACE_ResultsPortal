@@ -30,6 +30,7 @@
     "src/test-result-reviews.ts",
     "src/test-rbac-authorization.ts",
     "src/test-messaging-rbac.ts",
-    "src/test-oneclick-prestop-order.ts"
+    "src/test-oneclick-prestop-order.ts",
+    "src/test-demo-tenant.ts"
   ]
 }
