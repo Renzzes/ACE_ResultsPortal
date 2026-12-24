@@ -96,6 +96,17 @@ test("migration 035 adds the description column and the repo degrades without it
   assert.match(repo, /hasDescriptionColumn/);
   assert.match(repo, /COL_LENGTH\(N'dbo\.hospital_doctors', N'description'\)/);
   assert.equal(/CREATE TABLE|ALTER TABLE|DROP TABLE/.test(repo), false, "no runtime DDL");
+  assert.match(repo, /let descriptionColumnPresent = false;/);
+  assert.match(
+    repo,
+    /if \(descriptionColumnPresent\) return true;/,
+    "only a present column is remembered; 035 must take effect without an API restart",
+  );
+  assert.equal(
+    /descriptionColumnPresent !== undefined/.test(repo),
+    false,
+    "a missing column must not stay cached for the life of the process",
+  );
 });
 
 test("the admin API takes an optional description capped at 2000 characters", () => {

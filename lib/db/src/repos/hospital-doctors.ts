@@ -64,14 +64,16 @@ export async function tableExists(): Promise<boolean> {
 }
 
 /**
- * Cached answer to "has migration 035 been run?". The portal must keep serving the directory
- * while a deployment waits on its manual SSMS step, so description is simply read as null
- * until the column exists.
+ * Answer to "has migration 035 been run?". The portal must keep serving the directory while a
+ * deployment waits on its manual SSMS step, so description is simply read as null until the column
+ * exists. A present column is permanent and remembered; a missing one is probed again on the next
+ * call, so running 035 takes effect without restarting the API — otherwise every add or edit made
+ * after the migration silently drops the text until a process restart.
  */
-let descriptionColumnPresent: boolean | undefined;
+let descriptionColumnPresent = false;
 
 export async function hasDescriptionColumn(): Promise<boolean> {
-  if (descriptionColumnPresent !== undefined) return descriptionColumnPresent;
+  if (descriptionColumnPresent) return true;
   try {
     await getPool();
     const result = await request().query(`
