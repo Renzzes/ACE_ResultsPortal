@@ -4077,6 +4077,7 @@ paths:
               properties:
                 fullName: { type: string, maxLength: 150 }
                 specialty: { type: string, maxLength: 120 }
+                description: { type: [string, "null"], maxLength: 2000 }
                 photoDataUrl: { type: [string, "null"], maxLength: 700000 }
                 isActive: { type: boolean }
       responses:
@@ -4119,6 +4120,7 @@ paths:
               properties:
                 fullName: { type: string, maxLength: 150 }
                 specialty: { type: string, maxLength: 120 }
+                description: { type: [string, "null"], maxLength: 2000 }
                 photoDataUrl: { type: [string, "null"], maxLength: 700000 }
                 isActive: { type: boolean }
       responses:
@@ -4747,11 +4749,17 @@ components:
   schemas:
     OurDoctor:
       type: object
-      required: [id, fullName, specialty, photoDataUrl, isActive, sortOrder, createdAt, updatedAt]
+      required: [id, fullName, specialty, description, photoDataUrl, isActive, sortOrder, createdAt, updatedAt]
       properties:
         id: { type: integer }
         fullName: { type: string, maxLength: 150 }
         specialty: { type: string, maxLength: 120 }
+        description:
+          type: [string, "null"]
+          maxLength: 2000
+          description: |
+            Free-text profile shown in the "Read Description" dialog. Column added by migration
+            035; until that script has been run the API always returns null rather than failing.
         photoDataUrl:
           type: [string, "null"]
           description: Base64 image data URL, or null to show the initials avatar.

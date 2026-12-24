@@ -319,11 +319,12 @@ export function lookupHospitalDoctor(id: number | string) {
   );
 }
 
-/** Curated "Our Doctors" directory: profile and specialty only, no schedule. */
+/** Curated "Our Doctors" directory: profile, specialty and an optional description. */
 export type OurDoctorItem = {
   id: number;
   fullName: string;
   specialty: string;
+  description: string | null;
   photoDataUrl: string | null;
   isActive: boolean;
   sortOrder: number;
@@ -338,6 +339,7 @@ export function fetchAdminOurDoctors() {
 export function createAdminOurDoctor(input: {
   fullName: string;
   specialty: string;
+  description?: string | null;
   photoDataUrl?: string | null;
   isActive?: boolean;
 }) {
@@ -350,7 +352,9 @@ export function createAdminOurDoctor(input: {
 
 export function updateAdminOurDoctor(
   id: number,
-  patch: Partial<Pick<OurDoctorItem, "fullName" | "specialty" | "photoDataUrl" | "isActive">>,
+  patch: Partial<
+    Pick<OurDoctorItem, "fullName" | "specialty" | "description" | "photoDataUrl" | "isActive">
+  >,
 ) {
   return customFetch<OurDoctorItem>(`/api/admin/our-doctors/${id}`, {
     method: "PATCH",

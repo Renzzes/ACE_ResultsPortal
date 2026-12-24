@@ -58,10 +58,10 @@ test("the portal only ever sees active doctors and needs a portal session", () =
   assert.match(handler, /listDoctors\(\{ activeOnly: true \}\)/);
 });
 
-test("admin page and portal container carry Profile and Specialty only", () => {
+test("admin page and portal container carry Profile, Specialty and Description only", () => {
   const page = read(ADMIN_PAGE);
   assert.match(page, /title="Our Doctors"/);
-  assert.match(page, /headers=\{\["Profile", "Specialty", "Status", ""\]\}/);
+  assert.match(page, /Add and manage the doctors shown in the Patient Portal \(Profile and Specialty\)\./);
   assert.equal(page.includes("Schedule"), false, "no schedule in the curated directory");
 
   const dashboard = read(DASHBOARD);
@@ -78,6 +78,88 @@ test("admin page and portal container carry Profile and Specialty only", () => {
   // lines up with the bottom of the Appointments/Messages/Need Help column instead of ending short.
   assert.match(dashboard, /grid grid-cols-1 items-stretch gap-3/);
   assert.match(dashboard, /Our Doctors — curated directory[\s\S]{0,200}flex min-h-0 flex-1 flex-col/);
+});
+
+test("migration 035 adds the description column and the repo degrades without it", () => {
+  const sql = read("docs/migration/sql/035_add_doctor_description.sql");
+  assert.match(sql, /MANUAL EXECUTION ONLY/);
+  assert.match(sql, /USE \[ACE_ResultsPortal\];/);
+  assert.match(sql, /IF DB_NAME\(\) <> N'ACE_ResultsPortal'/);
+  assert.match(sql, /OBJECT_ID\(N'dbo\.hospital_doctors', N'U'\) IS NULL/);
+  assert.match(sql, /COL_LENGTH\(N'dbo\.hospital_doctors', N'description'\) IS NULL/);
+  assert.match(sql, /ADD description NVARCHAR\(2000\) NULL/);
+  assert.equal(/CREATE TABLE|DROP TABLE/.test(sql), false, "035 only widens 034's table");
+  assert.equal(sql.includes("USE [LiveDB_ACE]"), false, "must never target the read-only HIS database");
+
+  const repo = read(REPO);
+  assert.match(repo, /description: string \| null;/);
+  assert.match(repo, /hasDescriptionColumn/);
+  assert.match(repo, /COL_LENGTH\(N'dbo\.hospital_doctors', N'description'\)/);
+  assert.equal(/CREATE TABLE|ALTER TABLE|DROP TABLE/.test(repo), false, "no runtime DDL");
+});
+
+test("the admin API takes an optional description capped at 2000 characters", () => {
+  const route = read(ADMIN_ROUTE);
+  assert.match(route, /MAX_OUR_DOCTOR_DESCRIPTION_LEN = 2_000/);
+  assert.match(route, /function parseOurDoctorDescriptionInput/);
+  assert.match(route, /if \(value\.length > MAX_OUR_DOCTOR_DESCRIPTION_LEN\)/);
+  assert.match(route, /const parsedDescription = parseOurDoctorDescriptionInput\(req\.body\?\.description\)/);
+  assert.match(route, /description: parsedDescription\.value,/);
+  assert.match(route, /description\?: string \| null;/);
+  assert.match(route, /if \(req\.body\?\.description !== undefined\) \{/);
+  assert.match(route, /patch\.description = parsed\.value;/);
+
+  const formatters = read("artifacts/api-server/src/lib/formatters.ts");
+  assert.match(formatters, /description: d\.description,/);
+
+  const spec = read("lib/api-spec/openapi.yaml");
+  assert.match(
+    spec,
+    /required: \[id, fullName, specialty, description, photoDataUrl, isActive, sortOrder, createdAt, updatedAt\]/,
+  );
+  assert.equal(
+    (spec.match(/description: \{ type: \[string, "null"\], maxLength: 2000 \}/g) ?? []).length,
+    2,
+    "both the POST and the PATCH body document the field",
+  );
+
+  const client = read("artifacts/ace-results-portal/src/lib/admin-api.ts");
+  assert.match(client, /description: string \| null;/);
+  assert.match(client, /"fullName" \| "specialty" \| "description" \| "photoDataUrl" \| "isActive"/);
+});
+
+test("the doctors list is a card grid whose Read Description dialog shows everything", () => {
+  const page = read(ADMIN_PAGE);
+  assert.match(page, /Doctors List \(\{doctors\.length\}\)/);
+  assert.match(page, /grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4/);
+  assert.equal(page.includes("AdminTable"), false, "the table layout is replaced by cards");
+  assert.match(page, /Search name or specialty…/);
+
+  // The description box lives under the name input, in the same column, so the row is not re-cut.
+  assert.ok(
+    page.indexOf('text="Doctor Name"') < page.indexOf("Short profile shown to patients"),
+    "description sits under the doctor name box",
+  );
+  assert.ok(
+    page.indexOf("Short profile shown to patients") < page.indexOf('text="Specialty"'),
+    "the specialty column stays to the right of the name+description column",
+  );
+  assert.match(page, /const MAX_DESCRIPTION_LEN = 2000/);
+  assert.match(page, /maxLength=\{MAX_DESCRIPTION_LEN\}/);
+  assert.match(page, /description: description\.trim\(\) \|\| null/);
+
+  // Each card opens the collapsed details in a dialog.
+  assert.match(page, /<BookOpen className=\{?"?h-3\.5 w-3\.5"?\s*\/>\s*Read Description/);
+  assert.match(page, /onClick=\{\(\) => setViewing\(doctor\)\}/);
+  assert.match(page, /<Dialog open=\{Boolean\(viewing\)\}/);
+  assert.match(page, /whitespace-pre-line/, "the admin's line breaks survive");
+  assert.match(page, /No description has been added for this doctor yet\./);
+  assert.match(page, /formatDoctorDate\(viewing\.createdAt\)/);
+  assert.match(page, /formatDoctorDate\(viewing\.updatedAt\)/);
+  // Hiding a doctor moved into the dialog, so the card keeps only the sample's two actions.
+  assert.match(page, /viewing\.isActive \? "Hide from portal" : "Show in portal"/);
+  assert.match(page, /aria-label=\{`Edit \$\{doctor\.fullName\}`\}/);
+  assert.match(page, /aria-label=\{`Delete \$\{doctor\.fullName\}`\}/);
 });
 
 test("the Unlock & View Results button is gone and each document card unlocks itself", () => {

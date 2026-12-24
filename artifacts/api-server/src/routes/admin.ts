@@ -561,6 +561,7 @@ const OUR_DOCTORS_MISSING_MESSAGE =
 
 const OUR_DOCTOR_PHOTO_RE = /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 const MAX_OUR_DOCTOR_PHOTO_LEN = 700_000;
+const MAX_OUR_DOCTOR_DESCRIPTION_LEN = 2_000;
 
 function parseOurDoctorPhotoInput(raw: unknown): { ok: true; value: string | null } | { ok: false; error: string } {
   if (raw === null || raw === "") return { ok: true, value: null };
@@ -580,6 +581,23 @@ function parseOurDoctorTextField(raw: unknown, label: string, max: number): { ok
   const value = typeof raw === "string" ? raw.trim() : "";
   if (!value) return { ok: false, error: `${label} is required.` };
   if (value.length > max) return { ok: false, error: `${label} is too long (max ${max} characters).` };
+  return { ok: true, value };
+}
+
+/** Unlike name and specialty, the description is optional: blank means "no description yet". */
+function parseOurDoctorDescriptionInput(
+  raw: unknown,
+): { ok: true; value: string | null } | { ok: false; error: string } {
+  if (raw === undefined || raw === null) return { ok: true, value: null };
+  if (typeof raw !== "string") return { ok: false, error: "Description must be text." };
+  const value = raw.trim();
+  if (!value) return { ok: true, value: null };
+  if (value.length > MAX_OUR_DOCTOR_DESCRIPTION_LEN) {
+    return {
+      ok: false,
+      error: `Description is too long (max ${MAX_OUR_DOCTOR_DESCRIPTION_LEN} characters).`,
+    };
+  }
   return { ok: true, value };
 }
 
@@ -607,6 +625,11 @@ router.post("/admin/our-doctors", requireAuth, requireRole("super_admin"), async
     res.status(400).json({ error: parsedSpecialty.error });
     return;
   }
+  const parsedDescription = parseOurDoctorDescriptionInput(req.body?.description);
+  if (!parsedDescription.ok) {
+    res.status(400).json({ error: parsedDescription.error });
+    return;
+  }
   let photoDataUrl: string | null = null;
   if (req.body?.photoDataUrl !== undefined) {
     const parsedPhoto = parseOurDoctorPhotoInput(req.body.photoDataUrl);
@@ -624,6 +647,7 @@ router.post("/admin/our-doctors", requireAuth, requireRole("super_admin"), async
     const created = await ourDoctorsRepo.insertDoctor({
       fullName: parsedName.value,
       specialty: parsedSpecialty.value,
+      description: parsedDescription.value,
       photoDataUrl,
       isActive: req.body?.isActive !== false,
     });
@@ -653,6 +677,7 @@ router.patch("/admin/our-doctors/:id", requireAuth, requireRole("super_admin"), 
   const patch: {
     fullName?: string;
     specialty?: string;
+    description?: string | null;
     photoDataUrl?: string | null;
     isActive?: boolean;
   } = {};
@@ -671,6 +696,14 @@ router.patch("/admin/our-doctors/:id", requireAuth, requireRole("super_admin"), 
       return;
     }
     patch.specialty = parsed.value;
+  }
+  if (req.body?.description !== undefined) {
+    const parsed = parseOurDoctorDescriptionInput(req.body.description);
+    if (!parsed.ok) {
+      res.status(400).json({ error: parsed.error });
+      return;
+    }
+    patch.description = parsed.value;
   }
   if (req.body?.photoDataUrl !== undefined) {
     const parsedPhoto = parseOurDoctorPhotoInput(req.body.photoDataUrl);

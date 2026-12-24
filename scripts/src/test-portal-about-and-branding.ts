@@ -33,7 +33,7 @@ test("the brand assets ship inside the portal package", () => {
     "ACE-MED-CEBU-LOGO.png",
     "NavbarFoot.png",
     "PatientDashboard_BG.png",
-    "aboutfooter.png",
+    "FooterImage.png",
   ]) {
     const abs = path.join(root, portal, "public", file);
     assert.ok(fs.existsSync(abs), `public/${file} must be committed with the app`);
@@ -79,7 +79,7 @@ test("the About page is laid out as banner, one white container, artwork footer"
     "the core values sit inside the container, not in a card of their own",
   );
   assert.ok(
-    page.indexOf("Our Core Values") < page.indexOf('publicAsset("aboutfooter.png")'),
+    page.indexOf("Our Core Values") < page.indexOf('publicAsset("FooterImage.png")'),
     "the artwork band closes the page, after the container",
   );
   // Mission and Vision are icon | rule | text, side by side.
@@ -88,13 +88,18 @@ test("the About page is laid out as banner, one white container, artwork footer"
   assert.match(page, /rounded-2xl bg-\[#C8102E\] text-white/);
   assert.match(page, /w-px flex-shrink-0 bg-\[#0B5C3B\]\/20/);
   // The footer is the supplied artwork, not hand-built markup, and it bleeds past <main>'s
-  // horizontal padding so neither edge of the band shows page background.
-  assert.match(page, /publicAsset\("aboutfooter\.png"\)/);
+  // horizontal padding so neither edge of the band shows page background — the same left/right
+  // inset the header facade band uses, which is what lines the two images up.
+  assert.match(page, /publicAsset\("FooterImage\.png"\)/);
+  assert.equal(page.includes("aboutfooter.png"), false, "the old footer artwork is gone");
   assert.match(
     page,
-    /-mx-3 -mb-5 -mt-2 block h-auto w-\[calc\(100%\+1\.5rem\)\] sm:-mx-6 sm:w-\[calc\(100%\+3rem\)\]/,
+    /-mx-3 -mb-5 -mt-2 block h-auto w-\[calc\(100%\+1\.5rem\)\] sm:-mx-6 sm:-mt-3 sm:w-\[calc\(100%\+3rem\)\]/,
     "the artwork spans the full content width, not the padded one",
   );
+  const hero = page.slice(page.indexOf("<section"), page.indexOf("</section>"));
+  assert.match(hero, /-mx-3 -mt-5/, "the header band starts at the same inset as the footer");
+  assert.match(hero, /sm:-mx-6/);
 });
 
 test("the sidebar shows the ACE emblem, the wordmark text and the footer artwork", () => {

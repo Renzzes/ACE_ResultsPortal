@@ -29,7 +29,7 @@ Four UI changes, all patient-side only. No API, no SQL, no schema change.
 | `artifacts/ace-results-portal/public/ACE-MED-CEBU-LOGO.png` | New asset (emblem, RGBA, 1426×1103). |
 | `artifacts/ace-results-portal/public/NavbarFoot.png` | New asset (A+ and tagline artwork, 1182×1330). |
 | `artifacts/ace-results-portal/public/PatientDashboard_BG.png` | New asset (hospital facade band, 2172×724). |
-| `artifacts/ace-results-portal/public/aboutfooter.png` | New asset (About page footer band, RGBA, 1321×95). |
+| `artifacts/ace-results-portal/public/aboutfooter.png` | New asset (About page footer band, RGBA, 1321×95). **Replaced by `FooterImage.png` on 2026-12-24 — see `docs/28-DOCTOR-DESCRIPTION-AND-ADMIN-GRID.md`.** |
 | `artifacts/ace-results-portal/src/components/portal/results-unlock-dialog.tsx` | Deleted the `codeExpired → setForgotOpen(true)` effect; the button reports `aria-expanded` and points at `#forgot-access-code`; expired copy says "Select Forgot Access Code below". |
 | `artifacts/ace-results-portal/src/components/layout/patient-layout.tsx` | `About Our Hospital` nav item (`Info` icon) after Messages; white `logo_ace.png` card replaced by the emblem + "ACE / Medical Center - Cebu" text; footer text block replaced by `NavbarFoot.png` with a top fade mask; `LeafWatermark` and the patient rail's `BuildingBackdrop` removed; new `chromeless` mode that drops the white top bar and floats the hamburger, bell and avatar over the page banner; the account controls moved into one `accountControls(onBanner)` helper reused by both bars. |
 | `artifacts/ace-results-portal/src/pages/portal/dashboard.tsx` | Renders `chromeless`. Welcome band over `PatientDashboard_BG.png` with the identity card overlapping its base and a `linear-gradient` mask fading the band's lower 42 % away; vertical rule between hero and documents; leaf artwork re-anchored `right-3 top-5 h-[13rem] sm:h-[15rem]`. |
@@ -100,6 +100,14 @@ Three more screenshots, four more problems, all fixed:
 
 ---
 
+## Fifth follow-up review (2026-12-24)
+
+`aboutfooter.png` is gone: the About page now closes with `FooterImage.png`, bled to the same
+left/right inset as the header facade image so the two bands line up. Details in
+`docs/28-DOCTOR-DESCRIPTION-AND-ADMIN-GRID.md`.
+
+---
+
 ## Decisions
 
 **The assets came from the reference tree, the code did not.** The four PNGs only existed in
@@ -143,14 +151,14 @@ Code, and the panel is still the only path to a new code.
 
 ## Verification
 
-- `pnpm run typecheck` and `pnpm run build` clean; `dist/public/aboutfooter.png` present.
+- `pnpm run typecheck` and `pnpm run build` clean; `dist/public/FooterImage.png` present.
 - `pnpm --dir scripts run test-portal-about-and-branding` — 10/10.
 - `pnpm --dir scripts run test-portal-sidebar-branding` — 7/7.
 - The nine portal UI source-contract suites — `test-portal-sidebar-branding`,
   `test-portal-switches-and-location`, `test-identity-capture`, `test-doctor-notes-comments-expiry`,
   `test-our-doctors-and-portal-password`, `test-portal-about-and-branding`,
   `test-announcement-login-prompt`, `test-patient-notifications`, `test-portal-document-access-fix` —
-  92/92.
+  95/95.
 - `test-result-document-access-codes` — 12/12, run with a throwaway `JWT_SECRET`; it reads no env file
   and no database.
 - Pre-existing failure, not caused by this change: `test-access-code-request-and-contact` →
@@ -170,7 +178,8 @@ Code, and the panel is still the only path to a new code.
 
 ## Notes
 
-The four new PNGs add 4.11 MB to `dist/public` (the largest is `PatientDashboard_BG.png` at 1.7 MB).
+The four branding PNGs add 4.62 MB to `dist/public` (the largest is `PatientDashboard_BG.png` at
+1.72 MB; `FooterImage.png` replaced the 109 KB `aboutfooter.png` with a 424 KB trimmed band).
 They are served as-is, so first paint of the dashboard pulls them. If that matters, re-encode the two
 opaque photos to JPEG and downscale the emblem to the rendered size; nothing in the source references
 their dimensions.

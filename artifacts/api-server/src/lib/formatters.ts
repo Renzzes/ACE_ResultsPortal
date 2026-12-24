@@ -124,6 +124,7 @@ export function formatOurDoctor(d: OurDoctor) {
     id: d.id,
     fullName: d.fullName,
     specialty: d.specialty,
+    description: d.description,
     photoDataUrl: d.photoDataUrl,
     isActive: d.isActive,
     sortOrder: d.sortOrder,

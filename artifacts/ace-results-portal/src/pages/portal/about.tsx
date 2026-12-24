@@ -129,12 +129,13 @@ export default function PortalAboutPage() {
         </section>
       </div>
 
-      {/* Brand artwork footer band, bled to every edge so no page background shows around it. */}
+      {/* Brand artwork footer band: same full-bleed width as the header facade image, bled past
+          <main>'s padding on both sides and tucked under the container so its diagonal rises out of the card. */}
       <img
-        src={publicAsset("aboutfooter.png")}
+        src={publicAsset("FooterImage.png")}
         alt=""
         aria-hidden
-        className="pointer-events-none -mx-3 -mb-5 -mt-2 block h-auto w-[calc(100%+1.5rem)] sm:-mx-6 sm:w-[calc(100%+3rem)]"
+        className="pointer-events-none -mx-3 -mb-5 -mt-2 block h-auto w-[calc(100%+1.5rem)] sm:-mx-6 sm:-mt-3 sm:w-[calc(100%+3rem)]"
       />
     </PatientLayout>
   );
