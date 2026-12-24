@@ -41,7 +41,7 @@ so every doctor reads back with `description: null` rather than the whole direct
 | --- | --- |
 | `artifacts/ace-results-portal/public/FooterImage.png` | New asset. Copied from the reference tree and trimmed to its alpha box (2172×724 → 2140×225): the supplied file is 71 % transparent padding around the band, which would have shown as a blank gap. |
 | `artifacts/ace-results-portal/public/aboutfooter.png` | Deleted — superseded by `FooterImage.png`. |
-| `artifacts/ace-results-portal/src/pages/portal/about.tsx` | Footer `<img>` now points at `FooterImage.png` and carries `sm:-mt-3` so the taller band tucks under the white container. |
+| `artifacts/ace-results-portal/src/pages/portal/about.tsx` | Footer `<img>` now points at `FooterImage.png` and sits in a full-bleed `<section>` backed with the band's own dark green, so it reads edge to edge like the header image. |
 | `docs/migration/sql/035_add_doctor_description.sql` | New migration, manual execution only. |
 | `lib/db/src/repos/hospital-doctors.ts` | `description` on the type, the mapped rows and both write paths; `hasDescriptionColumn()` gates every statement that names the column. |
 | `artifacts/api-server/src/lib/formatters.ts` | `formatOurDoctor` returns `description`. |
@@ -63,6 +63,16 @@ pixel sits between y 256 and y 472. Rendered at `w-full h-auto` that is a ~250 p
 above and below the band, which reads as a gap between the card and the footer. Cropping to the alpha
 bounding box (plus 4 px for the antialiased edge) keeps the artwork pixel-for-pixel and makes the band
 behave like the header image: full-bleed, `h-auto`, edges flush with `<main>`.
+
+**Trimming was not enough — the band is now backed with its own green.** The first screenshot showed
+white wedges at the top-left and top-right. The artwork's top edge is a concave curve and its bottom
+corners are rounded, so even inside the alpha box most of the canvas is transparent: the opaque pixels
+start at y 36 on the left, dip to y 131 in the middle and rise to y 11 at the right. `h-auto` cannot
+fix that, and stretching the image to fill would distort it. The `<img>` is now wrapped in a
+block-level `<section>` that carries `linear-gradient(180deg,#03402A,#012C19)` — the two greens sampled
+from the artwork's own body (top-left `#023F24`, base `#012C17`) — so the transparent areas read as a
+continuation of the band, the bottom corners go square, and the image still scales uniformly. The
+wrapper needs no `w-[calc()]`: negative margins on a block element widen the box on their own.
 
 **Description is optional everywhere.** Name and specialty keep `parseOurDoctorTextField` (blank is a
 400). Description gets its own parser where `""`, missing and whitespace-only all mean NULL, so an

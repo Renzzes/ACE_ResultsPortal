@@ -129,14 +129,21 @@ export default function PortalAboutPage() {
         </section>
       </div>
 
-      {/* Brand artwork footer band: same full-bleed width as the header facade image, bled past
-          <main>'s padding on both sides and tucked under the container so its diagonal rises out of the card. */}
-      <img
-        src={publicAsset("FooterImage.png")}
-        alt=""
-        aria-hidden
-        className="pointer-events-none -mx-3 -mb-5 -mt-2 block h-auto w-[calc(100%+1.5rem)] sm:-mx-6 sm:-mt-3 sm:w-[calc(100%+3rem)]"
-      />
+      {/* Brand artwork footer band, bled past <main>'s padding so it spans the page edge to edge like
+          the header image. The artwork's top edge is a concave curve and its bottom corners are rounded,
+          so the canvas is transparent there; the block behind it carries the same dark green the band
+          fades into, otherwise the page shows through as white wedges. */}
+      <section
+        className="relative -mx-3 -mb-5 -mt-2 overflow-hidden sm:-mx-6 sm:-mt-3"
+        style={{ background: "linear-gradient(180deg, #03402A 0%, #012C19 100%)" }}
+      >
+        <img
+          src={publicAsset("FooterImage.png")}
+          alt=""
+          aria-hidden
+          className="pointer-events-none block h-auto w-full"
+        />
+      </section>
     </PatientLayout>
   );
 }

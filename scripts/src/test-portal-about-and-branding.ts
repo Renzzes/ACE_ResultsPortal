@@ -92,10 +92,18 @@ test("the About page is laid out as banner, one white container, artwork footer"
   // inset the header facade band uses, which is what lines the two images up.
   assert.match(page, /publicAsset\("FooterImage\.png"\)/);
   assert.equal(page.includes("aboutfooter.png"), false, "the old footer artwork is gone");
+  // A block-level wrapper with negative margins fills the bled width on its own, and the artwork
+  // inside it is h-auto w-full, so it scales uniformly (never stretched) and its transparent curve
+  // and rounded corners sit on the same dark green the band fades into — no white wedges.
   assert.match(
     page,
-    /-mx-3 -mb-5 -mt-2 block h-auto w-\[calc\(100%\+1\.5rem\)\] sm:-mx-6 sm:-mt-3 sm:w-\[calc\(100%\+3rem\)\]/,
-    "the artwork spans the full content width, not the padded one",
+    /className="relative -mx-3 -mb-5 -mt-2 overflow-hidden sm:-mx-6 sm:-mt-3"\s+style=\{\{ background: "linear-gradient\(180deg, #03402A 0%, #012C19 100%\)" \}\}/,
+    "the artwork spans the full content width on a green backdrop",
+  );
+  assert.match(
+    page,
+    /className="pointer-events-none block h-auto w-full"/,
+    "the band is scaled, not distorted, and never sized by a fixed height",
   );
   const hero = page.slice(page.indexOf("<section"), page.indexOf("</section>"));
   assert.match(hero, /-mx-3 -mt-5/, "the header band starts at the same inset as the footer");
