@@ -9,7 +9,7 @@
 `artifacts/ace-results-portal/src/{lib/doctor-photo.ts,lib/admin-api.ts,lib/notification-utils.ts}`,
 `artifacts/ace-results-portal/src/pages/portal/{dashboard,appointments}.tsx`,
 `artifacts/ace-results-portal/src/pages/admin/promotions.tsx`,
-`C:\Users\FILESERVER\Desktop\scheduler\scheduler\{server/server.js,client/src/pages/SecretaryPage.jsx}`,
+`C:\Users\FILESERVER\Desktop\scheduler\scheduler\{server/server.js,server/mailer.js,server/appointmentEmails.test.js,client/src/pages/SecretaryPage.jsx}`,
 `scripts/src/test-{portal-appointments-page,portal-promotions-faqs,patient-notifications}.ts`
 
 ---
@@ -160,6 +160,32 @@ Secretary side (`client/src/pages/SecretaryPage.jsx`):
   anyone pressing Refresh. `client/dist` must be rebuilt (`npm run build --prefix client`); the server
   serves it from disk, so no scheduler restart is needed.
 
+## Step 8 — the appointment emails, all from ShanScheduler
+
+The Portal never mails an appointment: `routes/portal.ts` only calls the scheduler, and the Portal's own
+`portal-email` module is used by access codes, Help & Support and password recovery. ShanScheduler owns
+appointment mail because it owns the row and the address it was booked with
+(`Appointments.PatientEmail`, validated on both sides before a booking is accepted).
+
+Verified state before this step: only the secretary-confirmation email existed
+(`sendAppointmentConfirmed`, fired from `PUT /api/appointments/:id/status`), and `POST /api/appointments`
+carried the comment *"The confirmation email is sent when the secretary confirms"* — so a patient who
+booked got nothing, and a patient who cancelled got nothing.
+
+| Event | Mailer function | Sent from | Recipient |
+| --- | --- | --- | --- |
+| Booking request received (portal or the clinic's own form) | `sendAppointmentRequested` | `POST /api/appointments` | `PatientEmail` on the row |
+| Clinic confirms | `sendAppointmentConfirmed` (already existed) | `PUT /api/appointments/:id/status` | same |
+| Patient cancels (portal card, or Find Appointment) | `sendAppointmentCancelled` with `actor: 'patient'` | `POST /api/appointments/cancel` | same, plus the typed reason |
+| Clinic cancels | `sendAppointmentCancelled` with `actor: 'clinic'` | `PUT /api/appointments/:id/status` | same |
+
+`server/mailer.js` splits each notice into a pure `build…Email()` returning `{ subject, text }` and a thin
+`send…()` wrapper, so the copy is unit-testable without SMTP
+(`server/appointmentEmails.test.js`, 10 tests, added to `npm test`). Every send is fire-and-forget with
+its own `.catch`: a dead SMTP server cannot fail a booking or a cancellation, matching the fail-soft rule
+already in that file. The acknowledgement deliberately says *"still has to confirm"* and never
+*"has been confirmed"* — an email that reads like a confirmation for an unconfirmed slot is worse than none.
+
 ---
 
 ## Decisions
@@ -193,6 +219,7 @@ pnpm.cmd --dir scripts run test-doctor-notes-comments-expiry
 pnpm.cmd --dir scripts run test-portal-switches-and-location
 pnpm.cmd --dir artifacts/ace-results-portal run build
 npm run build --prefix client        # in C:\Users\FILESERVER\Desktop\scheduler\scheduler
+npm.cmd test --prefix server         # 69/69, includes appointmentEmails.test.js (10)
 ```
 
 Manual pass, in this order:
@@ -202,11 +229,16 @@ Manual pass, in this order:
 2. Patient dashboard: the banner is taller, and FAQs and Our Doctors share a bottom edge; scroll the FAQ
    list inside its card.
 3. Book an appointment: the dialog succeeds and names the reference. `ShanScheduler.dbo.Appointments` has
-   one row; the secretary's list shows it within 20 s.
+   one row; the secretary's list shows it within 20 s. The booked Gmail address receives
+   *"Appointment request APT-… received"*.
 4. Secretary confirms **without** a time: the patient's card flips to *Confirmed* and Time says
-   *Confirmed*; with a time it shows `9:30 AM`. The bell receives "Appointment confirmed" without a reload.
+   *Confirmed*; with a time it shows `9:30 AM`. The bell receives "Appointment confirmed" without a reload,
+   and the address receives the existing confirmation email.
 5. Cancel from the card: the reason is required; the row shows Cancelled on the portal, and the secretary
-   detail dialog shows `Cancelled by patient: …`.
+   detail dialog shows `Cancelled by patient: …`. The address receives *"Appointment APT-… cancelled, as
+   you requested"* with that reason.
+6. Secretary cancels a visit: the patient receives the *cancelled by the clinic* wording instead — the two
+   paths must not be confused.
 
 ---
 
@@ -214,5 +246,5 @@ Manual pass, in this order:
 
 Commit in `work/ae-candidate`, then **Resolve → Build (isolated) → Deploy to production** in the Manager.
 Run **038** in SSMS against ACE_ResultsPortal first if the appointment bell entries are wanted on day one.
-The scheduler needs a restart for `server.js` (the cancel endpoint) but only a client rebuild for the
-secretary UI.
+The scheduler needs a restart for `server.js` and `server/mailer.js` (the cancel endpoint and the booking
+and cancellation emails) but only a client rebuild for the secretary UI.
