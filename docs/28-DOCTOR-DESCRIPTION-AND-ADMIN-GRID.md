@@ -16,7 +16,8 @@ patient `/portal/about` footer
 3. **A Description per doctor.** New field in the Add Doctor container, placed under the Doctor Name
    box without re-cutting the row.
 4. **Read Description.** Every card in Doctors List gets a button that opens a dialog with the whole
-   record — photo, specialty, status, the full description and the added/updated dates.
+   record — photo, specialty, status, the full description and the added/updated dates. Same button on
+   the patient portal's Our Doctors cards, shown only when the doctor actually has a description.
 
 ---
 
@@ -48,6 +49,7 @@ so every doctor reads back with `description: null` rather than the whole direct
 | `lib/api-spec/openapi.yaml` | `description` on the `OurDoctor` schema (and its `required` list) and on both request bodies. |
 | `artifacts/ace-results-portal/src/lib/admin-api.ts` | `OurDoctorItem.description`, plus the create input and the patch union. |
 | `artifacts/ace-results-portal/src/pages/admin/our-doctors.tsx` | Rewritten: tinted Add Doctor card with a dashed photo tile, icon-inset fields, Description textarea under the name, Clear / Add Doctor row; `AdminTable` replaced by a 1/2/3/4-column card grid; new Read Description dialog. |
+| `artifacts/ace-results-portal/src/pages/portal/dashboard.tsx` | `PortalDoctorCard` gains an optional Read Description button (`h-full` + `mt-auto`), new `DoctorDescriptionDialog`, and `AllDoctorsDialog` forwards the handler after closing itself. |
 | `scripts/src/test-our-doctors-and-portal-password.ts` | 6 → 9 tests. |
 | `scripts/src/test-portal-about-and-branding.ts` | Asset list and the About layout assertions now use `FooterImage.png`; asserts the hero and footer share the same horizontal inset. |
 | `scripts/package.json` | `test-doctor-notes-comments-expiry` entry added — the file existed but had no script, so it could not be run by name. |
@@ -80,19 +82,22 @@ OB-GYN `Venus`.
 **The search box now also matches descriptions**, so an admin hunting for "fellowship in Mumbai" gets
 the right card.
 
-**The patient card is unchanged.** `/portal/doctors` already returns the description, but the request
-was about the admin list. Wiring the same Read Description dialog into the portal's Our Doctors cards
-is a follow-up.
+**The patient card gets the same button, but only when there is something to read.**
+`PortalDoctorCard` renders Read Description inside `{doctor.description ? … : null}`, so a doctor with
+no bio produces the exact card that shipped before — same height, same spacing, nothing reflowed. When
+a row does mix both kinds, the card is `h-full` and the button wrapper is `mt-auto w-full pt-5`, so the
+buttons land on one baseline instead of floating under short names. `View All Doctors` closes before the
+bio dialog opens; the two never stack.
 
 ---
 
 ## Verification
 
-- `pnpm run typecheck` clean; `pnpm --filter @workspace/ace-results-portal run build` clean (11.2 s),
+- `pnpm run typecheck` clean; `pnpm --filter @workspace/ace-results-portal run build` clean (10.5 s),
   `dist/public/FooterImage.png` emitted and `aboutfooter.png` gone.
-- `test-our-doctors-and-portal-password` — 9/9.
+- `test-our-doctors-and-portal-password` — 10/10.
 - `test-portal-about-and-branding` — 10/10.
-- The nine portal UI suites — 95/95.
+- The nine portal UI suites — 96/96.
 - `test-contract` (OpenAPI ↔ Express route parity) — 7/7.
 - Not run: the app against a live database. `035` has not been executed, so the description round-trip
   (write → read → dialog) is verified by source review only.

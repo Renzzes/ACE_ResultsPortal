@@ -68,6 +68,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/lib/auth";
 import {
+  BookOpen,
   CalendarDays,
   ChevronLeft,
   ChevronRight as ChevronRightIcon,
@@ -125,6 +126,7 @@ export default function PortalDashboardPage() {
   const [requestSucceeded, setRequestSucceeded] = useState(true);
   const [doctorPage, setDoctorPage] = useState(0);
   const [allDoctorsOpen, setAllDoctorsOpen] = useState(false);
+  const [doctorBio, setDoctorBio] = useState<OurDoctorItem | null>(null);
   const [documentOpening, setDocumentOpening] = useState(false);
   const [unlockResultId, setUnlockResultId] = useState<number | null>(null);
   const [unlockNotice, setUnlockNotice] = useState<string | null>(null);
@@ -632,7 +634,7 @@ export default function PortalDashboardPage() {
 
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                       {visibleDoctors.map((doc) => (
-                        <PortalDoctorCard key={doc.id} doctor={doc} />
+                        <PortalDoctorCard key={doc.id} doctor={doc} onReadDescription={setDoctorBio} />
                       ))}
                     </div>
 
@@ -839,7 +841,19 @@ export default function PortalDashboardPage() {
       <PatientAccountDialog open={accountOpen} onOpenChange={setAccountOpen} />
       <ContactSupportDialog open={helpOpen} onOpenChange={setHelpOpen} />
       <AccessCodeInstructionsDialog open={accessHelpOpen} onOpenChange={setAccessHelpOpen} />
-      <AllDoctorsDialog open={allDoctorsOpen} onOpenChange={setAllDoctorsOpen} doctors={portalDoctors} />
+      <AllDoctorsDialog
+        open={allDoctorsOpen}
+        onOpenChange={setAllDoctorsOpen}
+        doctors={portalDoctors}
+        onReadDescription={(doc) => {
+          setAllDoctorsOpen(false);
+          setDoctorBio(doc);
+        }}
+      />
+      <DoctorDescriptionDialog
+        doctor={doctorBio}
+        onOpenChange={(open) => (!open ? setDoctorBio(null) : undefined)}
+      />
     </PatientLayout>
   );
 }
@@ -1032,9 +1046,15 @@ function DiagnosticDocumentCard({
   );
 }
 
-function PortalDoctorCard({ doctor }: { doctor: OurDoctorItem }) {
+function PortalDoctorCard({
+  doctor,
+  onReadDescription,
+}: {
+  doctor: OurDoctorItem;
+  onReadDescription: (doctor: OurDoctorItem) => void;
+}) {
   return (
-    <article className="flex flex-col items-center rounded-2xl border border-[#DFE9E4] bg-white px-4 py-6 text-center shadow-[0_2px_10px_rgb(21_61_43_/_0.04)]">
+    <article className="flex h-full flex-col items-center rounded-2xl border border-[#DFE9E4] bg-white px-4 py-6 text-center shadow-[0_2px_10px_rgb(21_61_43_/_0.04)]">
       <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-full bg-[#E4F5EC] text-xl font-bold text-[#075C3B]">
         {doctor.photoDataUrl ? (
           <img src={doctor.photoDataUrl} alt={doctor.fullName} className="h-full w-full object-cover" />
@@ -1047,7 +1067,67 @@ function PortalDoctorCard({ doctor }: { doctor: OurDoctorItem }) {
         <Stethoscope className="h-3.5 w-3.5 flex-shrink-0" />
         {doctor.specialty}
       </span>
+      {/* Only doctors with a bio get the button, so a card without one keeps its original shape;
+          mt-auto pins it to the base so a row of mixed cards stays level. */}
+      {doctor.description ? (
+        <div className="mt-auto w-full pt-5">
+          <button
+            type="button"
+            onClick={() => onReadDescription(doctor)}
+            className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#CBE0D4] bg-white px-3 py-2 text-[12px] font-semibold text-[#075C3B] transition hover:border-[#07864B] hover:bg-[#F3FAF6]"
+          >
+            <BookOpen className="h-3.5 w-3.5" />
+            Read Description
+          </button>
+        </div>
+      ) : null}
     </article>
+  );
+}
+
+function DoctorDescriptionDialog({
+  doctor,
+  onOpenChange,
+}: {
+  doctor: OurDoctorItem | null;
+  onOpenChange: (open: boolean) => void;
+}) {
+  return (
+    <Dialog open={Boolean(doctor)} onOpenChange={onOpenChange}>
+      <DialogContent className="ace-scroll max-h-[85vh] w-[min(94vw,30rem)] overflow-y-auto rounded-2xl border-[#DFE9E4] bg-white">
+        {doctor ? (
+          <>
+            <DialogHeader className="items-center text-center">
+              <div className="mx-auto flex h-20 w-20 items-center justify-center overflow-hidden rounded-full bg-[#E4F5EC] text-xl font-bold text-[#075C3B]">
+                {doctor.photoDataUrl ? (
+                  <img src={doctor.photoDataUrl} alt={doctor.fullName} className="h-full w-full object-cover" />
+                ) : (
+                  doctorInitials(doctor.fullName)
+                )}
+              </div>
+              <DialogTitle className="text-[17px] font-extrabold text-[#101D3A]">
+                {doctor.fullName}
+              </DialogTitle>
+              <DialogDescription className="text-[#687A93]">
+                <span className="mt-1 inline-flex items-center gap-1.5 rounded-full bg-[#E8F5ED] px-3 py-1 text-[12px] font-semibold text-[#075C3B]">
+                  <Stethoscope className="h-3.5 w-3.5 flex-shrink-0" />
+                  {doctor.specialty}
+                </span>
+              </DialogDescription>
+            </DialogHeader>
+
+            <div className="rounded-2xl border border-[#E3EDE7] bg-[#F6F9F7] px-4 py-4">
+              <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#687A93]">
+                About {doctor.fullName}
+              </p>
+              <p className="mt-2 whitespace-pre-line text-left text-[13.5px] leading-relaxed text-[#2A3B52]">
+                {doctor.description}
+              </p>
+            </div>
+          </>
+        ) : null}
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -1055,10 +1135,12 @@ function AllDoctorsDialog({
   open,
   onOpenChange,
   doctors,
+  onReadDescription,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   doctors: OurDoctorItem[];
+  onReadDescription: (doctor: OurDoctorItem) => void;
 }) {
   const [search, setSearch] = useState("");
   const filtered = useMemo(() => {
@@ -1094,7 +1176,7 @@ function AllDoctorsDialog({
         ) : (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3">
             {filtered.map((doctor) => (
-              <PortalDoctorCard key={doctor.id} doctor={doctor} />
+              <PortalDoctorCard key={doctor.id} doctor={doctor} onReadDescription={onReadDescription} />
             ))}
           </div>
         )}

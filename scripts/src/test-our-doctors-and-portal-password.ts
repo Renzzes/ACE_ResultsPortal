@@ -162,6 +162,38 @@ test("the doctors list is a card grid whose Read Description dialog shows everyt
   assert.match(page, /aria-label=\{`Delete \$\{doctor\.fullName\}`\}/);
 });
 
+test("patient doctor cards gain Read Description only when a description exists", () => {
+  const dashboard = read(DASHBOARD);
+  const card = dashboard.slice(
+    dashboard.indexOf("function PortalDoctorCard"),
+    dashboard.indexOf("function DoctorDescriptionDialog"),
+  );
+  assert.ok(dashboard.includes("function DoctorDescriptionDialog"), "the bio dialog exists");
+  assert.match(card, /\{doctor\.description \? \(/, "no description, no button");
+  assert.match(card, /onClick=\{\(\) => onReadDescription\(doctor\)\}/);
+  assert.match(card, /<BookOpen className="h-3\.5 w-3\.5" \/>/);
+  // A row of mixed cards must stay level: the card fills its grid cell and the button sits at its base.
+  assert.match(card, /className="flex h-full flex-col items-center/);
+  assert.match(card, /className="mt-auto w-full pt-5"/);
+  // Without the button the card is exactly what it was before, so nothing reflows.
+  assert.match(card, /doctorInitials\(doctor\.fullName\)/);
+
+  assert.match(
+    dashboard,
+    /<PortalDoctorCard key=\{doc\.id\} doctor=\{doc\} onReadDescription=\{setDoctorBio\} \/>/,
+  );
+  // The View All dialog forwards the same handler and closes before the bio opens, so dialogs never stack.
+  assert.match(dashboard, /<PortalDoctorCard key=\{doctor\.id\} doctor=\{doctor\} onReadDescription=\{onReadDescription\} \/>/);
+  assert.match(dashboard, /onReadDescription=\{\(doc\) => \{\s*setAllDoctorsOpen\(false\);\s*setDoctorBio\(doc\);/);
+  assert.match(dashboard, /<DoctorDescriptionDialog\s+doctor=\{doctorBio\}/);
+
+  const dialog = dashboard.slice(dashboard.indexOf("function DoctorDescriptionDialog"));
+  assert.match(dialog, /<Dialog open=\{Boolean\(doctor\)\} onOpenChange=\{onOpenChange\}>/);
+  assert.match(dialog, /whitespace-pre-line/, "the admin's line breaks survive");
+  assert.match(dialog, /\{doctor\.description\}/);
+  assert.match(dialog, /About \{doctor\.fullName\}/);
+});
+
 test("the Unlock & View Results button is gone and each document card unlocks itself", () => {
   const dashboard = read(DASHBOARD);
   assert.equal(dashboard.includes("Unlock &amp; View Results"), false);
