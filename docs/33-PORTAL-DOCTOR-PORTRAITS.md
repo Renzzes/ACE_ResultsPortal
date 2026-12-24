@@ -1,123 +1,108 @@
-# Angled rectangular doctor portraits
+# Angled SVG doctor portrait frame
 
 **Date:** 2026-12-24
-**Status:** Implemented in source; no migration, no config, no restart beyond the portal build
+**Status:** Implemented in source; no migration, no API change, no restart beyond the portal build
 **Depends on:** `docs/29-PORTAL-OUR-DOCTORS.md` (photo storage, migration 034), `docs/30-PORTAL-PROMOTIONS-FAQS.md`
-**Scope:** `artifacts/ace-results-portal/src/components/portal/doctor-portrait.tsx` (new),
-`artifacts/ace-results-portal/src/{pages/portal/dashboard.tsx,pages/admin/our-doctors.tsx,lib/doctor-photo.ts}`,
-`artifacts/api-server/src/routes/admin.ts`,
+**Scope:** `artifacts/ace-results-portal/src/components/portal/doctor-profile-frame.tsx` (new, replaces
+`doctor-portrait.tsx`), `artifacts/ace-results-portal/src/pages/portal/dashboard.tsx`,
 `scripts/src/test-our-doctors-and-portal-password.ts`, `scripts/src/test-portal-promotions-faqs.ts`
+
+Frontend presentation only. Doctor records, the `photo_data_url` column, the upload pipeline and the admin
+page are untouched — the spec is explicit that no image URL, record or table structure may change.
 
 ---
 
 ## Goal
 
-Replace the circular avatar on the patient-portal doctor cards with the angled rectangular frame from the
-approved artwork — the same frame for a photo and for the empty state — and cap the dashboard FAQ preview
-at three questions with no scrollbar.
+Every doctor card in the patient portal shows the photograph inside the artwork's angled rounded-rectangle
+frame — green border, gradient backing, white medical plus — instead of the ordinary circular avatar, with
+the same frame (and a doctor silhouette) when a doctor has no photo. Cap the dashboard FAQ preview at three
+questions with no scrollbar.
 
 ---
 
-## Step 1 — one component, drawn from the artwork's own path
+## Step 1 — one `<path>`, used twice
 
-`components/portal/doctor-portrait.tsx` renders the sheet's `<path>` verbatim inside a `240 × 160` box:
+`components/portal/doctor-profile-frame.tsx` exports `DoctorProfileFrame({ photo, name, objectPosition, className })`.
+The shape is a single path in a `240 × 200` viewBox, built from four corner points
+`(60,14) (230,14) (190,190) (20,190)` joined by radius-30 quadratic curves, so the slant is in the geometry
+rather than a transform:
 
 ```
-M56 20H198C216 20 228 34 224 52L200 130C196 144 182 152 166 152H28C10 152 -2 138 2 120L26 42C30 28 44 20 56 20Z
+M53.4 43.3Q60 14 90 14L200 14Q230 14 223.4 43.3L196.6 160.7Q190 190 160 190L50 190Q20 190 26.6 160.7Z
 ```
 
-That path does four jobs in one `viewBox`, which is why the shape matches the artwork instead of
-approximating it:
+Its bounding box is `20,14 210×176` (ratio 1.19) and the wrapper is `aspect-[6/5]` (1.20), so the frame is
+drawn at the proportions the mock was drawn at. That matters: the first version of this component used a
+230 × 132 path (ratio 1.74) and the result read as a flat banner, not a portrait.
+
+The same `d` string serves three purposes, which is what keeps the border glued to the edge of the photo:
 
 | Layer | Uses | What it paints |
 | --- | --- | --- |
-| Lifted edge | the path, offset `translate(6 7)`, filled `#0FBE2C`, drawn **first** | the bottom-right crescent, since only the offset peeks out |
-| Frame fill | the path as `clipPath`, filled with a `#E6F8EE → #A8E7C4` linear gradient | the green backdrop behind the doctor |
-| Content | clipped to the path | the `<image>`, or `PortraitSilhouette` when there is no photo |
-| Outline | the path, stroked `#16A34A` at `strokeWidth="5"`, `fill="none"` | the border |
+| 1. Lifted edge | the path, `transform="translate(7 5)"`, filled `#0FBE2C` | the crescent that peeks out bottom-right |
+| 1. Frame fill | the path, filled with a `#EAFBF1 → #A9E9C6` linear gradient | the green backdrop behind the doctor |
+| 2. Photograph | the path as `clipPath`, wrapping an `<image>` | the doctor, masked to exactly the frame |
+| 3. Outline | the path, stroked `#159B50` at `strokeWidth="3.5"`, `fill="none"` | the border |
+| 4. Plus badge | `plusPath(184, 60, 20, 6)`, a 12-segment outline | white cross with a 40 %-opacity `#159B50` pass under it |
 
-Three things that look obvious and are not:
+Three approaches the spec rules out, and the concrete reason each fails here:
 
-- **Not a CSS `skewY`.** A skew leans the box but distorts the corner radii along the way, so the corners
-  stop matching the artwork. Using the path itself keeps them exact.
-- **Not `mask-image`.** A mask clips what it covers but paints nothing, so it cannot draw the green border
-  or the gradient. The `clipPath` + stroked copy pair does both from the same geometry.
-- **Not `preserveAspectRatio="none"`.** That stretches the path to fill whatever the card gives it, which
-  re-renders the radii as ellipses. The wrapper is `aspect-[3/2]` instead, so the box is always close to
-  the 240 × 152 the path was drawn in.
+- **CSS `skew`** leans the box but shears the corner radii into ellipses, so the corners stop matching the
+  artwork. The path carries the slant, so the radii stay circular.
+- **`clip-path: polygon(...)`** clips but cannot be stroked, so there would be no green border, and a
+  polygon has hard corners.
+- **A circular avatar** is what is being replaced; the empty state reuses the frame rather than getting its
+  own placeholder.
 
-### The first render was wrong, and why
+The outer `<svg>` uses `preserveAspectRatio="xMidYMid meet"` (uniform scale, no distortion) and
+`overflow-visible`, because the lifted edge deliberately extends past the path's box.
 
-The initial version looked broken next to the mock in three specific ways. Each one is a geometry mistake,
-not a styling preference:
+Each instance mints its own gradient and clip ids from `useId()` stripped of React 18's colons — ids resolve
+by `url(#…)` document-wide, so a row of four doctors would otherwise all bind to the first definition.
 
-1. **The lifted edge read as a drop shadow.** `translate(1 6)` moves the copy almost straight down, so the
-   sliver that peeks out is a uniform band along the entire bottom edge — including the bottom-left, where
-   the artwork has nothing. The offset has to lean right as well as down: `translate(6 7)` exposes roughly
-   the same thickness along the bottom *and* up the slanted right edge, and the two mitre at the
-   bottom-right corner, which is the crescent in the mock.
-2. **The plus badge was cut in half.** At `plusOutlinePath(196, 52, 20, 7)` the badge spans x 176–216, and
-   the frame's top-right curve is right there, so the clip sliced it and the white outline merged with the
-   border. `plusOutlinePath(186, 50, 19, 5.5)` keeps it ~15 px clear of the curve, which is also where the
-   mock puts it.
-3. **The photo was beheaded.** `xMidYMin slice` on a portrait-orientation headshot scales to cover the
-   240 × 160 box, which for a 3:4 source means showing only the top half of the picture — forehead to nose,
-   chin cropped. See Step 2; the fix is two placements, not one.
+## Step 2 — the photograph, and what it is fitted into
 
-The white plus badge is a 12-segment outline, not a filled cross — the artwork keeps it light so it reads
-over both a photo and the gradient.
+`<image>` gets `preserveAspectRatio="xMidYMid slice"`: scale to cover the frame, centre, crop the overflow.
+Previewed against a 1024 × 1536 headshot, the taller frame shows the whole face with the shoulders bleeding
+off the bottom, which is exactly how the mock reads. Top-anchoring (`xMidYMin`) cropped the chin instead.
 
-Each instance mints its own gradient and clip ids from `useId()`, stripped of the colons React 18 puts in
-them, because ids are referenced by `url(#…)` and a row of four doctors would otherwise collide on the
-first definition.
+`objectPosition` is the per-doctor escape hatch for a subject that is not centred in its own file. It
+accepts the CSS keywords (`left`, `right`, `top`, `bottom`, `center`) or a percentage, on one or two axes.
+`placement()` turns it into a rectangle: when either axis moves off centre, the box grows by
+`POSITION_RANGE = 20` viewBox units and slides the other way by that proportion, so sliding the subject
+never opens a gap of bare gradient on the opposite edge. A centred photo pays nothing for it.
 
-## Step 2 — photo vs empty state
+Nothing here removes a background. Photos render as uploaded. The upload pipeline in
+`src/lib/doctor-photo.ts` is unchanged from the previous commit and keeps PNG alpha when the source already
+has it, so an admin who *chooses* to upload a cut-out still gets the gradient showing around the doctor —
+`slice` on a transparent PNG simply leaves the gradient visible through the transparent pixels.
 
-The mock shows the gradient *around* each doctor. That only happens when the picture is a cut-out with no
-background; an ordinary headshot has a background of its own and must fill the frame or it looks like a
-rectangle pasted into a curved border. So there are two placements, chosen from the stored data URL:
+**No photo:** `DoctorSilhouette` — filled head ellipse, outlined shoulders, collar V, and a stethoscope arc
+with its bell, all in `#0FBE2C` — drawn inside the identical frame, badge and outline, so an empty card reads
+as a doctor rather than a failed image.
 
-- **`data:image/png…` — a cut-out:** `preserveAspectRatio="xMidYMax meet"`. The whole subject fits inside
-  the frame, standing on its bottom edge, and the gradient fills the sides and the space above the head.
-  This is the mock.
-- **Anything else — an ordinary photo:** `preserveAspectRatio="xMidYMin slice"`. Fills the frame, anchored
-  at the top so the crop takes the chest rather than the face.
+`name` becomes `aria-label` on `role="img"`, so a photo of Dr. Briones is announced as Dr. Briones.
 
-Nothing decides this by file extension guesswork at render time — the **upload** decides it honestly.
-`fileToImageDataUrl()` in `src/lib/doctor-photo.ts` draws the source onto the canvas without a matte and
-then reads the pixels back: `hasTransparentPixels()` samples the alpha channel, and only a source that
-actually has non-opaque pixels is encoded `image/png`. An opaque PNG is re-encoded JPEG, so a plain photo
-never ends up in the `meet` branch showing a hard rectangle. A tainted canvas falls back to JPEG rather
-than failing the upload.
+## Step 3 — both portal surfaces, one component
 
-Because a 512 px cut-out PNG is far bigger than the same face as a JPEG, `MAX_OUR_DOCTOR_PHOTO_LEN` in
-`artifacts/api-server/src/routes/admin.ts` went from **700 000 to 1 500 000**. The column is
-`NVARCHAR(MAX)` (migration 034), so no schema change. The admin page now says so: *"A PNG with the
-background removed shows the green portrait frame behind them on the patient portal; any other picture
-fills the frame."*
+`PortalDoctorCard` in `pages/portal/dashboard.tsx:1183` renders
+`<DoctorProfileFrame photo={doctor.photoDataUrl} name={doctor.fullName} />`. That single card backs both
+surfaces that show doctors — the **Our Doctors** carousel on the dashboard and the **View All** dialog — so
+one swap covers both.
 
-- **No photo at all:** `PortraitSilhouette` — filled head ellipse, outlined shoulders, collar V, and a
-  stethoscope arc with its bell, all in `#0FBE2C`. The frame, badge and outline are identical, so a card
-  without a picture still reads as a doctor, not as a broken image.
+`DoctorDescriptionDialog` (`pages/portal/dashboard.tsx:1220`) previously kept an 80 px `rounded-full` circle
+with initials; it now uses the same frame at `className="mx-auto w-40"`, which is the "other doctor profile
+preview that currently uses circular images" in the spec. The module-level `doctorInitials()` helper is
+deleted — nothing renders a circle in the portal any more.
 
-`DoctorPortrait` takes only `fullName` (used as the SVG `aria-label`, so a photo of a doctor is announced
-as that doctor) and `photoDataUrl`. The card's `alt`-equivalent role is `role="img"`.
+The **admin** Our Doctors page keeps its small circular `DoctorAvatar` in the card grid. That is the staff
+editing surface, not a patient-facing profile preview, and the spec says not to redesign unrelated
+components.
 
-**To make the three existing doctors look exactly like the mock, re-upload their photos as
-background-removed PNGs in Admin → Our Doctors.** Nothing else needs changing; the frame, edge and badge
-are already the artwork's.
-
-
-## Step 3 — one call site
-
-`PortalDoctorCard` in `pages/portal/dashboard.tsx` now renders
-`<DoctorPortrait fullName={doctor.fullName} photoDataUrl={doctor.photoDataUrl} />` in place of the
-96 px circle, and the card is `flex flex-col items-center px-4 py-6 text-center` — the frame is the full
-card width instead of a centred disc.
-
-Both surfaces that show doctors go through that one component: the **Our Doctors** carousel on the
-dashboard and the **View All** dialog. `DoctorDescriptionDialog` deliberately keeps its small circular
-avatar — it is a dialog header at 80 px, not a portrait card, and `doctorInitials` is still there for it.
+Card layout, name, specialty pill, Read Description button, carousel, pagination and the DB integration are
+unchanged; the grid cells are `h-full` with the button pinned by `mt-auto`, so a row of cards with and
+without descriptions stays level.
 
 ## Step 4 — FAQs: three rows, no scroll
 
@@ -130,22 +115,21 @@ question.
 
 ## Decisions
 
-- **Draw the artwork's path instead of recreating the shape in Tailwind.** The requirement was to match the
-  sheet exactly. Anything built from a rotated div, a clip-path polygon, or a skewed border-radius box
-  either loses the corner radii or cannot carry both the fill and the stroke.
-- **Inline SVG, not a static asset.** The frame has to be the same element that clips the photo, and the
-  gradient and clip ids must be unique per card.
-- **The silhouette, not an empty gradient.** The 4th sample in the sheet shows a doctor figure; a blank
-  frame looks like a failed upload.
-- **Fixed count over fixed height.** Both stop the column resizing. A count also removes the scrollbar the
-  user objected to, and keeps all three rows at their natural height instead of clipping the third.
-- **Alpha is detected at upload, not assumed from the extension.** The mock's gradient shows around each
-  doctor because those are background-removed PNGs. Rather than force every admin to export a PNG, the
-  browser reads the drawn canvas back: transparent source stays PNG and renders contained, opaque source
-  becomes JPEG and fills the frame. One file, two correct layouts.
-- **The photo placement follows from that, instead of one rule for everything.** `meet` on an opaque photo
-  would paste a rectangle inside a curved border; `slice` on a cut-out would crop the doctor's shoulders
-  and hide the gradient that is the whole point of the frame.
+- **Draw the shape from a path, not from Tailwind primitives.** The requirement is to match the reference
+  exactly. A rotated div, a polygon clip, or a skewed border-radius box either loses the corner radii or
+  cannot carry both the fill and the stroke.
+- **One path string, three uses.** Any duplication of the geometry (a separate outline path, say) drifts as
+  soon as someone nudges the shape.
+- **`xMidYMid slice` over a per-format branch.** The earlier version switched between `meet` for PNGs and
+  `slice` for JPEGs. With a frame this tall, centred cover is correct for an ordinary headshot and harmless
+  for a cut-out, so the presentation no longer depends on an encoding detail.
+- **`objectPosition` as a prop, not a database column.** The spec allows an image-positioning field only if
+  one is needed; a prop keeps the change frontend, and the store can adopt it later without touching this
+  component's contract.
+- **The silhouette, not an empty gradient.** The reference's fourth sample shows a doctor figure; a blank
+  frame looks like a broken upload.
+- **Fixed FAQ count over fixed height.** Both stop the column resizing. A count also removes the scrollbar
+  the user objected to and keeps all three rows at natural height.
 
 ---
 
@@ -153,46 +137,42 @@ question.
 
 ```
 pnpm.cmd run typecheck
-pnpm.cmd --dir scripts run test-contract                     # 7/7
-pnpm.cmd --dir scripts run test-our-doctors-and-portal-password   # 12/12
-pnpm.cmd --dir scripts run test-portal-promotions-faqs       # 12/12
-pnpm.cmd --dir scripts run test-portal-appointments-page     # 11/11
-pnpm.cmd --dir scripts run test-patient-notifications         # 14/14
-pnpm.cmd --dir scripts run test-doctor-notes-comments-expiry  # 19/19
-pnpm.cmd --dir scripts run test-portal-switches-and-location  # 13/13
+pnpm.cmd --dir scripts run test-contract                          # 7/7
+pnpm.cmd --dir scripts run test-our-doctors-and-portal-password   # 11/11
+pnpm.cmd --dir scripts run test-portal-promotions-faqs            # 12/12
+pnpm.cmd --dir scripts run test-portal-appointments-page          # 11/11
+pnpm.cmd --dir scripts run test-patient-notifications             # 14/14
+pnpm.cmd --dir scripts run test-doctor-notes-comments-expiry      # 19/19
+pnpm.cmd --dir scripts run test-portal-switches-and-location      # 13/13
 pnpm.cmd --dir artifacts/ace-results-portal run build
 ```
 
-`test-our-doctors-and-portal-password` asserts the exact path string, the four colour constants, the
-clip/stroke/offset layers, `translate(6 7)`, the badge geometry `plusOutlinePath(186, 50, 19, 5.5)`, both
-`preserveAspectRatio` branches, per-instance `useId()` sanitising, and that `PortalDoctorCard` — not some
-second copy — is the only place the portrait is rendered. It also asserts `doctorInitials` no longer
-appears in the card body.
+`test-our-doctors-and-portal-password` asserts the exact path string, the four colour constants, the five
+layers appearing in paint order, `translate(7 5)`, `aspect-[6/5]`, `preserveAspectRatio="xMidYMid slice"`,
+the absence of any `polygon`/`skew` code path, the `objectPosition` handling, per-instance `useId()`
+sanitising, and that the dashboard imports `DoctorProfileFrame` and contains no `DoctorPortrait`, no
+`doctorInitials` and exactly two frame call sites.
 
-A second test covers the upload side: `hasTransparentPixels()` reads the alpha channel, no matte is painted
-before it, only a transparent source is encoded `image/png`, a tainted canvas falls back instead of
-throwing, the server ceiling is `1_500_000`, and the admin page states the PNG rule.
-
-`test-portal-promotions-faqs` asserts `FAQ_PREVIEW_COUNT = 3`, the `slice`, the non-scrolling `<ul>`, and
-that no `<ul>` in the dashboard carries `overflow-y-auto` or `max-h-[84px]`.
+The geometry was checked by rasterising the component's own constants against a generated headshot
+(`@napi-rs/canvas`, `Path2D` + `clip` + `drawImage`) at three anchors — centred, top-anchored, and no photo —
+before wiring it in, which is how the flat 1.74-ratio path and the `translate(6 7)` shadow were rejected.
 
 Manual pass:
 
-1. Patient dashboard → Our Doctors: a doctor **with** a photo shows it, head intact, inside the leaning
-   frame with the green border, the bright crescent along the **bottom-right** (not under the whole card),
-   and the white plus fully inside the top-right curve, clear of the head.
-2. A doctor **without** a photo shows the silhouette on the gradient, in the same frame.
-3. Admin → Our Doctors → upload a **background-removed PNG**: the patient card shows the gradient around
-   the doctor, matching the mock. Upload a **JPG**: it fills the frame, no rectangle inset.
-4. **View All** shows the same cards; the four visible cards and the dialog's grid stay level.
-5. Read Description still opens with its circular avatar and initials.
-6. FAQs card: exactly three questions, no scrollbar, and its bottom edge still lines up with Our Doctors
-   whether the admin has 3 FAQs or 30. **View All** opens the full list.
+1. Patient dashboard → Our Doctors: a doctor **with** a photo shows the whole face inside the leaning frame,
+   green border, bright crescent along the **bottom-right** (not under the whole card), white plus fully
+   inside the top-right curve and clear of the head.
+2. A doctor **without** a photo shows the silhouette on the gradient, in the same frame at the same size.
+3. **View All** shows the same cards; rows stay level whether or not a doctor has a description.
+4. Read Description opens with the framed portrait above the name, and the admin's line breaks survive.
+5. Resize to a narrow viewport: the frame scales with the card and never overflows it.
+6. FAQs card: exactly three questions, no scrollbar, bottom edge still lining up with Our Doctors whether
+   the admin has 3 FAQs or 30. **View All** opens the full list.
 
 ---
 
 ## Deploy
 
 Commit in `work/ae-candidate`, then **Resolve → Build (isolated) → Deploy to production** in the Manager.
-No migration and no scheduler restart, but the API server changes too (`MAX_OUR_DOCTOR_PHOTO_LEN`), so
-deploy rather than shipping the SPA bundle alone.
+Portal-only change, so no migration and no scheduler restart is caused by this document — but see the
+deployment steps still outstanding for migrations 038 and the scheduler.

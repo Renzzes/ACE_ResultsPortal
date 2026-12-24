@@ -11,7 +11,7 @@ import {
 import { PatientLayout } from "@/components/layout/patient-layout";
 import { PatientProfileAvatar } from "@/components/portal/patient-profile-avatar";
 import { AssignedDoctorsSummary } from "@/components/portal/assigned-doctors-summary";
-import { DoctorPortrait } from "@/components/portal/doctor-portrait";
+import { DoctorProfileFrame } from "@/components/portal/doctor-profile-frame";
 import { PortalResultsUnlockDialog } from "@/components/portal/results-unlock-dialog";
 import { IdentityCaptureDialog } from "@/components/portal/identity-capture-dialog";
 import {
@@ -1101,14 +1101,6 @@ function diagnosticCardTitle(category: string): string {
   return DOCUMENT_CARD_TITLES[category] ?? `${resultCategoryLabel(category)} Report`;
 }
 
-function doctorInitials(fullName: string): string {
-  const cleaned = fullName.replace(/^Dr\.?\s+/i, "").trim();
-  const parts = cleaned.split(/\s+/).filter(Boolean);
-  if (parts.length >= 2) {
-    return `${parts[0][0] ?? ""}${parts[parts.length - 1][0] ?? ""}`.toUpperCase();
-  }
-  return (parts[0]?.slice(0, 2) ?? "DR").toUpperCase();
-}
 
 function DocumentFileBadgeIcon({ fileType, unlocked }: { fileType: string; unlocked: boolean }) {
   const isPdf = fileType === "pdf";
@@ -1188,7 +1180,7 @@ function PortalDoctorCard({
 }) {
   return (
     <article className="flex h-full flex-col items-center rounded-2xl border border-[#DFE9E4] bg-white px-4 py-6 text-center shadow-[0_2px_10px_rgb(21_61_43_/_0.04)]">
-      <DoctorPortrait fullName={doctor.fullName} photoDataUrl={doctor.photoDataUrl} />
+      <DoctorProfileFrame photo={doctor.photoDataUrl} name={doctor.fullName} />
       <h3 className="mt-4 text-[15px] font-bold leading-snug text-[#101D3A]">{doctor.fullName}</h3>
       <span className="mt-2.5 inline-flex items-center gap-1.5 rounded-full bg-[#E8F5ED] px-3 py-1 text-[12px] font-semibold text-[#075C3B]">
         <Stethoscope className="h-3.5 w-3.5 flex-shrink-0" />
@@ -1225,13 +1217,11 @@ function DoctorDescriptionDialog({
         {doctor ? (
           <>
             <DialogHeader className="items-center text-center">
-              <div className="mx-auto flex h-20 w-20 items-center justify-center overflow-hidden rounded-full bg-[#E4F5EC] text-xl font-bold text-[#075C3B]">
-                {doctor.photoDataUrl ? (
-                  <img src={doctor.photoDataUrl} alt={doctor.fullName} className="h-full w-full object-cover" />
-                ) : (
-                  doctorInitials(doctor.fullName)
-                )}
-              </div>
+              <DoctorProfileFrame
+                photo={doctor.photoDataUrl}
+                name={doctor.fullName}
+                className="mx-auto w-40"
+              />
               <DialogTitle className="text-[17px] font-extrabold text-[#101D3A]">
                 {doctor.fullName}
               </DialogTitle>

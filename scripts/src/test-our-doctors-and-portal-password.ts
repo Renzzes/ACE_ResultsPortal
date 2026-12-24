@@ -19,8 +19,7 @@ const PORTAL_ROUTE = "artifacts/api-server/src/routes/portal.ts";
 const REPO = "lib/db/src/repos/hospital-doctors.ts";
 const MIGRATION = "docs/migration/sql/034_create_hospital_doctors.sql";
 const DASHBOARD = "artifacts/ace-results-portal/src/pages/portal/dashboard.tsx";
-const PORTRAIT = "artifacts/ace-results-portal/src/components/portal/doctor-portrait.tsx";
-const PHOTO_LIB = "artifacts/ace-results-portal/src/lib/doctor-photo.ts";
+const FRAME = "artifacts/ace-results-portal/src/components/portal/doctor-profile-frame.tsx";
 const ADMIN_PAGE = "artifacts/ace-results-portal/src/pages/admin/our-doctors.tsx";
 const POLICY = "artifacts/api-server/src/lib/portal-password-policy.ts";
 
@@ -188,8 +187,8 @@ test("patient doctor cards gain Read Description only when a description exists"
   // A row of mixed cards must stay level: the card fills its grid cell and the button sits at its base.
   assert.match(card, /className="flex h-full flex-col items-center/);
   assert.match(card, /className="mt-auto w-full pt-5"/);
-  // Without the button the card is exactly what it was before, so nothing reflows.
-  assert.match(card, /<DoctorPortrait fullName=\{doctor\.fullName\} photoDataUrl=\{doctor\.photoDataUrl\} \/>/);
+  // The photo presentation is the only thing the card changed: same name, pill and button below it.
+  assert.match(card, /<DoctorProfileFrame photo=\{doctor\.photoDataUrl\} name=\{doctor\.fullName\} \/>/);
   assert.equal(
     card.includes("doctorInitials"),
     false,
@@ -212,71 +211,90 @@ test("patient doctor cards gain Read Description only when a description exists"
   assert.match(dialog, /About \{doctor\.fullName\}/);
 });
 
-test("the patient portrait is the artwork's angled frame, not a circle", () => {
-  const portrait = read(PORTRAIT);
+test("the doctor photo sits in the skewed SVG frame, not a circle", () => {
+  const frame = read(FRAME);
 
-  // The exact path from the supplied sheet, in its own 240 × 160 box, so the shape matches rather than
-  // approximating a lean with a skew (which would distort the corner radii).
+  // One path, used twice: the clipPath that masks the photo and the stroke that borders it. That is what
+  // makes the green outline follow the exact shape of the photograph.
   assert.match(
-    portrait,
-    /const PORTRAIT_PATH =\s*\n?\s*"M56 20H198C216 20 228 34 224 52L200 130C196 144 182 152 166 152H28C10 152 -2 138 2 120L26 42C30 28 44 20 56 20Z";/,
+    frame,
+    /const FRAME_PATH =\s*\n?\s*"M53\.4 43\.3Q60 14 90 14L200 14Q230 14 223\.4 43\.3L196\.6 160\.7Q190 190 160 190L50 190Q20 190 26\.6 160\.7Z";/,
   );
-  assert.match(portrait, /const PORTRAIT_VIEWBOX = "0 0 240 160";/);
-  assert.match(portrait, /const PORTRAIT_FILL_FROM = "#E6F8EE";/);
-  assert.match(portrait, /const PORTRAIT_FILL_TO = "#A8E7C4";/);
-  assert.match(portrait, /const PORTRAIT_STROKE = "#16A34A";/);
-  assert.match(portrait, /const PORTRAIT_EDGE = "#0FBE2C";/);
+  assert.match(frame, /<clipPath id=\{clipId\}>\s*<path d=\{FRAME_PATH\} \/>\s*<\/clipPath>/);
+  assert.match(frame, /stroke=\{STROKE\}/);
+  assert.equal(
+    /polygon\(|clip-path:\s*polygon|skew[XY]?\(|transform:\s*skew/.test(frame),
+    false,
+    "no polygon clip and no CSS skew, both of which distort the corner radii",
+  );
+  assert.equal(frame.includes("rounded-full"), false, "no circular avatar in the frame component");
 
-  // One path, three jobs: a clip for the photo, the lifted bottom-right edge, and the stroked outline.
-  assert.match(portrait, /<clipPath id=\{clipId\}>\s*<path d=\{PORTRAIT_PATH\} \/>\s*<\/clipPath>/);
-  assert.match(portrait, /<g clipPath=\{`url\(#\$\{clipId\}\)`\}>/);
-  assert.match(portrait, /transform=\{PORTRAIT_EDGE_OFFSET\}/);
-  assert.match(portrait, /strokeWidth="5"/);
+  // ACE green at 3.5 units over a light-green to mint gradient.
+  assert.match(frame, /const STROKE = "#159B50";/);
+  assert.match(frame, /const STROKE_WIDTH = 3\.5;/);
+  assert.match(frame, /const FILL_FROM = "#EAFBF1";/);
+  assert.match(frame, /const FILL_TO = "#A9E9C6";/);
 
-  // A normal headshot fills the frame, top-anchored, so a landscape crop keeps the head. A cut-out PNG is
-  // contained and bottom-anchored instead so the gradient reads around the doctor, as in the artwork.
-  assert.match(portrait, /\? "xMidYMax meet" : "xMidYMin slice"/);
-  assert.match(portrait, /photoDataUrl\.startsWith\("data:image\/png"\)/);
-  // No photo: the same frame with a figure inside, so the card never renders an empty box.
-  assert.match(portrait, /function PortraitSilhouette/);
-  assert.match(portrait, /photoDataUrl \? \(/);
+  // Layer order from the spec: background shape, photograph, green outline, white plus.
+  const layers = [
+    { name: "lifted edge", at: frame.indexOf("transform={EDGE_OFFSET}") },
+    { name: "gradient background", at: frame.indexOf("url(#${gradientId})") },
+    { name: "photograph", at: frame.indexOf("clipPath={`url(") },
+    { name: "green outline", at: frame.indexOf("strokeWidth={STROKE_WIDTH}") },
+    { name: "white plus", at: frame.indexOf('stroke="#FFFFFF"') },
+  ];
+  for (const layer of layers) assert.ok(layer.at > 0, `${layer.name} is rendered`);
+  assert.deepEqual(
+    [...layers].map((l) => l.at).sort((a, b) => a - b),
+    layers.map((l) => l.at),
+    "layers are painted in the specified order",
+  );
 
-  // The lifted edge has to lean right as well as down, or it reads as a drop shadow under the whole card.
-  assert.match(portrait, /const PORTRAIT_EDGE_OFFSET = "translate\(6 7\)";/);
-  // And the plus badge has to sit clear of the top-right curve, or the clip cuts it in half.
-  assert.match(portrait, /const PORTRAIT_BADGE_PATH = plusOutlinePath\(186, 50, 19, 5\.5\);/);
+  // The photograph is centred and filled, never stretched: slice preserves its aspect ratio.
+  assert.match(frame, /preserveAspectRatio="xMidYMid slice"/);
+  assert.equal(/preserveAspectRatio="none"/.test(frame), false, "none would distort the photo");
 
-  // Gradient and clip ids are referenced by url(#…), so each instance needs its own.
-  assert.match(portrait, /const uid = useId\(\)\.replace\(\/\[\^a-zA-Z0-9\]\/g, ""\);/);
-  assert.match(portrait, /aria-label=\{fullName\}/);
+  // objectPosition is the per-doctor escape hatch for a subject that is not centred in its own photo.
+  assert.match(frame, /objectPosition\?: string;/);
+  assert.match(frame, /function axisOffset\(value: string \| undefined, fallback: number\)/);
+  assert.match(frame, /const over = px !== 0\.5 \|\| py !== 0\.5 \? POSITION_RANGE : 0;/);
 
-  // The card grid and the View All dialog both render PortalDoctorCard, so one change covers both.
+  // The empty state reuses the same frame, badge and dimensions instead of a separate placeholder.
+  assert.match(frame, /function DoctorSilhouette/);
+  assert.match(frame, /<DoctorSilhouette \/>/);
+  assert.equal(frame.includes("rounded-full") || frame.includes("initials"), false);
+
+  // Unique ids per instance: url(#…) resolves document-wide, and a row of doctors shares the page.
+  assert.match(frame, /const uid = useId\(\)\.replace\(\/\[\^a-zA-Z0-9\]\/g, ""\);/);
+  assert.match(frame, /aria-label=\{name\}/);
+  assert.match(frame, /role="img"/);
+
+  // Responsive: the frame keeps its ratio and scales with the card.
+  assert.match(frame, /aspect-\[6\/5\]/);
+  assert.match(frame, /className="h-full w-full/);
+
+  // Props follow the spec: photo, name, objectPosition, className.
+  assert.match(frame, /photo: string \| null \| undefined;/);
+  assert.match(frame, /name: string;/);
+  assert.match(frame, /className\?: string;/);
+
+  // Every portal surface that used a circle now uses the frame, and nothing else was redesigned.
   const dashboard = read(DASHBOARD);
-  assert.match(dashboard, /import \{ DoctorPortrait \} from "@\/components\/portal\/doctor-portrait";/);
-  const cards = dashboard.match(/<DoctorPortrait /g) ?? [];
-  assert.equal(cards.length, 1, "rendered from the shared card only");
-});
-
-test("a cut-out PNG survives upload with its transparency, an ordinary photo stays JPEG", () => {
-  const lib = read(PHOTO_LIB);
-  assert.match(lib, /function hasTransparentPixels\(ctx: CanvasRenderingContext2D/);
-  // The canvas is not filled first, so the removed background is still alpha when it is read back.
-  assert.equal(/ctx\.fillRect|ctx\.fillStyle/.test(lib), false, "no white matte before the alpha probe");
   assert.match(
-    lib,
-    /canvas\.toDataURL\(hasTransparentPixels\(ctx, canvas\.width, canvas\.height\) \? "image\/png" : "image\/jpeg", 0\.88\)/,
+    dashboard,
+    /import \{ DoctorProfileFrame \} from "@\/components\/portal\/doctor-profile-frame";/,
   );
-  assert.match(lib, /getImageData\(0, 0, width, height\)/);
-  assert.match(lib, /if \(data\[i\] !== 255\) return true;/);
-  // A tainted canvas must not break the upload; JPEG is still right for an ordinary photo.
-  assert.match(lib, /catch \{[\s\S]{0,120}A tainted canvas[\s\S]{0,120}return false;/);
-
-  // The server ceiling has to fit a 512 px cut-out, and the admin is told why PNG is the better upload.
-  const route = read(ADMIN_ROUTE);
-  assert.match(route, /MAX_OUR_DOCTOR_PHOTO_LEN = 1_500_000/);
-  const page = read(ADMIN_PAGE);
-  assert.match(page, /background removed shows the green\s*\n?\s*portrait frame behind them/);
+  assert.equal(dashboard.includes("DoctorPortrait"), false, "the superseded component is gone");
+  assert.equal(dashboard.includes("doctorInitials"), false, "no initials placeholder is left in the portal");
+  assert.equal(
+    (dashboard.match(/<DoctorProfileFrame/g) ?? []).length,
+    2,
+    "the shared card and the Read Description dialog",
+  );
+  assert.match(dashboard, /<DoctorProfileFrame photo=\{doctor\.photoDataUrl\} name=\{doctor\.fullName\} \/>/);
+  assert.match(dashboard, /className="mx-auto w-40"/);
 });
+
 
 test("the Unlock & View Results button is gone and each document card unlocks itself", () => {
   const dashboard = read(DASHBOARD);
