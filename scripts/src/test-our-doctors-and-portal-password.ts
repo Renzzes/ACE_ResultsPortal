@@ -19,6 +19,7 @@ const PORTAL_ROUTE = "artifacts/api-server/src/routes/portal.ts";
 const REPO = "lib/db/src/repos/hospital-doctors.ts";
 const MIGRATION = "docs/migration/sql/034_create_hospital_doctors.sql";
 const DASHBOARD = "artifacts/ace-results-portal/src/pages/portal/dashboard.tsx";
+const PORTRAIT = "artifacts/ace-results-portal/src/components/portal/doctor-portrait.tsx";
 const ADMIN_PAGE = "artifacts/ace-results-portal/src/pages/admin/our-doctors.tsx";
 const POLICY = "artifacts/api-server/src/lib/portal-password-policy.ts";
 
@@ -187,7 +188,12 @@ test("patient doctor cards gain Read Description only when a description exists"
   assert.match(card, /className="flex h-full flex-col items-center/);
   assert.match(card, /className="mt-auto w-full pt-5"/);
   // Without the button the card is exactly what it was before, so nothing reflows.
-  assert.match(card, /doctorInitials\(doctor\.fullName\)/);
+  assert.match(card, /<DoctorPortrait fullName=\{doctor\.fullName\} photoDataUrl=\{doctor\.photoDataUrl\} \/>/);
+  assert.equal(
+    card.includes("doctorInitials"),
+    false,
+    "the initials circle is replaced by the angled portrait frame",
+  );
 
   assert.match(
     dashboard,
@@ -203,6 +209,44 @@ test("patient doctor cards gain Read Description only when a description exists"
   assert.match(dialog, /whitespace-pre-line/, "the admin's line breaks survive");
   assert.match(dialog, /\{doctor\.description\}/);
   assert.match(dialog, /About \{doctor\.fullName\}/);
+});
+
+test("the patient portrait is the artwork's angled frame, not a circle", () => {
+  const portrait = read(PORTRAIT);
+
+  // The exact path from the supplied sheet, in its own 240 × 160 box, so the shape matches rather than
+  // approximating a lean with a skew (which would distort the corner radii).
+  assert.match(
+    portrait,
+    /const PORTRAIT_PATH =\s*\n?\s*"M56 20H198C216 20 228 34 224 52L200 130C196 144 182 152 166 152H28C10 152 -2 138 2 120L26 42C30 28 44 20 56 20Z";/,
+  );
+  assert.match(portrait, /const PORTRAIT_VIEWBOX = "0 0 240 160";/);
+  assert.match(portrait, /const PORTRAIT_FILL_FROM = "#E6F8EE";/);
+  assert.match(portrait, /const PORTRAIT_FILL_TO = "#A8E7C4";/);
+  assert.match(portrait, /const PORTRAIT_STROKE = "#16A34A";/);
+  assert.match(portrait, /const PORTRAIT_EDGE = "#0FBE2C";/);
+
+  // One path, three jobs: a clip for the photo, the lifted bottom-right edge, and the stroked outline.
+  assert.match(portrait, /<clipPath id=\{clipId\}>\s*<path d=\{PORTRAIT_PATH\} \/>\s*<\/clipPath>/);
+  assert.match(portrait, /<g clipPath=\{`url\(#\$\{clipId\}\)`\}>/);
+  assert.match(portrait, /transform=\{PORTRAIT_EDGE_OFFSET\}/);
+  assert.match(portrait, /strokeWidth="5"/);
+
+  // A headshot cropped to a landscape frame must keep the head.
+  assert.match(portrait, /preserveAspectRatio="xMidYMin slice"/);
+  // No photo: the same frame with a figure inside, so the card never renders an empty box.
+  assert.match(portrait, /function PortraitSilhouette/);
+  assert.match(portrait, /photoDataUrl \? \(/);
+
+  // Gradient and clip ids are referenced by url(#…), so each instance needs its own.
+  assert.match(portrait, /const uid = useId\(\)\.replace\(\/\[\^a-zA-Z0-9\]\/g, ""\);/);
+  assert.match(portrait, /aria-label=\{fullName\}/);
+
+  // The card grid and the View All dialog both render PortalDoctorCard, so one change covers both.
+  const dashboard = read(DASHBOARD);
+  assert.match(dashboard, /import \{ DoctorPortrait \} from "@\/components\/portal\/doctor-portrait";/);
+  const cards = dashboard.match(/<DoctorPortrait /g) ?? [];
+  assert.equal(cards.length, 1, "rendered from the shared card only");
 });
 
 test("the Unlock & View Results button is gone and each document card unlocks itself", () => {

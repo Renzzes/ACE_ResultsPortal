@@ -11,6 +11,7 @@ import {
 import { PatientLayout } from "@/components/layout/patient-layout";
 import { PatientProfileAvatar } from "@/components/portal/patient-profile-avatar";
 import { AssignedDoctorsSummary } from "@/components/portal/assigned-doctors-summary";
+import { DoctorPortrait } from "@/components/portal/doctor-portrait";
 import { PortalResultsUnlockDialog } from "@/components/portal/results-unlock-dialog";
 import { IdentityCaptureDialog } from "@/components/portal/identity-capture-dialog";
 import {
@@ -93,6 +94,9 @@ import { Input } from "@/components/ui/input";
 import type { PortalResult } from "@workspace/api-client-react";
 
 const DOCTORS_PER_PAGE = 4;
+
+/** Questions shown on the dashboard card; the rest are one tap away on the full FAQs page. */
+const FAQ_PREVIEW_COUNT = 3;
 
 /** A slide needs long enough to be read but short enough that the carousel still moves. */
 const PROMOTION_AUTO_ADVANCE_MS = 7000;
@@ -226,6 +230,7 @@ export default function PortalDashboardPage() {
     retry: false,
   });
   const portalFaqs = faqsQuery.data?.data ?? [];
+  const visibleFaqs = portalFaqs.slice(0, FAQ_PREVIEW_COUNT);
 
   const loading = overviewQuery.isLoading;
   const errored = overviewQuery.isError;
@@ -895,10 +900,11 @@ export default function PortalDashboardPage() {
                   />
                 </div>
               ) : (
-                // Two rows tall (13px text + py-2.5 + hairline dividers): the card must not stretch the
-                // column past Our Doctors, so the remaining questions scroll inside it.
-                <ul className="ace-scroll max-h-[84px] divide-y divide-[#DFE9E4] overflow-y-auto rounded-xl border border-[#DFE9E4]">
-                  {portalFaqs.map((faq) => (
+                // A fixed count, not a scroll box: three rows give the card a height that never depends on
+                // how many FAQs the admin published, so it cannot resize the Our Doctors column beside it.
+                // Everything past the third is reachable from View All.
+                <ul className="divide-y divide-[#DFE9E4] rounded-xl border border-[#DFE9E4]">
+                  {visibleFaqs.map((faq) => (
                     <li key={faq.id}>
                       <button
                         type="button"
@@ -1182,13 +1188,7 @@ function PortalDoctorCard({
 }) {
   return (
     <article className="flex h-full flex-col items-center rounded-2xl border border-[#DFE9E4] bg-white px-4 py-6 text-center shadow-[0_2px_10px_rgb(21_61_43_/_0.04)]">
-      <div className="flex h-24 w-24 items-center justify-center overflow-hidden rounded-full bg-[#E4F5EC] text-xl font-bold text-[#075C3B]">
-        {doctor.photoDataUrl ? (
-          <img src={doctor.photoDataUrl} alt={doctor.fullName} className="h-full w-full object-cover" />
-        ) : (
-          doctorInitials(doctor.fullName)
-        )}
-      </div>
+      <DoctorPortrait fullName={doctor.fullName} photoDataUrl={doctor.photoDataUrl} />
       <h3 className="mt-4 text-[15px] font-bold leading-snug text-[#101D3A]">{doctor.fullName}</h3>
       <span className="mt-2.5 inline-flex items-center gap-1.5 rounded-full bg-[#E8F5ED] px-3 py-1 text-[12px] font-semibold text-[#075C3B]">
         <Stethoscope className="h-3.5 w-3.5 flex-shrink-0" />

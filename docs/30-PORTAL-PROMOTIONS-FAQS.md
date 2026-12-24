@@ -73,12 +73,14 @@ the banner with round prev/next arrows, the slide title underneath, and dot indi
 every 7 s and only when more than one slide exists. `alt` carries the title, so the content survives a
 blocked image. `View All` opens every slide in a scrollable dialog.
 
-**FAQs** — chat-bubble icon, subtitle, and every active question as a row with a chevron, scrolling
-inside the card (thin `ace-scroll` bar). The box is two rows tall (`max-h-[84px]`), so its height never
-depends on how many FAQs exist and the card cannot resize the Our Doctors column beside it. Clicking a row
+**FAQs** — chat-bubble icon, subtitle, and the first three active questions (`FAQ_PREVIEW_COUNT = 3`) as a
+row with a chevron. The list itself neither scrolls nor grows: three rows give the card a height that never
+depends on how many FAQs the admin published, so it cannot resize the Our Doctors column beside it, and
+`View All` already reaches every question. Clicking a row
 opens the answer in a dialog; nothing expands inline. `View All` navigates to `/portal/faqs`, the
 searchable full list added in `docs/31-PORTAL-APPOINTMENTS-BOOKING.md`.
-Doc 32 replaced the five-question preview with this scrolling list and set the carousel frame to 16:9.
+Doc 32 set the carousel frame to 16:9; doc 33 replaced the two-row scrolling version with this fixed three
+rows.
 
 ---
 

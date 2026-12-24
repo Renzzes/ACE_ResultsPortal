@@ -264,17 +264,19 @@ test("promotions render as a carousel and FAQ answers open in a dialog", () => {
   assert.equal(dashboard.includes("FaqAllDialog"), false, "superseded by the FAQs page");
   assert.match(dashboard, /function PromotionGalleryDialog/);
 
-  // The banner frame is the same 16:9 the uploader enforces. The FAQ panel is two rows tall and scrolls in
-  // place: its own height never depends on how many questions the admin published, so it cannot stretch
-  // the column and resize the Our Doctors card beside it.
+  // The banner frame is the same 16:9 the uploader enforces. The FAQ panel shows a fixed three questions
+  // and no scroll container: its own height never depends on how many questions the admin published, so it
+  // cannot stretch the column and resize the Our Doctors card beside it. The rest are on the FAQs page.
   assert.equal(dashboard.includes("aspect-[16/7]"), false, "the compressed frame is gone");
   assert.match(dashboard, /aspect-\[16\/9\]/);
-  assert.match(dashboard, /<ul className="ace-scroll max-h-\[84px\][^"]*overflow-y-auto/);
+  assert.match(dashboard, /const FAQ_PREVIEW_COUNT = 3;/);
+  assert.match(dashboard, /portalFaqs\.slice\(0, FAQ_PREVIEW_COUNT\)/);
+  assert.match(dashboard, /<ul className="divide-y divide-\[#DFE9E4\] rounded-xl border border-\[#DFE9E4\]">/);
   assert.equal(
-    /<ul className="ace-scroll[^"]*flex-1[^"]*"/.test(dashboard),
+    /<ul[^>]*overflow-y-auto/.test(dashboard),
     false,
-    "a flex-1 list has no definite height to scroll inside, so it grew with the data",
+    "the preview list must not scroll — View All already reaches every question",
   );
+  assert.equal(dashboard.includes("max-h-[84px]"), false, "the two-row scroll box is superseded by the fixed count");
   assert.match(dashboard, /className="flex min-h-0 flex-1 flex-col[^"]*"/, "the FAQ card fills the column");
-  assert.equal(dashboard.includes("FAQ_PREVIEW_COUNT"), false, "every FAQ is reachable without leaving the card");
 });

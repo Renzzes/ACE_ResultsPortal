@@ -60,18 +60,21 @@ Admin (`pages/admin/promotions.tsx`) states the standard in the add and edit for
 The patient dashboard renders the carousel, its skeleton and its empty state at `aspect-[16/9]` — the
 same frame, so what the admin sees is what the patient gets. `aspect-[16/7]` is gone.
 
-## Step 3 — FAQs show two rows and never resize the column
+## Step 3 — FAQs show a fixed three rows and never resize the column
 
-`pages/portal/dashboard.tsx`: the FAQ list is
-`<ul className="ace-scroll max-h-[84px] … overflow-y-auto">` — 84 px is two rows at this card's metrics
-(13 px question + `py-2.5` + hairline dividers). Every active question is still reachable by scrolling
-inside the box (`FAQ_PREVIEW_COUNT` and `visibleFaqs` were deleted), but the list's height no longer
-depends on how many FAQs the admin published, so the card cannot stretch the right column and resize the
-Our Doctors card next to it. The loading and empty states are `flex-shrink-0`.
+`pages/portal/dashboard.tsx`: the FAQ preview list is capped by count, not by height —
+`portalFaqs.slice(0, FAQ_PREVIEW_COUNT)` with `FAQ_PREVIEW_COUNT = 3`, rendered as a plain bordered
+`<ul>`. Because the number of rows is fixed, the card's height cannot depend on how many FAQs the admin
+published, so it cannot stretch the right column and resize the Our Doctors card next to it. Everything
+past the third question is one tap away behind **View All**, which is why the list no longer scrolls.
+The loading and empty states are `flex-shrink-0`.
 
-`flex-1` on the `<ul>` was the first attempt and is wrong here: the aside's height is content-driven, so a
-flex-basis list simply took its content height (all seven questions showed) and the grid row grew with it.
-The cap is what makes the height definite.
+Two earlier attempts are worth recording. `flex-1` on the `<ul>` was wrong: the aside's height is
+content-driven, so a flex-basis list simply took its content height and the grid row grew with it. A
+two-row `max-h-[84px]` box with `overflow-y-auto` did fix the height, but the user asked for three visible
+questions and pointed out that a scrollbar inside a card with a View All button is doing the same job
+twice. The count cap is what makes the height definite without the scroll.
+
 
 ## Step 3b — outcomes are toasts, not page banners
 
