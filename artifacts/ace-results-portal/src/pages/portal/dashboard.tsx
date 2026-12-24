@@ -10,7 +10,6 @@ import {
 } from "@workspace/api-client-react";
 import { PatientLayout } from "@/components/layout/patient-layout";
 import { PatientProfileAvatar } from "@/components/portal/patient-profile-avatar";
-import { PatientAccountDialog } from "@/components/portal/patient-account-dialog";
 import { ContactSupportDialog } from "@/components/portal/contact-support-dialog";
 import { AssignedDoctorsSummary } from "@/components/portal/assigned-doctors-summary";
 import { PortalResultsUnlockDialog } from "@/components/portal/results-unlock-dialog";
@@ -47,7 +46,11 @@ import {
 } from "@/lib/portal-results-access";
 import {
   fetchPortalDoctors,
+  fetchPortalFaqs,
+  fetchPortalPromotions,
+  type FaqItem,
   type OurDoctorItem,
+  type PromotionItem,
 } from "@/lib/admin-api";
 import {
   fetchPortalMessageThreads,
@@ -70,6 +73,7 @@ import { useAuth } from "@/lib/auth";
 import {
   BookOpen,
   CalendarDays,
+  ChevronDown,
   ChevronLeft,
   ChevronRight as ChevronRightIcon,
   ExternalLink,
@@ -78,8 +82,9 @@ import {
   Lock,
   LockOpen,
   Mail,
+  Megaphone,
   MessageSquare,
-  Pencil,
+  MessagesSquare,
   Phone,
   Search,
   Stethoscope,
@@ -91,6 +96,10 @@ import { Input } from "@/components/ui/input";
 import type { PortalResult } from "@workspace/api-client-react";
 
 const DOCTORS_PER_PAGE = 4;
+const FAQ_PREVIEW_COUNT = 5;
+
+/** A slide needs long enough to be read but short enough that the carousel still moves. */
+const PROMOTION_AUTO_ADVANCE_MS = 7000;
 
 function DocumentHeroIcon() {
   return (
@@ -115,7 +124,6 @@ export default function PortalDashboardPage() {
   const { portalAuth } = useAuth();
   const { toast } = useToast();
   const [viewer, setViewer] = useState<ResultViewerState | null>(null);
-  const [accountOpen, setAccountOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [accessHelpOpen, setAccessHelpOpen] = useState(false);
   const [unlockOpen, setUnlockOpen] = useState(false);
@@ -128,6 +136,10 @@ export default function PortalDashboardPage() {
   const [allDoctorsOpen, setAllDoctorsOpen] = useState(false);
   const [doctorBio, setDoctorBio] = useState<OurDoctorItem | null>(null);
   const [documentOpening, setDocumentOpening] = useState(false);
+  const [promotionIndex, setPromotionIndex] = useState(0);
+  const [allPromotionsOpen, setAllPromotionsOpen] = useState(false);
+  const [allFaqsOpen, setAllFaqsOpen] = useState(false);
+  const [faqAnswer, setFaqAnswer] = useState<FaqItem | null>(null);
   const [unlockResultId, setUnlockResultId] = useState<number | null>(null);
   const [unlockNotice, setUnlockNotice] = useState<string | null>(null);
   const [captureFor, setCaptureFor] = useState<PortalResult | null>(null);
@@ -186,7 +198,6 @@ export default function PortalDashboardPage() {
     () => sortPortalResultsByRelease(resultsQuery.data ?? []),
     [resultsQuery.data],
   );
-  const latestResult = sortedResults[0] ?? null;
   const displayedResults = sortedResults.slice(0, 5);
 
   const doctorsQuery = useQuery({
@@ -202,6 +213,24 @@ export default function PortalDashboardPage() {
     safeDoctorPage * DOCTORS_PER_PAGE + DOCTORS_PER_PAGE,
   );
 
+  const promotionsQuery = useQuery({
+    queryKey: ["portal-promotions"],
+    queryFn: fetchPortalPromotions,
+    retry: false,
+  });
+  const promotions = promotionsQuery.data?.data ?? [];
+  const safePromotionIndex = promotions.length
+    ? Math.min(promotionIndex, promotions.length - 1)
+    : 0;
+
+  const faqsQuery = useQuery({
+    queryKey: ["portal-faqs"],
+    queryFn: fetchPortalFaqs,
+    retry: false,
+  });
+  const portalFaqs = faqsQuery.data?.data ?? [];
+  const visibleFaqs = portalFaqs.slice(0, FAQ_PREVIEW_COUNT);
+
   const loading = overviewQuery.isLoading;
   const errored = overviewQuery.isError;
   const resultsRejected =
@@ -209,7 +238,7 @@ export default function PortalDashboardPage() {
     resultsQuery.error instanceof ApiError &&
     resultsQuery.error.status === 403;
 
-  async function openResultDocument(result: NonNullable<typeof latestResult>) {
+  async function openResultDocument(result: PortalResult) {
     if (!hasPortalResultGrant(result.id)) {
       promptForCode(result.id);
       return;
@@ -248,9 +277,14 @@ export default function PortalDashboardPage() {
     if (resultsRejected) clearPortalResultGrants();
   }, [resultsRejected]);
 
-  const latestResultLabel = latestResult
-    ? formatPortalDate(resultReleasedAt(latestResult))
-    : "Not yet available";
+  useEffect(() => {
+    if (promotions.length < 2) return;
+    const timer = window.setInterval(
+      () => setPromotionIndex((idx) => (idx + 1) % promotions.length),
+      PROMOTION_AUTO_ADVANCE_MS,
+    );
+    return () => window.clearInterval(timer);
+  }, [promotions.length]);
 
   async function handleUnlock(accessCode: string) {
     if (unlockResultId == null) {
@@ -402,8 +436,8 @@ export default function PortalDashboardPage() {
               </button>
             </div>
           ) : (
-            <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-              <div className="flex min-w-0 flex-col items-center gap-3 sm:flex-row sm:items-start">
+            <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,1fr)] lg:gap-0">
+              <div className="flex min-w-0 flex-col items-center gap-3 sm:flex-row sm:items-center sm:gap-4 lg:pr-6">
                 <PatientProfileAvatar
                   patientId={photoKey}
                   firstName={patient.firstName}
@@ -421,8 +455,6 @@ export default function PortalDashboardPage() {
                   </h2>
                   <p className="mt-1.5 text-[13px] text-[#687A93]">
                     {age != null ? `${age} years old` : "Age —"}
-                    {" · Sex — · DOB: "}
-                    {formatPortalDate(patient.dateOfBirth)}
                   </p>
                   <div className="mt-2.5 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-[13px] text-[#26364C] sm:justify-start">
                     <span className="inline-flex items-center gap-1.5">
@@ -437,32 +469,80 @@ export default function PortalDashboardPage() {
                 </div>
               </div>
 
-              <div className="hidden h-24 w-px bg-[#DFE9E4] xl:block" aria-hidden />
-
-              <div className="grid min-w-0 flex-1 gap-3 sm:grid-cols-3 xl:max-w-2xl">
-                <MetaRow
-                  icon={CalendarDays}
-                  label="Date of Birth"
-                  value={formatPortalDate(patient.dateOfBirth)}
-                />
+              <div className="flex min-w-0 flex-col justify-center border-[#DFE9E4] py-1 max-lg:border-t max-lg:pt-3 lg:border-l lg:px-6">
                 <AssignedDoctorsSummary
                   doctors={doctors}
                   loading={overviewQuery.isLoading}
                   error={overviewQuery.isError}
                   onRetry={() => void overviewQuery.refetch()}
                 />
-                <MetaRow icon={FileText} label="Latest Result" value={latestResultLabel} />
               </div>
 
-              <Button
-                type="button"
-                variant="outline"
-                className="h-10 gap-1.5 rounded-xl border-[#DFE9E4] text-[#26364C] lg:self-start"
-                onClick={() => setAccountOpen(true)}
-              >
-                <Pencil className="h-4 w-4" />
-                Edit Profile
-              </Button>
+              <div className="flex min-w-0 flex-col justify-center border-[#DFE9E4] py-1 max-lg:border-t max-lg:pt-3 lg:border-l lg:pl-6">
+                <div className="flex items-start gap-2.5">
+                  <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-[#E4F5EC] text-[#07864B]">
+                    <CalendarDays className="h-3.5 w-3.5" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="text-[11px] font-medium text-[#687A93]">Appointments</p>
+                      {!overviewQuery.isLoading && nextAppointment ? (
+                        <span className="inline-flex rounded-full bg-[#E4F5EC] px-2 py-0.5 text-[10px] font-semibold text-[#07864B]">
+                          Upcoming
+                        </span>
+                      ) : null}
+                    </div>
+                    {overviewQuery.isLoading ? (
+                      <div className="mt-1.5 space-y-1.5">
+                        <div className="h-3.5 w-32 animate-pulse rounded bg-[#E4F5EC]" />
+                        <div className="h-3 w-24 animate-pulse rounded bg-[#E4F5EC]" />
+                      </div>
+                    ) : appointmentsUnavailable ? (
+                      <>
+                        <p className="mt-0.5 text-[13px] font-semibold text-[#101D3A]">
+                          Temporarily unavailable
+                        </p>
+                        <p className="mt-0.5 text-[11px] leading-snug text-[#687A93]">
+                          {appointments?.message ??
+                            "Appointment information could not be reached right now. Please check again later or contact the hospital."}
+                        </p>
+                      </>
+                    ) : nextAppointment ? (
+                      <>
+                        <p className="mt-1 truncate text-[13px] font-semibold text-[#101D3A]">
+                          {formatPortalLongDate(nextAppointment.date)}
+                        </p>
+                        <p className="mt-0.5 truncate text-[11px] text-[#075C3B]">
+                          {nextAppointment.time ?? "Time TBD"}
+                          {" · "}
+                          {nextAppointment.doctorName?.trim() || "Doctor not specified"}
+                        </p>
+                        <p className="mt-0.5 truncate text-[11px] text-[#687A93]">
+                          {nextAppointment.departmentName?.trim() ||
+                            nextAppointment.specialtyName?.trim() ||
+                            "Clinic not specified"}
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <p className="mt-0.5 text-[13px] font-semibold text-[#101D3A]">
+                          Nothing scheduled
+                        </p>
+                        <p className="mt-0.5 text-[11px] leading-snug text-[#687A93]">
+                          You have no upcoming appointments at this time.
+                        </p>
+                      </>
+                    )}
+                    <Link
+                      href="/portal/history"
+                      className="mt-1.5 inline-flex items-center gap-1 text-[12px] font-semibold text-[#07864B] no-underline hover:underline"
+                    >
+                      View all
+                      <ChevronRightIcon className="h-3.5 w-3.5" />
+                    </Link>
+                  </div>
+                </div>
+              </div>
             </div>
           )}
         </section>
@@ -672,58 +752,154 @@ export default function PortalDashboardPage() {
 
           {/* Right column */}
           <aside className="flex min-w-0 flex-col gap-3">
-            <section
-              id="portal-appointments"
-              className="rounded-2xl border border-[#DFE9E4] bg-white p-4 shadow-[0_4px_16px_rgb(21_61_43_/_0.05)]"
-            >
-              <div className="mb-3 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#E4F5EC] text-[#07864B]">
-                    <CalendarDays className="h-4 w-4" />
+            <section className="rounded-2xl border border-[#DFE9E4] bg-white p-4 shadow-[0_4px_16px_rgb(21_61_43_/_0.05)]">
+              <div className="mb-3 flex items-start justify-between gap-2">
+                <div className="flex min-w-0 items-start gap-2">
+                  <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-[#E4F5EC] text-[#07864B]">
+                    <Megaphone className="h-4 w-4" />
                   </span>
-                  <h3 className="text-[15px] font-bold text-[#101D3A]">Appointments</h3>
+                  <div className="min-w-0">
+                    <h3 className="text-[15px] font-bold text-[#101D3A]">Promotions and Updates</h3>
+                    <p className="mt-0.5 text-[12px] leading-snug text-[#687A93]">
+                      Stay informed about our latest promos, health programs, and announcements.
+                    </p>
+                  </div>
                 </div>
-                <Link
-                  href="/portal/history"
-                  className="inline-flex items-center gap-1 text-[13px] font-semibold text-[#07864B] no-underline hover:underline"
-                >
-                  View all
-                  <ChevronRightIcon className="h-4 w-4" />
-                </Link>
+                {promotions.length > 1 ? (
+                  <button
+                    type="button"
+                    onClick={() => setAllPromotionsOpen(true)}
+                    className="inline-flex flex-shrink-0 items-center gap-1 text-[13px] font-semibold text-[#07864B] no-underline hover:underline"
+                  >
+                    View All
+                    <ChevronRightIcon className="h-4 w-4" />
+                  </button>
+                ) : null}
               </div>
-              {overviewQuery.isLoading ? (
-                <div className="h-28 animate-pulse rounded-xl bg-[#E4F5EC]" />
-              ) : appointmentsUnavailable ? (
-                <EmptyPanel
-                  icon={CalendarDays}
-                  title="No upcoming appointments"
-                  body={
-                    appointments?.message ??
-                    "Appointment information is temporarily unavailable. Please check again later or contact the hospital."
-                  }
-                />
-              ) : nextAppointment ? (
-                <div className="rounded-xl border border-[#DFE9E4] bg-[#F6F9F7] px-3 py-3">
-                  <p className="text-sm font-bold text-[#101D3A]">
-                    {nextAppointment.time ?? "Time TBD"}
-                  </p>
-                  <p className="mt-1 text-[13px] font-semibold text-[#075C3B]">
-                    {nextAppointment.doctorName?.trim() || "Doctor not specified"}
-                  </p>
-                  <p className="mt-0.5 text-xs text-[#687A93]">
-                    {formatPortalLongDate(nextAppointment.date)}
-                    {" · "}
-                    {nextAppointment.departmentName?.trim() ||
-                      nextAppointment.specialtyName?.trim() ||
-                      "Clinic not specified"}
+
+              {promotionsQuery.isLoading ? (
+                <div className="aspect-[16/7] w-full animate-pulse rounded-xl bg-[#E4F5EC]" />
+              ) : promotions.length === 0 ? (
+                <div className="flex aspect-[16/7] w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#DFE9E4] bg-[#F6F9F7] px-4 text-center">
+                  <Megaphone className="h-5 w-5 text-[#A9B8C6]" aria-hidden />
+                  <p className="text-[13px] font-semibold text-[#26364C]">No promotions yet</p>
+                  <p className="text-[11px] leading-snug text-[#687A93]">
+                    Hospital promos and health programs will appear here.
                   </p>
                 </div>
               ) : (
+                <>
+                  <div className="relative overflow-hidden rounded-xl bg-[#0B2117]">
+                    <img
+                      src={promotions[safePromotionIndex].imageDataUrl}
+                      alt={promotions[safePromotionIndex].title}
+                      className="aspect-[16/7] w-full object-cover"
+                    />
+                    {promotions.length > 1 ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPromotionIndex(
+                              (safePromotionIndex - 1 + promotions.length) % promotions.length,
+                            )
+                          }
+                          aria-label="Previous promotion"
+                          className="absolute left-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-[#075C3B] shadow-[0_2px_10px_rgb(16_29_58_/_0.2)] transition hover:bg-white"
+                        >
+                          <ChevronLeft className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPromotionIndex((safePromotionIndex + 1) % promotions.length)}
+                          aria-label="Next promotion"
+                          className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-[#075C3B] shadow-[0_2px_10px_rgb(16_29_58_/_0.2)] transition hover:bg-white"
+                        >
+                          <ChevronRightIcon className="h-4 w-4" />
+                        </button>
+                      </>
+                    ) : null}
+                  </div>
+                  {promotions.length > 1 ? (
+                    <>
+                      <p className="mt-2 truncate text-[12px] font-semibold text-[#101D3A]">
+                        {promotions[safePromotionIndex].title}
+                      </p>
+                      <div className="mt-2 flex items-center justify-center gap-2">
+                        {promotions.map((promotion, idx) => (
+                          <button
+                            key={promotion.id}
+                            type="button"
+                            onClick={() => setPromotionIndex(idx)}
+                            aria-label={`Promotion ${idx + 1}`}
+                            aria-current={idx === safePromotionIndex}
+                            className={`h-2 w-2 rounded-full transition ${
+                              idx === safePromotionIndex ? "bg-[#07864B]" : "bg-[#D2DDD7]"
+                            }`}
+                          />
+                        ))}
+                      </div>
+                    </>
+                  ) : null}
+                </>
+              )}
+            </section>
+
+            <section className="rounded-2xl border border-[#DFE9E4] bg-white p-4 shadow-[0_4px_16px_rgb(21_61_43_/_0.05)]">
+              <div className="mb-3 flex items-start justify-between gap-2">
+                <div className="flex min-w-0 items-start gap-2">
+                  <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-[#E4F5EC] text-[#07864B]">
+                    <MessagesSquare className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <h3 className="text-[15px] font-bold text-[#101D3A]">FAQs</h3>
+                    <p className="mt-0.5 text-[12px] leading-snug text-[#687A93]">
+                      Find answers to common questions about your account, results, appointments, and
+                      other hospital services.
+                    </p>
+                  </div>
+                </div>
+                {portalFaqs.length > FAQ_PREVIEW_COUNT ? (
+                  <button
+                    type="button"
+                    onClick={() => setAllFaqsOpen(true)}
+                    className="inline-flex flex-shrink-0 items-center gap-1 text-[13px] font-semibold text-[#07864B] no-underline hover:underline"
+                  >
+                    View All
+                    <ChevronRightIcon className="h-4 w-4" />
+                  </button>
+                ) : null}
+              </div>
+
+              {faqsQuery.isLoading ? (
+                <div className="space-y-1.5">
+                  <div className="h-9 animate-pulse rounded-lg bg-[#E4F5EC]" />
+                  <div className="h-9 animate-pulse rounded-lg bg-[#E4F5EC]" />
+                  <div className="h-9 animate-pulse rounded-lg bg-[#E4F5EC]" />
+                </div>
+              ) : portalFaqs.length === 0 ? (
                 <EmptyPanel
-                  icon={CalendarDays}
-                  title="No upcoming appointments"
-                  body="You have no scheduled appointments at this time."
+                  icon={MessagesSquare}
+                  title="No FAQs yet"
+                  body="Common questions and their answers will appear here."
                 />
+              ) : (
+                <ul className="divide-y divide-[#DFE9E4] overflow-hidden rounded-xl border border-[#DFE9E4]">
+                  {visibleFaqs.map((faq) => (
+                    <li key={faq.id}>
+                      <button
+                        type="button"
+                        onClick={() => setFaqAnswer(faq)}
+                        className="flex w-full items-center gap-2 bg-white px-3 py-2.5 text-left transition hover:bg-[#F6F9F7]"
+                      >
+                        <span className="min-w-0 flex-1 text-[13px] font-semibold text-[#101D3A]">
+                          {faq.question}
+                        </span>
+                        <ChevronDown className="h-4 w-4 flex-shrink-0 text-[#687A93]" aria-hidden />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
               )}
             </section>
 
@@ -838,9 +1014,18 @@ export default function PortalDashboardPage() {
         </div>
       </div>
 
-      <PatientAccountDialog open={accountOpen} onOpenChange={setAccountOpen} />
       <ContactSupportDialog open={helpOpen} onOpenChange={setHelpOpen} />
       <AccessCodeInstructionsDialog open={accessHelpOpen} onOpenChange={setAccessHelpOpen} />
+      <PromotionGalleryDialog
+        open={allPromotionsOpen}
+        onOpenChange={setAllPromotionsOpen}
+        promotions={promotions}
+      />
+      <FaqAllDialog open={allFaqsOpen} onOpenChange={setAllFaqsOpen} faqs={portalFaqs} />
+      <FaqAnswerDialog
+        faq={faqAnswer}
+        onOpenChange={(open) => (!open ? setFaqAnswer(null) : undefined)}
+      />
       <AllDoctorsDialog
         open={allDoctorsOpen}
         onOpenChange={setAllDoctorsOpen}
@@ -905,30 +1090,6 @@ function AccessCodeInstructionsDialog({
         </Button>
       </DialogContent>
     </Dialog>
-  );
-}
-
-function MetaRow({
-  icon: Icon,
-  label,
-  value,
-}: {
-  icon: typeof CalendarDays;
-  label: string;
-  value: string;
-}) {
-  return (
-    <div className="flex items-start gap-2.5">
-      <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-[#E4F5EC] text-[#07864B]">
-        <Icon className="h-3.5 w-3.5" />
-      </span>
-      <div className="min-w-0">
-        <p className="text-[11px] font-medium text-[#687A93]">{label}</p>
-        <p className="mt-0.5 text-[13px] font-semibold text-[#101D3A] [overflow-wrap:anywhere]">
-          {value}
-        </p>
-      </div>
-    </div>
   );
 }
 
@@ -1179,6 +1340,130 @@ function AllDoctorsDialog({
               <PortalDoctorCard key={doctor.id} doctor={doctor} onReadDescription={onReadDescription} />
             ))}
           </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function PromotionGalleryDialog({
+  open,
+  onOpenChange,
+  promotions,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  promotions: PromotionItem[];
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="ace-scroll max-h-[88vh] w-[min(96vw,46rem)] max-w-3xl overflow-y-auto border-[#DFE9E4] bg-white sm:rounded-2xl">
+        <DialogHeader className="text-left">
+          <DialogTitle className="text-[#101D3A]">Promotions and Updates</DialogTitle>
+          <DialogDescription className="text-[#687A93]">
+            Latest promos, health programs, and announcements from ACE Medical Center Cebu.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-4">
+          {promotions.map((promotion) => (
+            <figure key={promotion.id} className="overflow-hidden rounded-2xl border border-[#E3EDE7]">
+              <img
+                src={promotion.imageDataUrl}
+                alt={promotion.title}
+                className="w-full object-contain"
+              />
+              <figcaption className="border-t border-[#E3EDE7] bg-[#F6F9F7] px-4 py-2.5 text-[13px] font-semibold text-[#101D3A]">
+                {promotion.title}
+              </figcaption>
+            </figure>
+          ))}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function FaqAnswerDialog({
+  faq,
+  onOpenChange,
+}: {
+  faq: FaqItem | null;
+  onOpenChange: (open: boolean) => void;
+}) {
+  return (
+    <Dialog open={faq != null} onOpenChange={onOpenChange}>
+      <DialogContent className="ace-scroll max-h-[80vh] w-[min(94vw,34rem)] max-w-xl overflow-y-auto border-[#DFE9E4] bg-white sm:rounded-2xl">
+        <DialogHeader className="text-left">
+          <DialogTitle className="pr-8 text-[#101D3A]">{faq?.question ?? ""}</DialogTitle>
+          <DialogDescription className="sr-only">
+            Answer to the selected frequently asked question.
+          </DialogDescription>
+        </DialogHeader>
+        {faq ? (
+          <div className="rounded-2xl border border-[#E3EDE7] bg-[#F6F9F7] px-4 py-4">
+            <p className="whitespace-pre-line text-left text-[13.5px] leading-relaxed text-[#2A3B52]">
+              {faq.answer}
+            </p>
+          </div>
+        ) : null}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function FaqAllDialog({
+  open,
+  onOpenChange,
+  faqs,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  faqs: FaqItem[];
+}) {
+  const [search, setSearch] = useState("");
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return faqs;
+    return faqs.filter(
+      (faq) =>
+        faq.question.toLowerCase().includes(q) || faq.answer.toLowerCase().includes(q),
+    );
+  }, [faqs, search]);
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="ace-scroll max-h-[88vh] w-[min(96vw,42rem)] max-w-2xl overflow-y-auto border-[#DFE9E4] bg-white sm:rounded-2xl">
+        <DialogHeader className="text-left">
+          <DialogTitle className="text-[#101D3A]">FAQs ({faqs.length})</DialogTitle>
+          <DialogDescription className="text-[#687A93]">
+            Answers about your account, results, appointments, and other hospital services.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#687A93]" />
+          <Input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search questions…"
+            className="border-[#DFE9E4] pl-9"
+          />
+        </div>
+
+        {filtered.length === 0 ? (
+          <p className="py-10 text-center text-sm text-[#687A93]">No FAQs match your search.</p>
+        ) : (
+          <ul className="divide-y divide-[#DFE9E4] overflow-hidden rounded-2xl border border-[#E3EDE7]">
+            {filtered.map((faq) => (
+              <li key={faq.id} className="bg-white px-4 py-3">
+                <p className="text-[13.5px] font-bold text-[#101D3A]">{faq.question}</p>
+                <p className="mt-1.5 whitespace-pre-line text-[13px] leading-relaxed text-[#2A3B52]">
+                  {faq.answer}
+                </p>
+              </li>
+            ))}
+          </ul>
         )}
       </DialogContent>
     </Dialog>

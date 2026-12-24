@@ -372,3 +372,97 @@ export function deleteAdminOurDoctor(id: number) {
 export function fetchPortalDoctors() {
   return customFetch<{ data: OurDoctorItem[] }>("/api/portal/doctors");
 }
+
+/** Admin-managed "Promotions and Updates" slides (dbo.promotions, migration 036). */
+export type PromotionItem = {
+  id: number;
+  title: string;
+  imageDataUrl: string;
+  isActive: boolean;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export function fetchAdminPromotions() {
+  return customFetch<{ data: PromotionItem[] }>("/api/admin/promotions");
+}
+
+export function createAdminPromotion(input: {
+  title: string;
+  imageDataUrl: string;
+  isActive?: boolean;
+  sortOrder?: number;
+}) {
+  return customFetch<PromotionItem>("/api/admin/promotions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateAdminPromotion(
+  id: number,
+  patch: Partial<Pick<PromotionItem, "title" | "imageDataUrl" | "isActive" | "sortOrder">>,
+) {
+  return customFetch<PromotionItem>(`/api/admin/promotions/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+}
+
+export function deleteAdminPromotion(id: number) {
+  return customFetch<{ deleted: boolean }>(`/api/admin/promotions/${id}`, { method: "DELETE" });
+}
+
+export function fetchPortalPromotions() {
+  return customFetch<{ data: PromotionItem[] }>("/api/portal/promotions");
+}
+
+/** Admin-managed FAQ entries (dbo.faqs, migration 037). */
+export type FaqItem = {
+  id: number;
+  question: string;
+  answer: string;
+  isActive: boolean;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export function fetchAdminFaqs() {
+  return customFetch<{ data: FaqItem[] }>("/api/admin/faqs");
+}
+
+export function createAdminFaq(input: {
+  question: string;
+  answer: string;
+  isActive?: boolean;
+  sortOrder?: number;
+}) {
+  return customFetch<FaqItem>("/api/admin/faqs", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateAdminFaq(
+  id: number,
+  patch: Partial<Pick<FaqItem, "question" | "answer" | "isActive" | "sortOrder">>,
+) {
+  return customFetch<FaqItem>(`/api/admin/faqs/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+}
+
+export function deleteAdminFaq(id: number) {
+  return customFetch<{ deleted: boolean }>(`/api/admin/faqs/${id}`, { method: "DELETE" });
+}
+
+export function fetchPortalFaqs() {
+  return customFetch<{ data: FaqItem[] }>("/api/portal/faqs");
+}

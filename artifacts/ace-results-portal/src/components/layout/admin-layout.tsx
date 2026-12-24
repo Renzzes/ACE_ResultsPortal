@@ -43,6 +43,7 @@ import {
   Megaphone,
   Menu,
   MessageSquare,
+  MessagesSquare,
   Search,
   Settings,
   Shield,
@@ -157,6 +158,8 @@ function SidebarNav({
       <NavLink item={{ href: "/admin/results", label: "Results Management", icon: FileText }} location={location} onNavigate={onNavigate} />
       <NavLink item={{ href: "/admin/archive", label: "Archive", icon: Archive }} location={location} onNavigate={onNavigate} />
       <NavLink item={{ href: "/admin/our-doctors", label: "Our Doctors", icon: Stethoscope }} location={location} onNavigate={onNavigate} />
+      <NavLink item={{ href: "/admin/promotions", label: "Promotions and Updates", icon: Megaphone }} location={location} onNavigate={onNavigate} />
+      <NavLink item={{ href: "/admin/faqs", label: "FAQs", icon: MessagesSquare }} location={location} onNavigate={onNavigate} />
 
       <SectionLabel>Communication</SectionLabel>
       <NavLink item={{ href: "/admin/messages", label: "Messages", icon: MessageSquare }} location={location} onNavigate={onNavigate} />

@@ -91,6 +91,7 @@
     "test-account-create-his-link": "tsx --test ./src/test-account-create-his-link.ts",
     "test-doctor-notes-comments-expiry": "tsx --test ./src/test-doctor-notes-comments-expiry.ts",
     "test-our-doctors-and-portal-password": "tsx --test ./src/test-our-doctors-and-portal-password.ts",
+    "test-portal-promotions-faqs": "tsx --test ./src/test-portal-promotions-faqs.ts",
     "test-demo-tenant": "tsx --test ./src/test-demo-tenant.ts",
     "test-portal-about-and-branding": "tsx --test ./src/test-portal-about-and-branding.ts",
     "inspect-shanscheduler": "tsx ./src/inspect-shanscheduler-schema.ts",

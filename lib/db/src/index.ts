@@ -83,6 +83,10 @@ export type {
 } from "./repos/his-doctors";
 export * as ourDoctorsRepo from "./repos/hospital-doctors";
 export type { OurDoctor } from "./repos/hospital-doctors";
+export * as promotionsRepo from "./repos/promotions";
+export type { Promotion } from "./repos/promotions";
+export * as faqsRepo from "./repos/faqs";
+export type { Faq } from "./repos/faqs";
 export * as physicianPaymentsRepo from "./repos/physician-payments";
 export type {
   DoctorPaymentMonthRow,

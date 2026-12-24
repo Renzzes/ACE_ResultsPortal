@@ -42,6 +42,15 @@ export function useDoctorPhoto(userId?: number | string | null) {
 }
 
 export function fileToPhotoDataUrl(file: File) {
+  return fileToImageDataUrl(file, 512);
+}
+
+/** A promotion slide is a wide banner, so it keeps far more pixels than an avatar. */
+export function fileToBannerDataUrl(file: File) {
+  return fileToImageDataUrl(file, 1400);
+}
+
+function fileToImageDataUrl(file: File, maxSide: number) {
   return new Promise<string>((resolve, reject) => {
     if (!file.type.startsWith("image/")) {
       reject(new Error("Please choose a JPG or PNG image."));
@@ -55,8 +64,7 @@ export function fileToPhotoDataUrl(file: File) {
     const objectUrl = URL.createObjectURL(file);
     image.onload = () => {
       const canvas = document.createElement("canvas");
-      const max = 512;
-      const scale = Math.min(1, max / Math.max(image.width, image.height));
+      const scale = Math.min(1, maxSide / Math.max(image.width, image.height));
       canvas.width = Math.max(1, Math.round(image.width * scale));
       canvas.height = Math.max(1, Math.round(image.height * scale));
       const ctx = canvas.getContext("2d");

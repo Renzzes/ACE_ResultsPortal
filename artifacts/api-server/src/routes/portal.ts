@@ -9,6 +9,8 @@ import {
   withTransaction,
   notificationsRepo,
   ourDoctorsRepo,
+  promotionsRepo,
+  faqsRepo,
   patientsRepo,
   prescriptionsRepo,
   resultsRepo,
@@ -18,7 +20,7 @@ import {
   type ResultRow,
   type SchedulerAppointmentRow,
 } from "@workspace/db";
-import { formatOurDoctor, formatPatient } from "../lib/formatters";
+import { formatFaq, formatOurDoctor, formatPatient, formatPromotion } from "../lib/formatters";
 import { listPortalAssignedDoctors } from "../lib/portal-assigned-doctors";
 import { GetPortalResultDownloadUrlParams } from "@workspace/api-zod";
 import { requirePortalAuth } from "../middlewares/auth";
@@ -1464,6 +1466,29 @@ router.get("/portal/doctors", requirePortalAuth, async (_req, res): Promise<void
     res.json({ data: rows.map(formatOurDoctor) });
   } catch {
     res.status(500).json({ error: "Unable to load doctors." });
+  }
+});
+
+/**
+ * Promotions and Updates slides (migration 036). Active rows only, ordered by sort_order.
+ * A missing table reads as an empty list so the dashboard hides the carousel instead of erroring.
+ */
+router.get("/portal/promotions", requirePortalAuth, async (_req, res): Promise<void> => {
+  try {
+    const rows = await promotionsRepo.listPromotions({ activeOnly: true });
+    res.json({ data: rows.map(formatPromotion) });
+  } catch {
+    res.status(500).json({ error: "Unable to load promotions." });
+  }
+});
+
+/** FAQ entries (migration 037). Active rows only; the patient opens one in a dialog. */
+router.get("/portal/faqs", requirePortalAuth, async (_req, res): Promise<void> => {
+  try {
+    const rows = await faqsRepo.listFaqs({ activeOnly: true });
+    res.json({ data: rows.map(formatFaq) });
+  } catch {
+    res.status(500).json({ error: "Unable to load FAQs." });
   }
 });
 

@@ -1,4 +1,4 @@
-import { roleHasPermission, type OurDoctor, type Patient, type ResultRow, type User } from "@workspace/db";
+import { roleHasPermission, type Faq, type OurDoctor, type Patient, type Promotion, type ResultRow, type User } from "@workspace/db";
 
 /**
  * Patients may store HIS contact + portal email as "hisEmail\\nportalEmail".
@@ -130,5 +130,29 @@ export function formatOurDoctor(d: OurDoctor) {
     sortOrder: d.sortOrder,
     createdAt: d.createdAt.toISOString(),
     updatedAt: d.updatedAt.toISOString(),
+  };
+}
+
+export function formatPromotion(p: Promotion) {
+  return {
+    id: p.id,
+    title: p.title,
+    imageDataUrl: p.imageDataUrl,
+    isActive: p.isActive,
+    sortOrder: p.sortOrder,
+    createdAt: p.createdAt.toISOString(),
+    updatedAt: p.updatedAt.toISOString(),
+  };
+}
+
+export function formatFaq(f: Faq) {
+  return {
+    id: f.id,
+    question: f.question,
+    answer: f.answer,
+    isActive: f.isActive,
+    sortOrder: f.sortOrder,
+    createdAt: f.createdAt.toISOString(),
+    updatedAt: f.updatedAt.toISOString(),
   };
 }
