@@ -25,6 +25,10 @@ import { ListPatientsQueryParams } from "@workspace/api-zod";
 import { requireAuth, requireRole } from "../middlewares/auth";
 import { logAudit, logAuditBestEffort } from "../lib/audit";
 import { setPatientMessagesEnabled } from "../lib/portal-features";
+import {
+  queuePortalPromotionNotification,
+  queuePortalPromotionNotificationWithdrawal,
+} from "../lib/notify-promotion-published";
 import { logger } from "../lib/logger";
 import { formatPatient, formatFaq, formatOurDoctor, formatPromotion, physicianName } from "../lib/formatters";
 import {
@@ -837,6 +841,7 @@ router.post("/admin/promotions", requireAuth, requireRole("super_admin"), async 
       userName: req.user?.username,
       details: `Added promotion: ${created.title}`,
     });
+    if (created.isActive) queuePortalPromotionNotification(created);
     res.status(201).json(formatPromotion(created));
   } catch {
     res.status(400).json({ error: "Could not add promotion." });
@@ -893,6 +898,9 @@ router.patch("/admin/promotions/:id", requireAuth, requireRole("super_admin"), a
       userName: req.user?.username,
       details: `Updated promotion: ${updated.title}`,
     });
+    // Activating announces, deactivating withdraws. Dedupe keeps repeated saves quiet.
+    if (patch.isActive === true) queuePortalPromotionNotification(updated);
+    if (patch.isActive === false) queuePortalPromotionNotificationWithdrawal(id);
     res.json(formatPromotion(updated));
   } catch {
     res.status(400).json({ error: "Could not update promotion." });
@@ -922,6 +930,7 @@ router.delete("/admin/promotions/:id", requireAuth, requireRole("super_admin"), 
       userName: req.user?.username,
       details: `Deleted promotion #${id}`,
     });
+    queuePortalPromotionNotificationWithdrawal(id);
     res.json({ deleted: true });
   } catch {
     res.status(500).json({ error: "Could not delete promotion." });

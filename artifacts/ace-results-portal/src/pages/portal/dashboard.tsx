@@ -93,7 +93,6 @@ import { Input } from "@/components/ui/input";
 import type { PortalResult } from "@workspace/api-client-react";
 
 const DOCTORS_PER_PAGE = 4;
-const FAQ_PREVIEW_COUNT = 5;
 
 /** A slide needs long enough to be read but short enough that the carousel still moves. */
 const PROMOTION_AUTO_ADVANCE_MS = 7000;
@@ -227,7 +226,6 @@ export default function PortalDashboardPage() {
     retry: false,
   });
   const portalFaqs = faqsQuery.data?.data ?? [];
-  const visibleFaqs = portalFaqs.slice(0, FAQ_PREVIEW_COUNT);
 
   const loading = overviewQuery.isLoading;
   const errored = overviewQuery.isError;
@@ -790,9 +788,9 @@ export default function PortalDashboardPage() {
               </div>
 
               {promotionsQuery.isLoading ? (
-                <div className="aspect-[16/7] w-full animate-pulse rounded-xl bg-[#E4F5EC]" />
+                <div className="aspect-[16/9] w-full animate-pulse rounded-xl bg-[#E4F5EC]" />
               ) : promotions.length === 0 ? (
-                <div className="flex aspect-[16/7] w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#DFE9E4] bg-[#F6F9F7] px-4 text-center">
+                <div className="flex aspect-[16/9] w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#DFE9E4] bg-[#F6F9F7] px-4 text-center">
                   <Megaphone className="h-5 w-5 text-[#A9B8C6]" aria-hidden />
                   <p className="text-[13px] font-semibold text-[#26364C]">No promotions yet</p>
                   <p className="text-[11px] leading-snug text-[#687A93]">
@@ -805,7 +803,7 @@ export default function PortalDashboardPage() {
                     <img
                       src={promotions[safePromotionIndex].imageDataUrl}
                       alt={promotions[safePromotionIndex].title}
-                      className="aspect-[16/7] w-full object-cover"
+                      className="aspect-[16/9] w-full object-cover"
                     />
                     {promotions.length > 1 ? (
                       <>
@@ -857,8 +855,8 @@ export default function PortalDashboardPage() {
               )}
             </section>
 
-            <section className="rounded-2xl border border-[#DFE9E4] bg-white p-4 shadow-[0_4px_16px_rgb(21_61_43_/_0.05)]">
-              <div className="mb-3 flex items-start justify-between gap-2">
+            <section className="flex min-h-0 flex-1 flex-col rounded-2xl border border-[#DFE9E4] bg-white p-4 shadow-[0_4px_16px_rgb(21_61_43_/_0.05)]">
+              <div className="mb-3 flex flex-shrink-0 items-start justify-between gap-2">
                 <div className="flex min-w-0 items-start gap-2">
                   <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-[#E4F5EC] text-[#07864B]">
                     <MessagesSquare className="h-4 w-4" />
@@ -883,20 +881,22 @@ export default function PortalDashboardPage() {
               </div>
 
               {faqsQuery.isLoading ? (
-                <div className="space-y-1.5">
+                <div className="flex-shrink-0 space-y-1.5">
                   <div className="h-9 animate-pulse rounded-lg bg-[#E4F5EC]" />
                   <div className="h-9 animate-pulse rounded-lg bg-[#E4F5EC]" />
                   <div className="h-9 animate-pulse rounded-lg bg-[#E4F5EC]" />
                 </div>
               ) : portalFaqs.length === 0 ? (
-                <EmptyPanel
-                  icon={MessagesSquare}
-                  title="No FAQs yet"
-                  body="Common questions and their answers will appear here."
-                />
+                <div className="flex-shrink-0">
+                  <EmptyPanel
+                    icon={MessagesSquare}
+                    title="No FAQs yet"
+                    body="Common questions and their answers will appear here."
+                  />
+                </div>
               ) : (
-                <ul className="divide-y divide-[#DFE9E4] overflow-hidden rounded-xl border border-[#DFE9E4]">
-                  {visibleFaqs.map((faq) => (
+                <ul className="ace-scroll min-h-0 flex-1 divide-y divide-[#DFE9E4] overflow-y-auto rounded-xl border border-[#DFE9E4]">
+                  {portalFaqs.map((faq) => (
                     <li key={faq.id}>
                       <button
                         type="button"

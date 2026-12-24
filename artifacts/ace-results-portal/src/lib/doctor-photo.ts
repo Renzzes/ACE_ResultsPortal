@@ -45,9 +45,74 @@ export function fileToPhotoDataUrl(file: File) {
   return fileToImageDataUrl(file, 512);
 }
 
-/** A promotion slide is a wide banner, so it keeps far more pixels than an avatar. */
+/**
+ * Promotion slides are one standard banner, not arbitrary pictures: the carousel shows them at a
+ * fixed 16:9 frame, so anything else gets cropped or blurred. Files far from that shape are refused
+ * rather than silently mangled.
+ */
+export const BANNER_WIDTH = 1600;
+export const BANNER_HEIGHT = 900;
+export const BANNER_SPEC = `${BANNER_WIDTH} × ${BANNER_HEIGHT} px (16:9)`;
+const BANNER_ASPECT = BANNER_WIDTH / BANNER_HEIGHT;
+const MIN_BANNER_SOURCE_WIDTH = 1200;
+const MIN_BANNER_SOURCE_HEIGHT = 675;
+/** A source outside this range loses too much artwork to a centre crop to be worth accepting. */
+const MIN_BANNER_SOURCE_ASPECT = 1.3;
+const MAX_BANNER_SOURCE_ASPECT = 2.6;
+
+/** Centres, crops and rescales to exactly {@link BANNER_WIDTH} × {@link BANNER_HEIGHT}. */
 export function fileToBannerDataUrl(file: File) {
-  return fileToImageDataUrl(file, 1400);
+  return new Promise<string>((resolve, reject) => {
+    if (!file.type.startsWith("image/")) {
+      reject(new Error("Please choose a JPG or PNG image."));
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      reject(new Error("Image must be under 5 MB."));
+      return;
+    }
+    const image = new Image();
+    const objectUrl = URL.createObjectURL(file);
+    const fail = (message: string) => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error(message));
+    };
+    image.onload = () => {
+      const aspect = image.width / image.height;
+      if (image.width < MIN_BANNER_SOURCE_WIDTH || image.height < MIN_BANNER_SOURCE_HEIGHT) {
+        fail(
+          `A banner must be at least ${MIN_BANNER_SOURCE_WIDTH} × ${MIN_BANNER_SOURCE_HEIGHT} px. ` +
+            `This image is ${image.width} × ${image.height} px.`,
+        );
+        return;
+      }
+      if (aspect < MIN_BANNER_SOURCE_ASPECT || aspect > MAX_BANNER_SOURCE_ASPECT) {
+        fail(
+          `A banner is landscape and close to 16:9 (${BANNER_SPEC}). ` +
+            `This image is ${aspect.toFixed(2)}:1, so too much of it would be cropped away.`,
+        );
+        return;
+      }
+      const cropWidth = aspect > BANNER_ASPECT ? image.height * BANNER_ASPECT : image.width;
+      const cropHeight = aspect > BANNER_ASPECT ? image.height : image.width / BANNER_ASPECT;
+      const cropX = (image.width - cropWidth) / 2;
+      const cropY = (image.height - cropHeight) / 2;
+
+      const canvas = document.createElement("canvas");
+      canvas.width = BANNER_WIDTH;
+      canvas.height = BANNER_HEIGHT;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        fail("Could not process that image.");
+        return;
+      }
+      ctx.drawImage(image, cropX, cropY, cropWidth, cropHeight, 0, 0, BANNER_WIDTH, BANNER_HEIGHT);
+      URL.revokeObjectURL(objectUrl);
+      resolve(canvas.toDataURL("image/jpeg", 0.9));
+    };
+    image.onerror = () => fail("Could not read that image.");
+    image.src = objectUrl;
+  });
 }
 
 function fileToImageDataUrl(file: File, maxSide: number) {

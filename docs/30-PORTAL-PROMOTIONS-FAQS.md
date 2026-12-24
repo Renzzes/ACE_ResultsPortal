@@ -45,9 +45,12 @@ Two nav entries appear under **Clinical operations**:
 | Promotions and Updates | Upload a banner image, name the slide, set the order, toggle Active |
 | FAQs | Type the question and the answer, set the order, toggle Active |
 
-- Images are downscaled in the browser to a 1400 px JPEG data URL (avatars stay at 512 px) and stored
-  inline in `NVARCHAR(MAX)`, the same way doctor photos are stored. The server re-checks the data-URL
-  shape and caps it at ~1.5 MB.
+- Banners follow one standard size: **1600 × 900 px (16:9)**. The browser centre-crops and rescales any
+  larger landscape image to exactly that (avatars stay at 512 px) and stores it inline in
+  `NVARCHAR(MAX)`, the same way doctor photos are stored. Portrait sources, anything below 1200 × 675,
+  and anything outside a 1.3–2.6 aspect ratio are refused with the reason, not silently cropped. The
+  server re-checks the data-URL shape and caps it at ~1.5 MB.
+  (Doc 32 replaced the earlier "downscale to 1400 px, accept anything" behaviour.)
 - A slide **requires** an image: unlike a doctor photo, the picture is the content.
 - Titles cap at 150 characters, questions at 300, answers at 2000 — matching the SQL column widths.
 - Every add/edit/delete writes an `audit_logs` row (`edit` / `delete`).
@@ -70,9 +73,11 @@ the banner with round prev/next arrows, the slide title underneath, and dot indi
 every 7 s and only when more than one slide exists. `alt` carries the title, so the content survives a
 blocked image. `View All` opens every slide in a scrollable dialog.
 
-**FAQs** — chat-bubble icon, subtitle, the first five questions as rows with a chevron. Clicking a row
+**FAQs** — chat-bubble icon, subtitle, and every active question as a row with a chevron, scrolling
+inside the card (thin `ace-scroll` bar) so its bottom edge stays level with Our Doctors. Clicking a row
 opens the answer in a dialog; nothing expands inline, so the card height never changes. `View All`
 navigates to `/portal/faqs`, the searchable full list added in `docs/31-PORTAL-APPOINTMENTS-BOOKING.md`.
+Doc 32 replaced the five-question preview with this scrolling list and set the carousel frame to 16:9.
 
 ---
 

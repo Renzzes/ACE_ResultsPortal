@@ -486,6 +486,8 @@ export type PortalAppointmentLists = {
   past: PortalAppointment[];
   cancelled: PortalAppointment[];
   message?: string;
+  /** Bell entries this read found new, so the client can refresh the notification list at once. */
+  notified?: number;
 };
 
 export function fetchPortalAppointments() {
@@ -527,10 +529,11 @@ export function createPortalAppointment(input: { doctorId: string; date: string;
   });
 }
 
-export function cancelPortalAppointment(reference: string) {
+/** The reason is required: it is the only thing the clinic sees about why the visit was dropped. */
+export function cancelPortalAppointment(reference: string, reason: string) {
   return customFetch<{ message: string }>("/api/portal/appointments/cancel", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ reference }),
+    body: JSON.stringify({ reference, reason }),
   });
 }

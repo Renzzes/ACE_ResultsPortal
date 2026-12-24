@@ -21,6 +21,12 @@ export function notificationHref(
       }
       return "/portal/messages";
     }
+    if (n.type === "appointment_update" || n.entityType === "appointment") {
+      return "/portal/appointments";
+    }
+    if (n.type === "promotion_published" || n.entityType === "promotion") {
+      return "/portal/dashboard";
+    }
     return "/portal/notifications";
   }
 

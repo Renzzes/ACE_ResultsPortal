@@ -28,6 +28,8 @@ export type SchedulerAppointmentRow = {
   doctorName: string | null;
   departmentName: string | null;
   specialtyName: string | null;
+  /** ISO timestamp of the last scheduler-side change; null when the query does not select it. */
+  updatedAt: string | null;
 };
 
 function assertReadOnlySelect(sqlText: string): void {
@@ -113,6 +115,7 @@ SELECT
   a.AppointmentTime AS appointmentTime,
   a.Status AS status,
   a.ReasonForVisit AS reasonForVisit,
+  CONVERT(varchar(33), a.UpdatedAt, 126) AS updatedAt,
   d.FullName AS doctorName,
   dept.Name AS departmentName,
   sp.Name AS specialtyName
@@ -137,6 +140,7 @@ function mapRow(row: Record<string, unknown>): SchedulerAppointmentRow {
     doctorName: row.doctorName != null ? String(row.doctorName) : null,
     departmentName: row.departmentName != null ? String(row.departmentName) : null,
     specialtyName: row.specialtyName != null ? String(row.specialtyName) : null,
+    updatedAt: row.updatedAt != null ? String(row.updatedAt) : null,
   };
 }
 
@@ -347,6 +351,7 @@ SELECT
   a.AppointmentTime AS appointmentTime,
   a.Status AS status,
   a.ReasonForVisit AS reasonForVisit,
+  CONVERT(varchar(33), a.UpdatedAt, 126) AS updatedAt,
   d.FullName AS doctorName,
   dept.Name AS departmentName,
   sp.Name AS specialtyName

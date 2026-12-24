@@ -2,6 +2,9 @@
 
 **Date:** 2026-12-24
 **Status:** Implemented in source; no database change is required for this work
+**Superseded in part by:** `docs/32-PORTAL-APPOINTMENT-CANCEL-AND-REALTIME.md` (patient cancel of a
+confirmed visit with a reason, the scheduler-side change, self-refreshing lists and appointment bell
+entries)
 **Scope:** `lib/db/src/repos/scheduler-appointments.ts`,
 `artifacts/api-server/src/lib/scheduler-api.ts`, `artifacts/api-server/src/routes/portal.ts`,
 `lib/api-spec/openapi.yaml`,
@@ -42,13 +45,14 @@ only ones pending.
 | `GET /api/his/patients/search?q=` | public | name-prefix search against `LiveDB_ACE` (read-only), returns candidate tokens |
 | `POST /api/his/patients/select` | public | turns a candidate into a 5-minute HMAC `verificationToken` |
 | `POST /api/appointments` | public | transaction + reference generator + availability rules + `dbo.Logs` row, stores `Status='pending'` |
-| `POST /api/appointments/cancel` | public | sets `Status='cancelled'`, **only while pending** |
+| `POST /api/appointments/cancel` | public | sets `Status='cancelled'` (pending, and — since doc 32 — confirmed with a reason) |
 | `PUT /api/appointments/:id/status` | admin/secretary cookie | the secretary's confirm, which may also assign `AppointmentTime` |
 | `GET /api/doctors/:id/bookable-dates?days=` | public | the clinic calendar (events, schedule overrides, weekly templates, occupancy) |
 
 The Portal calls these over loopback instead of writing SQL, because that is what keeps the
 secretary-approval flow, the confirmation email, the audit log and the `APT-YYYYMMDD-XXXX` reference
-format intact. **Nothing in the scheduler repo or its database was altered.**
+format intact. At the time this was written, **nothing in the scheduler repo or its database was
+altered**; doc 32 later changed its cancel endpoint by request.
 
 `artifacts/api-server/src/lib/scheduler-api.ts` is the client. Its base URL is
 `SCHEDULER_API_BASE_URL`, defaulting to `http://127.0.0.1:3002`; `SCHEDULER_API_TIMEOUT_MS` defaults
@@ -88,9 +92,9 @@ column **Quick Actions** + **Appointment Notes**, matching the mock-up. Each car
   session, never the request body.
 - **Reschedule** is honest: ShanScheduler has no reschedule operation, so the dialog explains that the
   patient books the new date and cancels the request they no longer need.
-- **Cancel** is limited to the patient's own `pending` requests. The scheduler's cancel endpoint is
+- **Cancel** was limited to the patient's own `pending` requests. The scheduler's cancel endpoint is
   open by reference alone, so the Portal first proves the reference is on this patient's record.
-  Confirmed visits stay with the clinic.
+  Doc 32 widened this to confirmed visits and made a reason mandatory.
 - Booking is capped at 8 attempts per hour per session (`appointmentWriteLimiter`).
 
 **`/portal/faqs`** — its own page in the house style (full-bleed green band, `PatientDashboard_BG.png`),
@@ -116,7 +120,8 @@ features *today's* booking when there is one (pill says `Today`, otherwise `Upco
   reuse `edit` with a `portal_appointment_*` detail prefix. ShanScheduler's own `dbo.Logs` stays the
   authoritative record. Adding dedicated actions would need migration 038 — not worth a DB change here.
 - **The scheduler's cancel rule is surfaced, not worked around.** Patients cancel requests; the clinic
-  changes confirmed visits.
+  changes confirmed visits. (Relaxed in doc 32, where a patient may cancel a confirmed visit provided
+  they state a reason that the secretary then sees.)
 
 ---
 

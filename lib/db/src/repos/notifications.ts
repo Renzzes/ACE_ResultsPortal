@@ -34,6 +34,8 @@ export async function insertNotification(
     body: string;
     entityType?: string | null;
     entityId?: number | null;
+    /** String subject key (migration 038) for entities with no INT id, e.g. appointment references. */
+    entityKey?: string | null;
     priority?: NotificationPriority;
     expiresAt?: Date | null;
   },
@@ -47,14 +49,15 @@ export async function insertNotification(
     .input("body", sql.NVarChar(1000), input.body)
     .input("entityType", sql.NVarChar(64), input.entityType ?? null)
     .input("entityId", sql.Int, input.entityId ?? null)
+    .input("entityKey", sql.NVarChar(128), input.entityKey ?? null)
     .input("priority", sql.NVarChar(32), input.priority ?? "normal")
     .input("expiresAt", sql.DateTimeOffset, input.expiresAt ?? null)
     .query(`
       INSERT INTO dbo.notifications
-        (recipient_user_id, type, title, body, entity_type, entity_id, priority, expires_at)
+        (recipient_user_id, type, title, body, entity_type, entity_id, entity_key, priority, expires_at)
       OUTPUT INSERTED.*
       VALUES
-        (@recipientUserId, @type, @title, @body, @entityType, @entityId, @priority, @expiresAt)
+        (@recipientUserId, @type, @title, @body, @entityType, @entityId, @entityKey, @priority, @expiresAt)
     `);
   return mapNotification(result.recordset[0] as Record<string, unknown>);
 }
@@ -68,6 +71,7 @@ export async function insertNotificationsDeduped(
     body: string;
     entityType?: string | null;
     entityId?: number | null;
+    entityKey?: string | null;
     priority?: NotificationPriority;
     expiresAt?: Date | null;
   },
@@ -82,12 +86,14 @@ export async function insertNotificationsDeduped(
       .input("type", sql.NVarChar(64), input.type)
       .input("entityType", sql.NVarChar(64), input.entityType ?? null)
       .input("entityId", sql.Int, input.entityId ?? null)
+      .input("entityKey", sql.NVarChar(128), input.entityKey ?? null)
       .query(`
         SELECT TOP 1 id FROM dbo.notifications
         WHERE recipient_user_id = @recipientUserId
           AND type = @type
           AND ((@entityType IS NULL AND entity_type IS NULL) OR entity_type = @entityType)
           AND ((@entityId IS NULL AND entity_id IS NULL) OR entity_id = @entityId)
+          AND ((@entityKey IS NULL AND entity_key IS NULL) OR entity_key = @entityKey)
       `);
     if (existing.recordset.length > 0) continue;
     await insertNotification({ ...input, recipientUserId }, tx);

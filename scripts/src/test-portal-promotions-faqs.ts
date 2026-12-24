@@ -172,13 +172,24 @@ test("the SPA talks to the routes through typed client functions", () => {
   assert.match(client, /export type FaqItem = \{/);
 });
 
-test("a slide keeps more pixels than an avatar", () => {
+test("banners follow one standard size instead of accepting any picture", () => {
   const lib = read(IMAGE_LIB);
   assert.match(lib, /export function fileToPhotoDataUrl\(file: File\) \{\s*return fileToImageDataUrl\(file, 512\);/);
-  assert.match(lib, /export function fileToBannerDataUrl\(file: File\) \{\s*return fileToImageDataUrl\(file, 1400\);/);
+
+  // The carousel frame and the upload contract are the same 16:9 shape, so nothing is silently cropped.
+  assert.match(lib, /export const BANNER_WIDTH = 1600;/);
+  assert.match(lib, /export const BANNER_HEIGHT = 900;/);
+  assert.match(lib, /export const BANNER_SPEC = `\$\{BANNER_WIDTH\} × \$\{BANNER_HEIGHT\} px \(16:9\)`;/);
+  assert.match(lib, /const MIN_BANNER_SOURCE_WIDTH = 1200;/);
+  assert.match(lib, /const MIN_BANNER_SOURCE_HEIGHT = 675;/);
+  assert.match(lib, /canvas\.width = BANNER_WIDTH;/);
+  assert.match(lib, /canvas\.height = BANNER_HEIGHT;/);
+  assert.match(lib, /aspect < MIN_BANNER_SOURCE_ASPECT \|\| aspect > MAX_BANNER_SOURCE_ASPECT/);
   assert.match(lib, /if \(file\.size > 5 \* 1024 \* 1024\)/);
+
   const page = read(ADMIN_PROMOTIONS_PAGE);
   assert.match(page, /fileToBannerDataUrl/);
+  assert.match(page, /BANNER_SPEC/, "the admin is told the size before uploading");
 });
 
 test("the admin screens exist and are reachable only by super_admin", () => {
@@ -252,4 +263,12 @@ test("promotions render as a carousel and FAQ answers open in a dialog", () => {
   assert.match(dashboard, /href="\/portal\/faqs"/, "the dashboard sends the full list to its own page");
   assert.equal(dashboard.includes("FaqAllDialog"), false, "superseded by the FAQs page");
   assert.match(dashboard, /function PromotionGalleryDialog/);
+
+  // The banner frame is the same 16:9 the uploader enforces, and the FAQ panel scrolls in place so its
+  // bottom edge lines up with Our Doctors instead of pushing the page taller.
+  assert.equal(dashboard.includes("aspect-[16/7]"), false, "the compressed frame is gone");
+  assert.match(dashboard, /aspect-\[16\/9\]/);
+  assert.match(dashboard, /<ul className="ace-scroll min-h-0 flex-1[^"]*overflow-y-auto/);
+  assert.match(dashboard, /className="flex min-h-0 flex-1 flex-col[^"]*"/, "the FAQ card stretches and scrolls");
+  assert.equal(dashboard.includes("FAQ_PREVIEW_COUNT"), false, "every FAQ is reachable without leaving the card");
 });

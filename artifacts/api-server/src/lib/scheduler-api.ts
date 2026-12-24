@@ -4,12 +4,14 @@
  * ShanScheduler owns dbo.Appointments. The Portal never INSERTs or UPDATEs there: booking and
  * cancelling are delegated to the scheduler's own public endpoints so its transaction, reference
  * generator, validation, audit log, secretary-approval flow and confirmation email all still apply.
- * Nothing in this file alters the scheduler repo or its schema.
  */
 import { logger } from "./logger";
 
 const DEFAULT_BASE_URL = "http://127.0.0.1:3002";
 const DEFAULT_TIMEOUT_MS = 8_000;
+// A booking runs a HIS lookup, an availability build, a transaction and an audit insert, so it gets
+// longer than the read endpoints, which the patient is waiting on inside a dialog.
+const BOOKING_TIMEOUT_MS = 20_000;
 
 export type SchedulerApiFailure =
   | "unconfigured"
@@ -42,13 +44,14 @@ type SchedulerCall<T> = { ok: true; data: T } | { ok: false; reason: SchedulerAp
 
 async function callScheduler<T>(
   path: string,
-  init: { method: "GET" | "POST"; body?: unknown },
+  init: { method: "GET" | "POST"; body?: unknown; timeoutMs?: number },
 ): Promise<SchedulerCall<T>> {
   const base = schedulerApiBaseUrl();
   if (!base) return { ok: false, reason: "unconfigured" };
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), integerEnv("SCHEDULER_API_TIMEOUT_MS", DEFAULT_TIMEOUT_MS));
+  const timeout = init.timeoutMs ?? integerEnv("SCHEDULER_API_TIMEOUT_MS", DEFAULT_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeout);
   try {
     const response = await fetch(`${base}${path}`, {
       method: init.method,
@@ -175,8 +178,15 @@ export type SchedulerBookingInput = {
 };
 
 export type SchedulerBookingResult =
+  // An empty reference means the scheduler accepted the booking but this response did not carry the
+  // reference, so the caller has to confirm it from the patient's own appointment rows.
   | { ok: true; reference: string; id: string }
   | { ok: false; reason: SchedulerApiFailure; message?: string };
+
+/** ShanScheduler maps its rows to lower-case keys, so `reference` is the field that exists. */
+function textOf(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
 
 /** Books a date-only appointment; ShanScheduler leaves the time to the secretary on confirmation. */
 export async function bookSchedulerAppointment(
@@ -189,40 +199,42 @@ export async function bookSchedulerAppointment(
   });
   if (!token.ok) return token;
 
-  const created = await callScheduler<{
-    success?: boolean;
-    appointment?: { ID?: string; AppointmentReference?: string };
-  }>("/api/appointments", {
-    method: "POST",
-    body: {
-      doctorId: input.doctorId,
-      date: input.date,
-      patientType: "returning",
-      patientFirstName: input.firstName,
-      patientMiddleName: input.middleName ?? undefined,
-      patientLastName: input.lastName,
-      patientContactNumber: input.contactNumber,
-      patientEmail: input.email,
-      reasonForVisit: input.reasonForVisit,
-      hisVerificationToken: token.data,
+  const created = await callScheduler<{ success?: boolean; appointment?: Record<string, unknown> }>(
+    "/api/appointments",
+    {
+      method: "POST",
+      timeoutMs: integerEnv("SCHEDULER_BOOKING_TIMEOUT_MS", BOOKING_TIMEOUT_MS),
+      body: {
+        doctorId: input.doctorId,
+        date: input.date,
+        patientType: "returning",
+        patientFirstName: input.firstName,
+        patientMiddleName: input.middleName ?? undefined,
+        patientLastName: input.lastName,
+        patientContactNumber: input.contactNumber,
+        patientEmail: input.email,
+        reasonForVisit: input.reasonForVisit,
+        hisVerificationToken: token.data,
+      },
     },
-  });
+  );
   if (!created.ok) return created;
 
-  const reference = created.data.appointment?.AppointmentReference;
-  const id = created.data.appointment?.ID;
-  if (typeof reference !== "string" || !reference) {
-    return { ok: false, reason: "unreachable" };
-  }
-  return { ok: true, reference, id: typeof id === "string" ? id : "" };
+  const appointment = created.data.appointment;
+  return {
+    ok: true,
+    reference: textOf(appointment?.reference) || textOf(appointment?.AppointmentReference),
+    id: textOf(appointment?.id) || textOf(appointment?.ID),
+  };
 }
 
-/** Patient self-cancel. ShanScheduler only accepts this while the request is still pending. */
+/** Patient self-cancel. The reason is stored on the appointment so the secretary sees why it dropped. */
 export async function cancelSchedulerAppointment(
   reference: string,
+  reason: string,
 ): Promise<SchedulerCall<{ status?: string }>> {
   return callScheduler<{ status?: string }>("/api/appointments/cancel", {
     method: "POST",
-    body: { reference },
+    body: { reference, reason },
   });
 }

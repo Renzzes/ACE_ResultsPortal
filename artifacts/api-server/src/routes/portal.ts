@@ -127,6 +127,7 @@ import {
   buildPortalAppointmentsPayload,
   formatPortalAppointment,
   hospitalTodayIso,
+  syncAppointmentNotifications,
 } from "../lib/portal-appointments";
 import {
   bookSchedulerAppointment,
@@ -1285,6 +1286,13 @@ router.get("/portal/overview", requirePortalAuth, async (req, res): Promise<void
       hospitalTodayIso(),
     );
     appointments = buildPortalAppointmentsPayload(apptResult);
+    // The dashboard is where a patient spends their session, so a confirmation is written from here too.
+    if (apptResult.ok) {
+      await syncAppointmentNotifications(Number(req.portalUser!.userId), [
+        ...apptResult.today,
+        ...(apptResult.next ? [apptResult.next] : []),
+      ]);
+    }
   } catch (err) {
     logger.warn({ err }, "portal_appointments_load_failed");
     appointments = buildPortalAppointmentsPayload({ ok: false, reason: "unavailable" });
@@ -1541,6 +1549,13 @@ router.get("/portal/appointments", requirePortalAuth, async (req, res): Promise<
     return;
   }
 
+  // Reading the list is also how the portal learns that the clinic confirmed or cancelled a visit, so
+  // it writes the bell entries here and tells the client how many are new.
+  const notified = await syncAppointmentNotifications(
+    Number(req.portalUser!.userId),
+    [...lists.upcoming, ...lists.past, ...lists.cancelled],
+  );
+
   res.json({
     status: "ok",
     // A portal account without its HIS id cannot be matched to a scheduler row, so booking is off.
@@ -1548,6 +1563,7 @@ router.get("/portal/appointments", requirePortalAuth, async (req, res): Promise<
     upcoming: lists.upcoming.map(formatPortalAppointment),
     past: lists.past.map(formatPortalAppointment),
     cancelled: lists.cancelled.map(formatPortalAppointment),
+    notified,
   });
 });
 
@@ -1581,6 +1597,37 @@ router.get("/portal/appointments/availability", requirePortalAuth, async (req, r
   }
   res.json({ status: "ok", offDuty: result.data.offDuty, dates: result.data.dates });
 });
+
+/** The patient must say why, and the clinic reads that text, so it is bounded on both ends. */
+const CANCEL_REASON_MIN_LEN = 3;
+const CANCEL_REASON_MAX_LEN = 500;
+/** A completed visit or a no-show is a record of what happened; only a future visit can be dropped. */
+const PATIENT_CANCELLABLE_STATUSES = ["pending", "confirmed"];
+
+/**
+ * Finds the row this patient just booked, by doctor and date. Used when the scheduler accepted a
+ * booking but its answer never reached us, so the patient is told the truth instead of being invited
+ * to retry and create a duplicate.
+ */
+async function findBookedAppointmentReference(
+  patientHisId: string,
+  doctorId: string,
+  date: string,
+): Promise<string> {
+  const lists = await schedulerAppointmentsRepo.findPatientAppointmentLists(
+    patientHisId,
+    hospitalTodayIso(),
+  );
+  if (!lists.ok) return "";
+  const rows = [...lists.upcoming, ...lists.past, ...lists.cancelled];
+  const match = rows.find(
+    (row) =>
+      row.doctorId === doctorId &&
+      row.appointmentDate === date &&
+      row.status.trim().toLowerCase() === "pending",
+  );
+  return match?.appointmentReference.trim() ?? "";
+}
 
 /**
  * Book an appointment. Everything identifying the patient comes from the portal session, never the
@@ -1659,16 +1706,11 @@ router.post("/portal/appointments", requirePortalAuth, appointmentWriteLimiter, 
     patientHisId: hisId,
   });
 
+  let reference = booking.ok ? booking.reference : "";
+
   if (!booking.ok) {
     if (booking.reason === "unconfigured") {
       res.status(503).json({ error: "Online booking is not available right now.", reason: "BOOKING_DISABLED" });
-      return;
-    }
-    if (booking.reason === "unreachable") {
-      res.status(503).json({
-        error: "The scheduling service could not be reached. Please try again shortly.",
-        reason: "SCHEDULER_UNREACHABLE",
-      });
       return;
     }
     if (booking.reason === "identity_unmatched") {
@@ -1684,8 +1726,21 @@ router.post("/portal/appointments", requirePortalAuth, appointmentWriteLimiter, 
       res.status(409).json({ error: booking.message ?? "That request was already booked.", reason: "DUPLICATE" });
       return;
     }
-    res.status(400).json({ error: booking.message ?? "That appointment could not be booked.", reason: "REJECTED" });
-    return;
+    if (booking.reason === "rejected") {
+      res.status(400).json({ error: booking.message ?? "That appointment could not be booked.", reason: "REJECTED" });
+      return;
+    }
+    // Transport failure: the scheduler may have committed the row before the connection dropped.
+    reference = await findBookedAppointmentReference(hisId, doctorId, date);
+    if (!reference) {
+      res.status(503).json({
+        error: "The scheduling service could not be reached. Please try again shortly.",
+        reason: "SCHEDULER_UNREACHABLE",
+      });
+      return;
+    }
+  } else if (!reference) {
+    reference = await findBookedAppointmentReference(hisId, doctorId, date);
   }
 
   // CK_audit_logs_action is a closed list, so online bookings reuse "edit"; ShanScheduler's own
@@ -1695,17 +1750,20 @@ router.post("/portal/appointments", requirePortalAuth, appointmentWriteLimiter, 
     req,
     patientHisId: hisId,
     userId: req.portalUser!.userId,
-    details: `portal_appointment_book ${booking.reference} doctor=${doctorId} date=${date}`,
+    details: `portal_appointment_book ${reference || "unknown"} doctor=${doctorId} date=${date}`,
   });
   res.status(201).json({
-    message: "Appointment request sent. The clinic will confirm it, then it appears in your appointments.",
-    reference: booking.reference,
+    message: reference
+      ? `Appointment ${reference} is booked. The clinic will confirm it, then it appears in your appointments.`
+      : "Appointment request sent. The clinic will confirm it, then it appears in your appointments.",
+    reference,
   });
 });
 
 /**
- * Cancel one of the patient's own pending requests. The scheduler's cancel endpoint is open by
- * reference alone, so ownership and status are checked against this patient's rows first.
+ * Cancel one of the patient's own upcoming appointments. The scheduler's cancel endpoint is open by
+ * reference alone, so ownership and status are checked against this patient's rows first, and the
+ * reason the patient gives is carried through to the appointment the secretary works on.
  */
 router.post("/portal/appointments/cancel", requirePortalAuth, appointmentWriteLimiter, async (req, res): Promise<void> => {
   const resolved = await resolvePortalProfilePatient(Number(req.portalUser!.patientId));
@@ -1722,8 +1780,16 @@ router.post("/portal/appointments/cancel", requirePortalAuth, appointmentWriteLi
   const hisId = (patient.patientHisId ?? "").trim();
   const reference =
     typeof req.body?.reference === "string" ? req.body.reference.trim().toUpperCase() : "";
+  const reason = typeof req.body?.reason === "string" ? req.body.reason.trim() : "";
   if (!reference || reference.length > 40) {
     res.status(400).json({ error: "Which appointment would you like to cancel?" });
+    return;
+  }
+  if (reason.length < CANCEL_REASON_MIN_LEN || reason.length > CANCEL_REASON_MAX_LEN) {
+    res.status(400).json({
+      error: "Please tell the clinic why you need to cancel.",
+      reason: "REASON_REQUIRED",
+    });
     return;
   }
   if (!hisId) {
@@ -1746,25 +1812,46 @@ router.post("/portal/appointments/cancel", requirePortalAuth, appointmentWriteLi
     res.status(404).json({ error: "That appointment is not on your record." });
     return;
   }
-  if (mine.status.trim().toLowerCase() !== "pending") {
+  const status = mine.status.trim().toLowerCase();
+  if (status === "cancelled") {
+    // Already cancelled, by the clinic or by an earlier attempt: report the state, do not fail.
+    res.json({ message: `Appointment ${reference} is already cancelled.` });
+    return;
+  }
+  if (!PATIENT_CANCELLABLE_STATUSES.includes(status)) {
     res.status(409).json({
-      error: "Confirmed appointments are changed by the clinic. Please use Help & Support.",
-      reason: "NOT_PENDING",
+      error: "This visit can no longer be cancelled online. Please use Help & Support.",
+      reason: "NOT_CANCELLABLE",
+    });
+    return;
+  }
+  if (mine.appointmentDate < hospitalTodayIso()) {
+    res.status(409).json({
+      error: "This visit has already taken place, so it cannot be cancelled here.",
+      reason: "NOT_CANCELLABLE",
     });
     return;
   }
 
-  const cancelled = await cancelSchedulerAppointment(reference);
+  const cancelled = await cancelSchedulerAppointment(reference, reason);
   if (!cancelled.ok) {
-    if (cancelled.reason === "unconfigured" || cancelled.reason === "unreachable") {
-      res.status(503).json({
-        error: "The scheduling service could not be reached. Please try again shortly.",
-        reason: "SCHEDULER_UNREACHABLE",
-      });
+    // The write may have landed before the connection dropped, so check the row again before blaming
+    // the scheduler — otherwise the patient retries a cancellation that already happened.
+    const after = await schedulerAppointmentsRepo.findPatientAppointmentLists(hisId, hospitalTodayIso());
+    const settled = after.ok
+      ? after.cancelled.some((row) => row.appointmentReference.toUpperCase() === reference)
+      : false;
+    if (!settled) {
+      if (cancelled.reason === "unconfigured" || cancelled.reason === "unreachable") {
+        res.status(503).json({
+          error: "The scheduling service could not be reached. Please try again shortly.",
+          reason: "SCHEDULER_UNREACHABLE",
+        });
+        return;
+      }
+      res.status(400).json({ error: cancelled.message ?? "That appointment could not be cancelled." });
       return;
     }
-    res.status(400).json({ error: cancelled.message ?? "That appointment could not be cancelled." });
-    return;
   }
 
   await logAuditBestEffort({
@@ -1772,9 +1859,9 @@ router.post("/portal/appointments/cancel", requirePortalAuth, appointmentWriteLi
     req,
     patientHisId: hisId,
     userId: req.portalUser!.userId,
-    details: `portal_appointment_cancel ${reference}`,
+    details: `portal_appointment_cancel ${reference} reason=${reason.replace(/\s+/g, " ").slice(0, 200)}`,
   });
-  res.json({ message: "Your appointment request has been cancelled." });
+  res.json({ message: `Appointment ${reference} has been cancelled. The clinic has your reason.` });
 });
 
 /**

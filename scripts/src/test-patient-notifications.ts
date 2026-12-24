@@ -3,13 +3,22 @@
  * Mocked helpers only. Does not write to ACE_ResultsPortal or LiveDB_ACE.
  */
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import type { Patient, User } from "@workspace/db";
 import { resolveActivePortalAccount } from "../../artifacts/api-server/src/lib/portal-activation.js";
 import { PATIENT_RESULT_RELEASED_TYPE } from "../../artifacts/api-server/src/lib/notify-result-released.js";
 import { notificationHref } from "../../artifacts/ace-results-portal/src/lib/notification-utils.ts";
 import { canPortalAccessResult } from "../../artifacts/api-server/src/lib/result-access.js";
 import { signPortalToken, verifyToken } from "../../artifacts/api-server/src/lib/auth.js";
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+
+function readSource(rel: string): string {
+  return fs.readFileSync(path.join(repoRoot, rel), "utf8");
+}
 
 function fakeUser(overrides: Partial<User> = {}): User {
   return {
@@ -157,4 +166,51 @@ test("created_by_id is never the notification recipient path", async () => {
     findUserById: async (id) => fakeUser({ id, role: id === 1 ? "super_admin" : "patient" }),
   });
   assert.equal(account.ok, false);
+});
+
+test("appointment and promotion notifications deep-link inside the portal", () => {
+  assert.equal(
+    notificationHref({ type: "appointment_update", entityType: "appointment", entityId: null }, "portal"),
+    "/portal/appointments",
+  );
+  assert.equal(
+    notificationHref({ type: "promotion_published", entityType: "promotion", entityId: 4 }, "portal"),
+    "/portal/dashboard",
+  );
+});
+
+test("appointment notifications are deduped per reference and status, not per patient", () => {
+  const repo = readSource("lib/db/src/repos/notifications.ts");
+  assert.match(repo, /entityKey\?: string \| null;/);
+  assert.match(repo, /\.input\("entityKey", sql\.NVarChar\(128\), input\.entityKey \?\? null\)/);
+  assert.match(
+    repo,
+    /\(\(@entityKey IS NULL AND entity_key IS NULL\) OR entity_key = @entityKey\)/,
+    "a missing key must not match every keyless notification",
+  );
+
+  const sync = readSource("artifacts/api-server/src/lib/portal-appointments.ts");
+  assert.match(sync, /PORTAL_APPOINTMENT_NOTIFICATION_TYPE = "appointment_update"/);
+  assert.match(sync, /entityKey: `\$\{row\.appointmentReference\}:\$\{status\}`\.slice\(0, 128\)/);
+  assert.match(sync, /if \(!copy\) continue/, "statuses outside the list never reach the bell");
+  assert.match(sync, /Date\.now\(\) - changedAt > NOTIFICATION_FRESHNESS_MS/, "13 months of history must not flood the bell");
+  assert.match(sync, /catch \(err\) \{[\s\S]{0,200}portal_appointment_notification_failed/, "a failed bell write never breaks the appointment list");
+
+  const route = readSource("artifacts/api-server/src/routes/portal.ts");
+  assert.match(route, /syncAppointmentNotifications\(\s*Number\(req\.portalUser!\.userId\),\s*\[\.\.\.lists\.upcoming/);
+  assert.match(route, /notified,/);
+});
+
+test("a published promotion announces itself to every portal patient", () => {
+  const notifier = readSource("artifacts/api-server/src/lib/notify-promotion-published.ts");
+  assert.match(notifier, /PATIENT_PROMOTION_PUBLISHED_TYPE = "promotion_published"/);
+  assert.match(notifier, /listActivePortalPatientUserIds\(\)/);
+  assert.match(notifier, /entityType: "promotion"/);
+  assert.match(notifier, /deleteByEntity\(/, "a withdrawn slide leaves no dead bell entry");
+  assert.match(notifier, /void notifyPortalPromotionPublished\(promotion\)\.catch/, "the admin save is not blocked by the fan-out");
+
+  const admin = readSource("artifacts/api-server/src/routes/admin.ts");
+  assert.match(admin, /if \(created\.isActive\) queuePortalPromotionNotification\(created\)/);
+  assert.match(admin, /if \(patch\.isActive === false\) queuePortalPromotionNotificationWithdrawal\(id\)/);
+  assert.match(admin, /queuePortalPromotionNotificationWithdrawal\(id\);\r?\n\s*res\.json\(\{ deleted: true \}\)/);
 });

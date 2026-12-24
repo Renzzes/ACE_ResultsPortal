@@ -38,6 +38,9 @@ import {
 const HOSPITAL_NAME = "ACE Medical Center – Cebu";
 const DEFAULT_LOCATION = "Outpatient Department (OPD)";
 const BOOKING_LOOKAHEAD_DAYS = 21;
+/** A request the clinic has not decided on yet is worth checking often; a settled list is not. */
+const APPOINTMENT_POLL_PENDING_MS = 10_000;
+const APPOINTMENT_POLL_SETTLED_MS = 60_000;
 
 type Tab = "upcoming" | "past" | "cancelled";
 
@@ -83,11 +86,23 @@ function formatTime(value: string | null) {
 function statusMeta(appt: PortalAppointment) {
   const status = appt.status.trim().toLowerCase();
   if (status === "pending") return { label: "Awaiting confirmation", tone: "amber" as const };
-  if (status === "confirmed") return { label: "Upcoming", tone: "green" as const };
+  if (status === "confirmed") return { label: "Confirmed", tone: "green" as const };
   if (status === "completed") return { label: "Completed", tone: "slate" as const };
   if (status.startsWith("no")) return { label: "Did not attend", tone: "slate" as const };
   if (status.includes("cancel")) return { label: "Cancelled", tone: "red" as const };
   return { label: appt.status, tone: "slate" as const };
+}
+
+function isPending(appt: PortalAppointment) {
+  return appt.status.trim().toLowerCase() === "pending";
+}
+
+/**
+ * The clinic assigns the time when it confirms, but it may confirm without one, so a confirmed visit
+ * must never still advertise that its time is outstanding.
+ */
+function timeLabel(appt: PortalAppointment) {
+  return formatTime(appt.time) ?? (isPending(appt) ? "Time to be confirmed by the clinic" : "Confirmed");
 }
 
 const TONE_CLASS = {
@@ -125,7 +140,6 @@ function AppointmentCard({
 }) {
   const parts = parseDateParts(appt.date);
   const meta = statusMeta(appt);
-  const time = formatTime(appt.time);
 
   return (
     <article className="rounded-2xl border border-[#E3EDE7] bg-white p-3.5 shadow-[0_6px_20px_rgb(21_61_43_/_0.05)] sm:p-4">
@@ -158,7 +172,7 @@ function AppointmentCard({
         <div className="min-w-0 lg:border-l lg:border-[#EDF3EF] lg:px-5">
           <p className="flex items-start gap-2 text-[13.5px] font-semibold text-[#101D3A]">
             <Clock3 className="mt-0.5 h-4 w-4 flex-shrink-0 text-[#07864B]" aria-hidden />
-            {time ?? "Time to be confirmed by the clinic"}
+            {timeLabel(appt)}
           </p>
           <div className="mt-2 flex items-start gap-2">
             <MapPin className="mt-0.5 h-4 w-4 flex-shrink-0 text-[#07864B]" aria-hidden />
@@ -186,11 +200,7 @@ function AppointmentCard({
               <X className="h-3.5 w-3.5" aria-hidden />
               Cancel Appointment
             </Button>
-          ) : (
-            <p className="text-[11.5px] leading-snug text-[#687A93] lg:max-w-[168px]">
-              Changes to a confirmed visit are handled by the clinic.
-            </p>
-          )}
+          ) : null}
         </div>
       </div>
     </article>
@@ -231,7 +241,7 @@ function AppointmentDetailsDialog({
             <DetailRow label="Reference" value={appt.reference} />
             <DetailRow label="Status" value={statusMeta(appt).label} />
             <DetailRow label="Date" value={formatLongDate(appt.date)} />
-            <DetailRow label="Time" value={formatTime(appt.time) ?? "To be confirmed by the clinic"} />
+            <DetailRow label="Time" value={timeLabel(appt)} />
             <DetailRow label="Doctor" value={appt.doctorName ? `Dr. ${appt.doctorName}` : "To be assigned"} />
             <DetailRow label="Specialty" value={appt.specialtyName ?? "Not recorded"} />
             <DetailRow label="Department" value={appt.departmentName ?? DEFAULT_LOCATION} />
@@ -478,35 +488,79 @@ function BookingDialog({
   );
 }
 
+const CANCEL_REASON_MIN_LEN = 3;
+const CANCEL_REASON_MAX_LEN = 500;
+
+function CancelSummary({ appt }: { appt: PortalAppointment }) {
+  const parts = parseDateParts(appt.date);
+  return (
+    <div className="rounded-xl border border-[#E3EDE7] bg-[#F6F9F7] px-3.5 py-3">
+      <p className="text-[13.5px] font-semibold text-[#101D3A]">
+        {parts.weekday}, {parts.month} {parts.day} · {serviceTitle(appt)}
+      </p>
+      <p className="mt-0.5 text-[12px] text-[#687A93]">
+        {appt.doctorName ? `Dr. ${appt.doctorName}` : "Doctor to be assigned"} · {appt.reference}
+      </p>
+    </div>
+  );
+}
+
+/**
+ * Cancels one appointment and records why. The reason travels to ShanScheduler, where the clinic
+ * secretary sees it against the cancelled row.
+ */
 function CancelDialog({
-  appointments,
+  candidates,
+  target,
   open,
   onOpenChange,
+  onSelect,
   onCancelled,
 }: {
-  appointments: PortalAppointment[];
+  candidates: PortalAppointment[];
+  target: PortalAppointment | null;
   open: boolean;
   onOpenChange: (next: boolean) => void;
-  onCancelled: () => void;
+  onSelect: (appt: PortalAppointment) => void;
+  onCancelled: (appt: PortalAppointment) => void;
 }) {
+  const [reason, setReason] = useState("");
   const [feedback, setFeedback] = useState<string | null>(null);
+
+  const reset = () => {
+    setReason("");
+    setFeedback(null);
+  };
+
   const cancelMutation = useMutation({
-    mutationFn: (reference: string) => cancelPortalAppointment(reference),
+    mutationFn: () => cancelPortalAppointment(target!.reference, reason.trim()),
     onSuccess: () => {
-      setFeedback(null);
-      onCancelled();
+      const cancelled = target!;
+      reset();
+      onCancelled(cancelled);
     },
     onError: (err) => setFeedback(errorMessage(err, "That appointment could not be cancelled.")),
   });
 
+  const canSubmit = reason.trim().length >= CANCEL_REASON_MIN_LEN && !cancelMutation.isPending;
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) reset();
+        onOpenChange(next);
+      }}
+    >
       <DialogContent className="ace-scroll max-h-[85vh] w-[min(94vw,34rem)] max-w-lg overflow-y-auto border-[#DFE9E4] bg-white sm:rounded-2xl">
         <DialogHeader className="text-left">
-          <DialogTitle className="pr-8 text-[#0B3D2C]">Cancel an appointment</DialogTitle>
+          <DialogTitle className="pr-8 text-[#0B3D2C]">
+            {target ? "Cancel this appointment" : "Cancel an appointment"}
+          </DialogTitle>
           <DialogDescription className="text-[13px]">
-            Only requests that are still awaiting confirmation can be cancelled online. Confirmed visits
-            are changed by the clinic.
+            {target
+              ? "Tell the clinic why you need to cancel. The reason is saved with the appointment."
+              : "Choose the appointment you no longer need. The clinic is told the reason you give."}
           </DialogDescription>
         </DialogHeader>
         {feedback ? (
@@ -514,41 +568,76 @@ function CancelDialog({
             {feedback}
           </p>
         ) : null}
-        {appointments.length === 0 ? (
-          <p className="rounded-2xl border border-dashed border-[#DFE9E4] bg-[#F6F9F7] px-4 py-6 text-center text-[13px] text-[#687A93]">
-            You have no appointment waiting for confirmation.
-          </p>
-        ) : (
-          <ul className="space-y-2">
-            {appointments.map((appt) => {
-              const parts = parseDateParts(appt.date);
-              return (
+
+        {!target ? (
+          candidates.length === 0 ? (
+            <p className="rounded-2xl border border-dashed border-[#DFE9E4] bg-[#F6F9F7] px-4 py-6 text-center text-[13px] text-[#687A93]">
+              You have no appointment to cancel.
+            </p>
+          ) : (
+            <ul className="space-y-2">
+              {candidates.map((appt) => (
                 <li
                   key={appt.reference}
                   className="flex items-center justify-between gap-3 rounded-xl border border-[#E3EDE7] px-3 py-2.5"
                 >
                   <span className="min-w-0">
-                    <span className="block truncate text-[13.5px] font-semibold text-[#101D3A]">
-                      {parts.weekday}, {parts.month} {parts.day} · {serviceTitle(appt)}
-                    </span>
-                    <span className="block truncate text-[12px] text-[#687A93]">
-                      {appt.doctorName ? `Dr. ${appt.doctorName}` : "Doctor to be assigned"} ·{" "}
-                      {appt.reference}
-                    </span>
+                    <CancelSummary appt={appt} />
                   </span>
                   <Button
                     type="button"
                     variant="outline"
-                    disabled={cancelMutation.isPending}
-                    onClick={() => cancelMutation.mutate(appt.reference)}
+                    onClick={() => onSelect(appt)}
                     className="flex-shrink-0 rounded-xl border-[#F3C6C6] text-[12.5px] font-semibold text-[#B42318] hover:bg-[#FDE7E7]"
                   >
-                    Cancel
+                    Select
                   </Button>
                 </li>
-              );
-            })}
-          </ul>
+              ))}
+            </ul>
+          )
+        ) : (
+          <div className="space-y-4">
+            <CancelSummary appt={target} />
+            <div>
+              <label className="text-[12.5px] font-bold text-[#101D3A]" htmlFor="cancel-reason">
+                Reason for cancellation
+              </label>
+              <Textarea
+                id="cancel-reason"
+                value={reason}
+                maxLength={CANCEL_REASON_MAX_LEN}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder="e.g. I have been admitted elsewhere and no longer need this visit."
+                rows={3}
+                className="mt-1.5 rounded-xl border-[#DFE9E4] text-[13.5px]"
+              />
+              <p className="mt-1 text-[11.5px] text-[#687A93]">
+                {reason.trim().length}/{CANCEL_REASON_MAX_LEN} characters. Required.
+              </p>
+            </div>
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  reset();
+                  onOpenChange(false);
+                }}
+                className="rounded-xl border-[#DFE9E4] text-[13px] font-semibold text-[#101D3A]"
+              >
+                Keep appointment
+              </Button>
+              <Button
+                type="button"
+                disabled={!canSubmit}
+                onClick={() => cancelMutation.mutate()}
+                className="rounded-xl bg-[#B42318] text-[13px] font-semibold text-white hover:bg-[#9a1d15]"
+              >
+                {cancelMutation.isPending ? "Cancelling…" : "Cancel appointment"}
+              </Button>
+            </div>
+          </div>
         )}
       </DialogContent>
     </Dialog>
@@ -561,13 +650,30 @@ export default function PortalAppointmentsPage() {
   const [details, setDetails] = useState<PortalAppointment | null>(null);
   const [bookingOpen, setBookingOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
+  const [cancelTarget, setCancelTarget] = useState<PortalAppointment | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [rescheduleHint, setRescheduleHint] = useState(false);
 
   const appointmentsQuery = useQuery({
     queryKey: ["portal-appointments"],
-    queryFn: fetchPortalAppointments,
+    queryFn: async () => {
+      const lists = await fetchPortalAppointments();
+      // A confirmation the clinic made while this page was open is written to the bell by that read, so
+      // the badge updates in the same tick instead of waiting for the next notification poll.
+      if (lists.notified) {
+        void queryClient.invalidateQueries({ queryKey: ["portal-notifications-unread"] });
+        void queryClient.invalidateQueries({ queryKey: ["portal-notifications-page"] });
+      }
+      return lists;
+    },
     retry: false,
+    // Nothing tells the browser that the clinic confirmed a request, so the page keeps itself current:
+    // quickly while something is still awaiting confirmation, quietly once it is settled.
+    refetchInterval: (query) =>
+      (query.state.data?.upcoming ?? []).some((appt) => appt.status.trim().toLowerCase() === "pending")
+        ? APPOINTMENT_POLL_PENDING_MS
+        : APPOINTMENT_POLL_SETTLED_MS,
+    refetchIntervalInBackground: false,
   });
   const payload = appointmentsQuery.data;
   const lists = useMemo(
@@ -579,7 +685,7 @@ export default function PortalAppointmentsPage() {
     [payload],
   );
   const rows = lists[tab];
-  const pendingUpcoming = lists.upcoming.filter((appt) => appt.status.trim().toLowerCase() === "pending");
+  const cancellable = lists.upcoming;
 
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ["portal-appointments"] });
@@ -745,8 +851,11 @@ export default function PortalAppointmentsPage() {
                       key={appt.reference}
                       appt={appt}
                       onView={() => setDetails(appt)}
-                      onCancel={() => setCancelOpen(true)}
-                      showCancel={tab === "upcoming" && appt.status.trim().toLowerCase() === "pending"}
+                      onCancel={() => {
+                        setCancelTarget(appt);
+                        setCancelOpen(true);
+                      }}
+                      showCancel={tab === "upcoming"}
                     />
                   ))}
                 </div>
@@ -858,18 +967,28 @@ export default function PortalAppointmentsPage() {
           setBookingOpen(false);
           setRescheduleHint(false);
           setTab("upcoming");
-          setNotice(`Request ${reference} sent. The clinic will confirm it, then it appears here.`);
+          setNotice(
+            reference
+              ? `Request ${reference} sent. The clinic will confirm it, then it appears here.`
+              : "Request sent. The clinic will confirm it, then it appears here.",
+          );
           refresh();
         }}
       />
 
       <CancelDialog
-        appointments={pendingUpcoming}
+        candidates={cancellable}
+        target={cancelTarget}
         open={cancelOpen}
-        onOpenChange={setCancelOpen}
-        onCancelled={() => {
+        onOpenChange={(next) => {
+          setCancelOpen(next);
+          if (!next) setCancelTarget(null);
+        }}
+        onSelect={setCancelTarget}
+        onCancelled={(appt) => {
           setCancelOpen(false);
-          setNotice("Your appointment request was cancelled.");
+          setCancelTarget(null);
+          setNotice(`Appointment ${appt.reference} was cancelled. The clinic has your reason.`);
           refresh();
         }}
       />

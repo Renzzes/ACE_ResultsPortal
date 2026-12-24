@@ -2049,7 +2049,9 @@ paths:
       description: |
         Read-only from ShanScheduler, joined on `Appointments.PatientHisId =
         patients.patient_his_id`. Cancelled statuses are included so the Cancelled tab can be built
-        without a second query.
+        without a second query. Because the scheduler is a separate database with no push channel,
+        this read is also where the Portal notices a confirmation or cancellation and writes the
+        patient's bell entry.
       security:
         - portalBearer: []
       responses:
@@ -2220,10 +2222,11 @@ paths:
     post:
       operationId: postPortalAppointmentCancel
       tags: [patient-portal]
-      summary: Cancel the patient's own pending appointment request
+      summary: Cancel the patient's own upcoming appointment
       description: |
         The scheduler cancel endpoint is open by reference alone, so the Portal first proves the
-        reference belongs to this patient and is still `pending`. Confirmed visits stay with the clinic.
+        reference belongs to this patient and is still pending or confirmed. The reason is required and
+        is written to the appointment notes so the clinic secretary sees why the slot opened up.
       security:
         - portalBearer: []
       requestBody:
@@ -2232,11 +2235,15 @@ paths:
           application/json:
             schema:
               type: object
-              required: [reference]
+              required: [reference, reason]
               properties:
                 reference:
                   type: string
                   maxLength: 40
+                reason:
+                  type: string
+                  minLength: 3
+                  maxLength: 500
       responses:
         "200":
           description: Request cancelled
@@ -2263,7 +2270,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: Not a pending request
+          description: Completed, no-show or past visit, or no hospital record linked
           content:
             application/json:
               schema:
@@ -6606,6 +6613,11 @@ components:
             $ref: "#/components/schemas/PortalAppointment"
         message:
           type: string
+        notified:
+          type: integer
+          description: |
+            Appointment notifications this read turned out to be new (a confirmation or cancellation
+            the clinic made while the page was open). The portal refreshes the bell when non-zero.
 
     SchedulerDoctorOption:
       type: object

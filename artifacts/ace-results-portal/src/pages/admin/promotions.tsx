@@ -29,7 +29,7 @@ import {
   updateAdminPromotion,
   type PromotionItem,
 } from "@/lib/admin-api";
-import { fileToBannerDataUrl } from "@/lib/doctor-photo";
+import { BANNER_SPEC, fileToBannerDataUrl } from "@/lib/doctor-photo";
 import { Camera, DatabaseBackup, ImagePlus, Megaphone, Pencil, Plus, Trash2, X } from "lucide-react";
 
 const MAX_TITLE_LEN = 150;
@@ -64,7 +64,7 @@ function BannerPreview({
   hint: string;
 }) {
   return (
-    <div className="relative aspect-[16/7] w-full overflow-hidden rounded-xl border border-dashed border-[#9FCDB4] bg-[#F2FAF5]">
+    <div className="relative aspect-[16/9] w-full overflow-hidden rounded-xl border border-dashed border-[#9FCDB4] bg-[#F2FAF5]">
       {imageDataUrl ? (
         <img src={imageDataUrl} alt={alt} className="h-full w-full object-cover" />
       ) : (
@@ -297,8 +297,12 @@ export default function AdminPromotionsPage() {
                   <BannerPreview
                     imageDataUrl={imageDataUrl}
                     alt={title || "Promotion banner preview"}
-                    hint="Wide banners work best. The image is resized automatically."
+                    hint={`Upload a ${BANNER_SPEC} banner.`}
                   />
+                  <p className="mt-2 text-[11.5px] leading-snug text-[#687A93]">
+                    Standard size: <strong className="font-semibold text-[#101D3A]">{BANNER_SPEC}</strong>. Any larger
+                    landscape image is cropped to this frame; portrait or low-resolution files are rejected.
+                  </p>
                   <div className="mt-3 flex items-center gap-2">
                     <button
                       type="button"
@@ -433,7 +437,7 @@ export default function AdminPromotionsPage() {
                     key={promotion.id}
                     className="flex flex-col overflow-hidden rounded-2xl border border-[#DFE9E4] bg-white shadow-[0_4px_14px_rgb(21_61_43_/_0.05)]"
                   >
-                    <div className="aspect-[16/7] w-full overflow-hidden bg-[#F4FBF7]">
+                    <div className="aspect-[16/9] w-full overflow-hidden bg-[#F4FBF7]">
                       <img
                         src={promotion.imageDataUrl}
                         alt={promotion.title}
@@ -504,7 +508,7 @@ export default function AdminPromotionsPage() {
                   <BannerPreview
                     imageDataUrl={editImage}
                     alt={editTitle || "Promotion banner preview"}
-                    hint="Choose a replacement banner."
+                    hint={`Choose a ${BANNER_SPEC} replacement.`}
                   />
                   <button
                     type="button"
