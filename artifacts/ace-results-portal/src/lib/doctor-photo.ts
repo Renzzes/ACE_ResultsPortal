@@ -115,6 +115,20 @@ export function fileToBannerDataUrl(file: File) {
   });
 }
 
+/** True when any sampled pixel is not fully opaque, i.e. the picture is a cut-out rather than a photo. */
+function hasTransparentPixels(ctx: CanvasRenderingContext2D, width: number, height: number) {
+  try {
+    const { data } = ctx.getImageData(0, 0, width, height);
+    for (let i = 3; i < data.length; i += 4) {
+      if (data[i] !== 255) return true;
+    }
+  } catch {
+    // A tainted canvas cannot be read; encoding as JPEG is still correct for an ordinary photo.
+    return false;
+  }
+  return false;
+}
+
 function fileToImageDataUrl(file: File, maxSide: number) {
   return new Promise<string>((resolve, reject) => {
     if (!file.type.startsWith("image/")) {
@@ -140,7 +154,9 @@ function fileToImageDataUrl(file: File, maxSide: number) {
       }
       ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
       URL.revokeObjectURL(objectUrl);
-      resolve(canvas.toDataURL("image/jpeg", 0.88));
+      // JPEG has no alpha, so encoding a cut-out as JPEG paints the removed background white and the
+      // portrait frame loses the point. Only a source that actually has transparent pixels is kept as PNG.
+      resolve(canvas.toDataURL(hasTransparentPixels(ctx, canvas.width, canvas.height) ? "image/png" : "image/jpeg", 0.88));
     };
     image.onerror = () => {
       URL.revokeObjectURL(objectUrl);

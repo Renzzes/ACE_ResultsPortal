@@ -20,6 +20,7 @@ const REPO = "lib/db/src/repos/hospital-doctors.ts";
 const MIGRATION = "docs/migration/sql/034_create_hospital_doctors.sql";
 const DASHBOARD = "artifacts/ace-results-portal/src/pages/portal/dashboard.tsx";
 const PORTRAIT = "artifacts/ace-results-portal/src/components/portal/doctor-portrait.tsx";
+const PHOTO_LIB = "artifacts/ace-results-portal/src/lib/doctor-photo.ts";
 const ADMIN_PAGE = "artifacts/ace-results-portal/src/pages/admin/our-doctors.tsx";
 const POLICY = "artifacts/api-server/src/lib/portal-password-policy.ts";
 
@@ -48,7 +49,7 @@ test("admin Our Doctors endpoints are super_admin only and fail closed without t
   }
   assert.equal((route.match(/OUR_DOCTORS_MISSING_MESSAGE/g) ?? []).length, 5, "4 guards + definition");
   assert.match(route, /res\.status\(503\)\.json\(\{ error: OUR_DOCTORS_MISSING_MESSAGE \}\)/);
-  assert.match(route, /MAX_OUR_DOCTOR_PHOTO_LEN = 700_000/);
+  assert.match(route, /MAX_OUR_DOCTOR_PHOTO_LEN = 1_500_000/);
   assert.match(route, /\(jpeg\|jpg\|png\|webp\);base64,/);
 });
 
@@ -232,11 +233,18 @@ test("the patient portrait is the artwork's angled frame, not a circle", () => {
   assert.match(portrait, /transform=\{PORTRAIT_EDGE_OFFSET\}/);
   assert.match(portrait, /strokeWidth="5"/);
 
-  // A headshot cropped to a landscape frame must keep the head.
-  assert.match(portrait, /preserveAspectRatio="xMidYMin slice"/);
+  // A normal headshot fills the frame, top-anchored, so a landscape crop keeps the head. A cut-out PNG is
+  // contained and bottom-anchored instead so the gradient reads around the doctor, as in the artwork.
+  assert.match(portrait, /\? "xMidYMax meet" : "xMidYMin slice"/);
+  assert.match(portrait, /photoDataUrl\.startsWith\("data:image\/png"\)/);
   // No photo: the same frame with a figure inside, so the card never renders an empty box.
   assert.match(portrait, /function PortraitSilhouette/);
   assert.match(portrait, /photoDataUrl \? \(/);
+
+  // The lifted edge has to lean right as well as down, or it reads as a drop shadow under the whole card.
+  assert.match(portrait, /const PORTRAIT_EDGE_OFFSET = "translate\(6 7\)";/);
+  // And the plus badge has to sit clear of the top-right curve, or the clip cuts it in half.
+  assert.match(portrait, /const PORTRAIT_BADGE_PATH = plusOutlinePath\(186, 50, 19, 5\.5\);/);
 
   // Gradient and clip ids are referenced by url(#…), so each instance needs its own.
   assert.match(portrait, /const uid = useId\(\)\.replace\(\/\[\^a-zA-Z0-9\]\/g, ""\);/);
@@ -247,6 +255,27 @@ test("the patient portrait is the artwork's angled frame, not a circle", () => {
   assert.match(dashboard, /import \{ DoctorPortrait \} from "@\/components\/portal\/doctor-portrait";/);
   const cards = dashboard.match(/<DoctorPortrait /g) ?? [];
   assert.equal(cards.length, 1, "rendered from the shared card only");
+});
+
+test("a cut-out PNG survives upload with its transparency, an ordinary photo stays JPEG", () => {
+  const lib = read(PHOTO_LIB);
+  assert.match(lib, /function hasTransparentPixels\(ctx: CanvasRenderingContext2D/);
+  // The canvas is not filled first, so the removed background is still alpha when it is read back.
+  assert.equal(/ctx\.fillRect|ctx\.fillStyle/.test(lib), false, "no white matte before the alpha probe");
+  assert.match(
+    lib,
+    /canvas\.toDataURL\(hasTransparentPixels\(ctx, canvas\.width, canvas\.height\) \? "image\/png" : "image\/jpeg", 0\.88\)/,
+  );
+  assert.match(lib, /getImageData\(0, 0, width, height\)/);
+  assert.match(lib, /if \(data\[i\] !== 255\) return true;/);
+  // A tainted canvas must not break the upload; JPEG is still right for an ordinary photo.
+  assert.match(lib, /catch \{[\s\S]{0,120}A tainted canvas[\s\S]{0,120}return false;/);
+
+  // The server ceiling has to fit a 512 px cut-out, and the admin is told why PNG is the better upload.
+  const route = read(ADMIN_ROUTE);
+  assert.match(route, /MAX_OUR_DOCTOR_PHOTO_LEN = 1_500_000/);
+  const page = read(ADMIN_PAGE);
+  assert.match(page, /background removed shows the green\s*\n?\s*portrait frame behind them/);
 });
 
 test("the Unlock & View Results button is gone and each document card unlocks itself", () => {

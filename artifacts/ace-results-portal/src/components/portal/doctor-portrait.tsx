@@ -11,9 +11,14 @@ const PORTRAIT_PATH =
 const PORTRAIT_FILL_FROM = "#E6F8EE";
 const PORTRAIT_FILL_TO = "#A8E7C4";
 const PORTRAIT_STROKE = "#16A34A";
-/** The lifted bottom-right edge, and the silhouette colour when a doctor has no photo. */
+/**
+ * The lifted bottom-right edge. Drawn as a copy of the frame offset down and to the right, underneath the
+ * frame itself, so only the sliver outside the original shows: a band along the bottom and the right edge
+ * that thickens at the corner where the two mitre. A y-only offset would read as a drop shadow under the
+ * whole card, which is what the first version did.
+ */
 const PORTRAIT_EDGE = "#0FBE2C";
-const PORTRAIT_EDGE_OFFSET = "translate(1 6)";
+const PORTRAIT_EDGE_OFFSET = "translate(6 7)";
 const PORTRAIT_ASPECT = "aspect-[3/2]";
 
 /**
@@ -39,7 +44,11 @@ function plusOutlinePath(cx: number, cy: number, arm: number, thickness: number)
   ].join("");
 }
 
-const PORTRAIT_BADGE_PATH = plusOutlinePath(196, 52, 20, 7);
+/**
+ * Kept well inside the top-right curve: at arm 20 the badge touched the border and was cut by the clip,
+ * which is what made it read as a rendering error rather than a device.
+ */
+const PORTRAIT_BADGE_PATH = plusOutlinePath(186, 50, 19, 5.5);
 
 /** Doctor with no photo: the same frame, filled with the gradient and a green figure. */
 function PortraitSilhouette() {
@@ -111,14 +120,20 @@ export function DoctorPortrait({
         <g clipPath={`url(#${clipId})`}>
           <path d={PORTRAIT_PATH} fill={`url(#${gradientId})`} />
           {photoDataUrl ? (
-            // Top-anchored: a headshot cropped to this landscape frame must keep the head, not the chest.
+            // Two placements, decided by the file the admin uploaded. A normal headshot is opaque and must
+            // fill the frame, top-anchored so a landscape crop keeps the head instead of the chest. A
+            // background-removed PNG is contained and bottom-anchored instead, which is what lets the
+            // gradient show around the doctor the way the artwork does — and the upload pipeline only
+            // emits PNG when the source really has transparent pixels.
             <image
               href={photoDataUrl}
               x="0"
               y="0"
               width="240"
               height="160"
-              preserveAspectRatio="xMidYMin slice"
+              preserveAspectRatio={
+                photoDataUrl.startsWith("data:image/png") ? "xMidYMax meet" : "xMidYMin slice"
+              }
             />
           ) : (
             <PortraitSilhouette />
@@ -127,7 +142,7 @@ export function DoctorPortrait({
             d={PORTRAIT_BADGE_PATH}
             fill="none"
             stroke="#FFFFFF"
-            strokeWidth="5"
+            strokeWidth="4.5"
             strokeLinejoin="round"
             opacity="0.95"
           />

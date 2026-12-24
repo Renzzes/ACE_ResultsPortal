@@ -566,7 +566,8 @@ const OUR_DOCTORS_MISSING_MESSAGE =
   "The Our Doctors directory is not set up yet. Run docs/migration/sql/034_create_hospital_doctors.sql in SSMS.";
 
 const IMAGE_DATA_URL_RE = /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/;
-const MAX_OUR_DOCTOR_PHOTO_LEN = 700_000;
+/** A background-removed PNG at 512 px is far larger than the same face as a JPEG, so the ceiling is generous. */
+const MAX_OUR_DOCTOR_PHOTO_LEN = 1_500_000;
 const MAX_OUR_DOCTOR_DESCRIPTION_LEN = 2_000;
 /** A promotion slide is full-width artwork, so it gets a larger ceiling than a profile avatar. */
 const MAX_PROMOTION_IMAGE_LEN = 1_500_000;

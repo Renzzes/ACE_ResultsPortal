@@ -364,7 +364,8 @@ export default function AdminOurDoctorsPage() {
               )}
               <p className="mt-3 text-[13px] font-bold text-[#17221D]">Profile Photo</p>
               <p className="mt-1 text-[12px] leading-snug text-[#64706A]">
-                Upload a clear photo of the doctor.
+                Upload a clear photo of the doctor. A PNG with the background removed shows the green
+                portrait frame behind them on the patient portal; any other picture fills the frame.
               </p>
               <div className="mt-3 flex items-center gap-2">
                 <button
