@@ -174,6 +174,33 @@ test("the doctors list is a card grid whose Read Description dialog shows everyt
   assert.match(page, /aria-label=\{`Delete \$\{doctor\.fullName\}`\}/);
 });
 
+test("the Add Doctor container is a banner card with a dashed photo dropzone", () => {
+  const page = read(ADMIN_PAGE);
+  assert.match(page, /function AddDoctorBannerArt\(\)/, "the clipboard artwork is drawn, not an asset");
+  assert.match(page, /<AddDoctorBannerArt \/>/);
+  assert.match(
+    page,
+    /AdminCard className="mb-4 overflow-hidden border-\[#D7EBDD\] bg-white p-0"/,
+    "one white card with the band painted across its top",
+  );
+  assert.match(page, /from-\[#EAF8F0\] via-\[#F2FBF6\] to-\[#D8F1E5\]/);
+  assert.match(page, /text-\[#12233F\]">Add Doctor<\/h2>/);
+  assert.match(page, /<ImagePlus className="h-16 w-16 text-\[#0B5C3B\]" strokeWidth=\{1\.5\} \/>/);
+  assert.match(page, /Upload a clear photo of the doctor\./);
+  assert.match(page, />\s*Choose Photo\s*<\/button>/);
+  assert.match(page, /JPG, PNG \(Max 5 MB\)/);
+  assert.match(page, /rows=\{6\}/);
+  assert.match(page, /\{description\.length\} \/ \{MAX_DESCRIPTION_LEN\}/);
+  // The pending photo previews in the frame the patient will actually see.
+  assert.match(page, /<DoctorProfileFrame[\s\S]{0,200}className="w-36"/);
+  assert.equal(page.includes("Upload Photo"), false, "the old button label is gone");
+  assert.equal(
+    /A PNG with the background removed/.test(page),
+    false,
+    "the upload hint stays to one line, as in the sample",
+  );
+});
+
 test("patient doctor cards gain Read Description only when a description exists", () => {
   const dashboard = read(DASHBOARD);
   const card = dashboard.slice(
@@ -234,6 +261,10 @@ test("the doctor photo sits in the skewed SVG frame, not a circle", () => {
   assert.match(frame, /const STROKE_WIDTH = 3\.5;/);
   assert.match(frame, /const FILL_FROM = "#EAFBF1";/);
   assert.match(frame, /const FILL_TO = "#A9E9C6";/);
+
+  // The plus is a corner mark, not a second subject: small enough to clear the head and the border.
+  assert.match(frame, /const BADGE_PATH = plusPath\(187, 57, 13, 4\);/);
+  assert.match(frame, /stroke="#FFFFFF" strokeWidth="3"/);
 
   // Layer order from the spec: background shape, photograph, green outline, white plus.
   const layers = [

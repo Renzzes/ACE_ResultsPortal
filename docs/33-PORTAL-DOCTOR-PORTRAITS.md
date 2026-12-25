@@ -5,6 +5,7 @@
 **Depends on:** `docs/29-PORTAL-OUR-DOCTORS.md` (photo storage, migration 034), `docs/30-PORTAL-PROMOTIONS-FAQS.md`
 **Scope:** `artifacts/ace-results-portal/src/components/portal/doctor-profile-frame.tsx` (new, replaces
 `doctor-portrait.tsx`), `artifacts/ace-results-portal/src/pages/portal/dashboard.tsx`,
+`artifacts/ace-results-portal/src/pages/admin/our-doctors.tsx` (Add Doctor container only),
 `scripts/src/test-our-doctors-and-portal-password.ts`, `scripts/src/test-portal-promotions-faqs.ts`
 
 Frontend presentation only. Doctor records, the `photo_data_url` column, the upload pipeline and the admin
@@ -44,7 +45,7 @@ The same `d` string serves three purposes, which is what keeps the border glued 
 | 1. Frame fill | the path, filled with a `#EAFBF1 → #A9E9C6` linear gradient | the green backdrop behind the doctor |
 | 2. Photograph | the path as `clipPath`, wrapping an `<image>` | the doctor, masked to exactly the frame |
 | 3. Outline | the path, stroked `#159B50` at `strokeWidth="3.5"`, `fill="none"` | the border |
-| 4. Plus badge | `plusPath(184, 60, 20, 6)`, a 12-segment outline | white cross with a 40 %-opacity `#159B50` pass under it |
+| 4. Plus badge | `plusPath(187, 57, 13, 4)`, a 12-segment outline | white cross (`strokeWidth="3"`) with a 40 %-opacity `#159B50` pass under it (`strokeWidth="4.5"`) |
 
 Three approaches the spec rules out, and the concrete reason each fails here:
 
@@ -60,6 +61,14 @@ The outer `<svg>` uses `preserveAspectRatio="xMidYMid meet"` (uniform scale, no 
 
 Each instance mints its own gradient and clip ids from `useId()` stripped of React 18's colons — ids resolve
 by `url(#…)` document-wide, so a row of four doctors would otherwise all bind to the first definition.
+
+### The badge was a second subject
+
+The first badge, `plusPath(184, 60, 20, 6)` with a 4.5-unit white stroke, spans 40 × 40 viewBox units — about
+a fifth of the frame's width — so at card size it competes with the face and sits on top of the hair line.
+`plusPath(187, 57, 13, 4)` at a 3-unit stroke keeps the same top-right corner (its box is x 174–200, y 44–70,
+against a right boundary near x 220 at that height) while leaving the head clear. The translucent green
+underlay drops to 4.5 so the outline stays proportional.
 
 ## Step 2 — the photograph, and what it is fitted into
 
@@ -113,6 +122,27 @@ question.
 
 ---
 
+## Step 5 — the admin Add Doctor container
+
+`pages/admin/our-doctors.tsx` follows the supplied mock. The **Doctors List** grid below it is untouched.
+
+- One white `AdminCard` (`overflow-hidden`, `p-0`) instead of a tinted card wrapping a nested white form box,
+  so the header band reads as the top of the same card.
+- A mint gradient band (`#EAF8F0 → #F2FBF6 → #D8F1E5`) with the stethoscope tile, a hairline vertical
+  divider, the title in near-black `#12233F` at 20 px, and `AddDoctorBannerArt` — an inline SVG clipboard
+  (white body, dark-green clip, patient glyph, bright `#0FBE2C` plus badge) tilted −8° over two soft waves.
+  Inline, not an asset: it inherits nothing from the build, needs no file to ship, and stays crisp.
+- A dashed dropzone with an `ImagePlus` glyph, "Profile Photo", "Upload a clear photo of the doctor.", a
+  **Choose Photo** button with an upload icon, and the "JPG, PNG (Max 5 MB)" line. The long PNG-transparency
+  paragraph is gone — the frame now renders any photo correctly, so the hint was noise.
+- Once a file is picked, the preview is the real `DoctorProfileFrame` at `w-36`, not a circle, so what the
+  admin sees is what the patient gets.
+- Fields keep their arrangement (Doctor Name with Description under it in the middle column, Specialty in
+  the right column, separated from the dropzone by a vertical rule), with a 6-row textarea and a
+  `0 / 2000` counter. Clear and Add Doctor stay bottom-right.
+
+---
+
 ## Decisions
 
 - **Draw the shape from a path, not from Tailwind primitives.** The requirement is to match the reference
@@ -130,6 +160,10 @@ question.
   frame looks like a broken upload.
 - **Fixed FAQ count over fixed height.** Both stop the column resizing. A count also removes the scrollbar
   the user objected to and keeps all three rows at natural height.
+- **The banner is inline SVG, not an uploaded illustration.** It has to sit flush against the card's rounded
+  top and recolour with the palette; a raster asset would need a second file and a transparent export.
+- **The pending photo previews in the patient frame.** A circle in the admin and a skewed frame in the
+  portal means the admin is guessing at the crop. Same component, same `aspect-[6/5]`, at `w-36`.
 
 ---
 
@@ -138,7 +172,7 @@ question.
 ```
 pnpm.cmd run typecheck
 pnpm.cmd --dir scripts run test-contract                          # 7/7
-pnpm.cmd --dir scripts run test-our-doctors-and-portal-password   # 11/11
+pnpm.cmd --dir scripts run test-our-doctors-and-portal-password   # 12/12
 pnpm.cmd --dir scripts run test-portal-promotions-faqs            # 12/12
 pnpm.cmd --dir scripts run test-portal-appointments-page          # 11/11
 pnpm.cmd --dir scripts run test-patient-notifications             # 14/14
@@ -149,13 +183,18 @@ pnpm.cmd --dir artifacts/ace-results-portal run build
 
 `test-our-doctors-and-portal-password` asserts the exact path string, the four colour constants, the five
 layers appearing in paint order, `translate(7 5)`, `aspect-[6/5]`, `preserveAspectRatio="xMidYMid slice"`,
-the absence of any `polygon`/`skew` code path, the `objectPosition` handling, per-instance `useId()`
-sanitising, and that the dashboard imports `DoctorProfileFrame` and contains no `DoctorPortrait`, no
-`doctorInitials` and exactly two frame call sites.
+the badge geometry `plusPath(187, 57, 13, 4)` and its 3-unit white stroke, the absence of any
+`polygon`/`skew` code path, the `objectPosition` handling, per-instance `useId()` sanitising, and that the
+dashboard imports `DoctorProfileFrame` and contains no `DoctorPortrait`, no `doctorInitials` and exactly two
+frame call sites. A separate test pins the Add Doctor container: the banner art, the white card shell,
+`ImagePlus`, "Choose Photo", "JPG, PNG (Max 5 MB)", the 6-row textarea, the `w-36` frame preview, and that
+the old "Upload Photo" label and transparency paragraph are gone — while the Doctors List grid assertions in
+the preceding test still hold.
 
 The geometry was checked by rasterising the component's own constants against a generated headshot
 (`@napi-rs/canvas`, `Path2D` + `clip` + `drawImage`) at three anchors — centred, top-anchored, and no photo —
-before wiring it in, which is how the flat 1.74-ratio path and the `translate(6 7)` shadow were rejected.
+before wiring it in, which is how the flat 1.74-ratio path and the `translate(6 7)` shadow were rejected. The
+banner art is rasterised the same way.
 
 Manual pass:
 
@@ -168,6 +207,9 @@ Manual pass:
 5. Resize to a narrow viewport: the frame scales with the card and never overflows it.
 6. FAQs card: exactly three questions, no scrollbar, bottom edge still lining up with Our Doctors whether
    the admin has 3 FAQs or 30. **View All** opens the full list.
+7. Admin → Our Doctors: the Add Doctor band shows the clipboard artwork at the right, the dropzone offers
+   **Choose Photo** with the "JPG, PNG (Max 5 MB)" line, and picking a file previews it inside the patient
+   frame. The Doctors List below is unchanged.
 
 ---
 

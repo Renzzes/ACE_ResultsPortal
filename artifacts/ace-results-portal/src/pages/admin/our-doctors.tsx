@@ -2,6 +2,7 @@ import { useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "rea
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AdminLayout } from "@/components/layout/admin-layout";
 import { AdminCard, StatusPill } from "@/components/admin/shared";
+import { DoctorProfileFrame } from "@/components/portal/doctor-profile-frame";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -41,6 +42,7 @@ import {
   Eye,
   Hand,
   HeartPulse,
+  ImagePlus,
   Microscope,
   Pencil,
   Plus,
@@ -52,6 +54,7 @@ import {
   Syringe,
   Tag,
   Trash2,
+  Upload,
   UserRound,
   Venus,
   Wind,
@@ -151,6 +154,51 @@ function FieldLabel({ text, required }: { text: string; required?: boolean }) {
       {text}
       {required ? <span className="ml-0.5 text-[#C8102E]">*</span> : null}
     </span>
+  );
+}
+
+/**
+ * The mint banner's artwork: a tilted clipboard with a patient glyph and a plus badge, sitting on two
+ * soft waves. Decorative, so it is hidden from the accessibility tree and never takes pointer events.
+ */
+function AddDoctorBannerArt() {
+  return (
+    <svg
+      viewBox="0 0 260 130"
+      aria-hidden
+      className="pointer-events-none absolute right-0 top-0 h-full w-auto"
+    >
+      <path d="M20 130C60 104 96 66 150 48s78-12 90-6v88Z" fill="#CFF0DD" opacity="0.75" />
+      <path d="M70 130c34-28 66-46 106-48s70 8 84 18v30Z" fill="#B4E7CB" opacity="0.6" />
+      <g transform="rotate(-8 168 62)">
+        <rect
+          x="130"
+          y="24"
+          width="76"
+          height="90"
+          rx="13"
+          fill="#FFFFFF"
+          stroke="#0B5C3B"
+          strokeWidth="5"
+        />
+        <rect x="152" y="14" width="32" height="18" rx="8" fill="#0B5C3B" />
+        <circle cx="168" cy="60" r="11" fill="none" stroke="#0B5C3B" strokeWidth="5" />
+        <path
+          d="M148 96v-8c0-11 9-17 20-17s20 6 20 17v8"
+          fill="none"
+          stroke="#0B5C3B"
+          strokeWidth="5"
+          strokeLinecap="round"
+        />
+        <circle cx="198" cy="100" r="16" fill="#0FBE2C" stroke="#FFFFFF" strokeWidth="4" />
+        <path
+          d="M198 93v14M191 100h14"
+          stroke="#FFFFFF"
+          strokeWidth="4"
+          strokeLinecap="round"
+        />
+      </g>
+    </svg>
   );
 }
 
@@ -329,25 +377,24 @@ export default function AdminOurDoctorsPage() {
         ))}
       </datalist>
 
-      <AdminCard className="mb-4 border-[#D7EBDD] bg-[#F4FBF7] p-5">
-        <div className="mb-4 flex items-center gap-3">
-          <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-[#DDEFE4] text-[#0B5C3B]">
-            <Stethoscope className="h-5 w-5" />
+      <AdminCard className="mb-4 overflow-hidden border-[#D7EBDD] bg-white p-0">
+        <div className="relative flex items-center gap-4 overflow-hidden bg-gradient-to-r from-[#EAF8F0] via-[#F2FBF6] to-[#D8F1E5] px-6 py-5">
+          <AddDoctorBannerArt />
+          <span className="relative flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl bg-white/85 text-[#0B5C3B] shadow-[0_2px_8px_rgb(21_61_43_/_0.08)]">
+            <Stethoscope className="h-6 w-6" />
           </span>
-          <div>
-            <h2 className="text-[17px] font-extrabold leading-tight text-[#0B5C3B]">Add Doctor</h2>
+          <span className="relative h-11 w-px flex-shrink-0 bg-[#BFE4CF]" aria-hidden />
+          <div className="relative">
+            <h2 className="text-[20px] font-extrabold leading-tight text-[#12233F]">Add Doctor</h2>
             <p className="mt-0.5 text-[13px] text-[#5B6B62]">
               Enter the doctor&apos;s profile details and specialty to display in Our Doctors.
             </p>
           </div>
         </div>
 
-        <form
-          onSubmit={onAddSubmit}
-          className="rounded-2xl border border-[#E3EDE7] bg-white p-4 sm:p-5"
-        >
-          <div className="grid gap-4 lg:grid-cols-[minmax(0,15rem)_minmax(0,1fr)_minmax(0,1fr)] lg:gap-5">
-            <div className="flex flex-col items-center rounded-xl border border-dashed border-[#9FCDB4] bg-[#F2FAF5] px-4 py-5 text-center">
+        <form onSubmit={onAddSubmit} className="px-6 py-6">
+          <div className="grid gap-6 lg:grid-cols-[minmax(0,15.5rem)_minmax(0,1.3fr)_minmax(0,1fr)]">
+            <div className="flex flex-col items-center rounded-2xl border border-dashed border-[#9FCDB4] bg-[#F4FBF7] px-4 py-6 text-center">
               <input
                 ref={addPhotoInputRef}
                 type="file"
@@ -356,43 +403,43 @@ export default function AdminOurDoctorsPage() {
                 onChange={(e) => void handlePickPhoto(e, setPhotoDataUrl)}
               />
               {photoDataUrl ? (
-                <DoctorAvatar fullName={fullName || "DR"} photoDataUrl={photoDataUrl} size="xl" />
+                <DoctorProfileFrame
+                  photo={photoDataUrl}
+                  name={fullName.trim() || "Selected photo"}
+                  className="w-36"
+                />
               ) : (
-                <span className="flex h-20 w-20 items-center justify-center rounded-2xl border border-dashed border-[#9FCDB4] bg-white text-[#2F7D4A]">
-                  <UserRound className="h-10 w-10" strokeWidth={1.5} />
-                </span>
+                <ImagePlus className="h-16 w-16 text-[#0B5C3B]" strokeWidth={1.5} />
               )}
-              <p className="mt-3 text-[13px] font-bold text-[#17221D]">Profile Photo</p>
-              <p className="mt-1 text-[12px] leading-snug text-[#64706A]">
-                Upload a clear photo of the doctor. A PNG with the background removed shows the green
-                portrait frame behind them on the patient portal; any other picture fills the frame.
+              <p className="mt-3 text-[14px] font-extrabold text-[#12233F]">Profile Photo</p>
+              <p className="mt-1 text-[12.5px] leading-snug text-[#64706A]">
+                Upload a clear photo of the doctor.
               </p>
-              <div className="mt-3 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => addPhotoInputRef.current?.click()}
+                className="mt-4 inline-flex h-10 items-center gap-2 rounded-xl border border-[#BFE4CF] bg-white px-4 text-[13px] font-bold text-[#0B5C3B] hover:bg-[#EFF9F3]"
+              >
+                <Upload className="h-4 w-4" />
+                Choose Photo
+              </button>
+              {photoDataUrl ? (
                 <button
                   type="button"
-                  onClick={() => addPhotoInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#DDE5E0] bg-white px-3 py-1.5 text-[12px] font-semibold text-[#153D2B] hover:bg-[#F6F9F7]"
+                  onClick={() => {
+                    setPhotoDataUrl(null);
+                    if (addPhotoInputRef.current) addPhotoInputRef.current.value = "";
+                  }}
+                  className="mt-2 inline-flex items-center gap-1 text-[11px] font-medium text-[#8E3344] hover:underline"
                 >
-                  <Camera className="h-3.5 w-3.5 text-[#2F7D4A]" />
-                  Upload Photo
+                  <X className="h-3 w-3" />
+                  Remove
                 </button>
-                {photoDataUrl ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPhotoDataUrl(null);
-                      if (addPhotoInputRef.current) addPhotoInputRef.current.value = "";
-                    }}
-                    className="inline-flex items-center gap-1 text-[11px] font-medium text-[#8E3344] hover:underline"
-                  >
-                    <X className="h-3 w-3" />
-                    Remove
-                  </button>
-                ) : null}
-              </div>
+              ) : null}
+              <p className="mt-3 text-[12px] text-[#8A9A92]">JPG, PNG (Max 5 MB)</p>
             </div>
 
-            <div>
+            <div className="lg:border-l lg:border-[#E3EDE7] lg:pl-6">
               <label className="block">
                 <FieldLabel text="Doctor Name" required />
                 <span className="relative block">
@@ -409,18 +456,18 @@ export default function AdminOurDoctorsPage() {
               </label>
 
               {/* Description sits under the name box, inside the same column, so the row stays level. */}
-              <label className="mt-3 block">
+              <label className="mt-4 block">
                 <FieldLabel text="Description" />
                 <Textarea
                   value={description}
                   onChange={(event) => setDescription(event.target.value.slice(0, MAX_DESCRIPTION_LEN))}
                   placeholder="Short profile shown to patients in the Read Description dialog."
-                  rows={4}
+                  rows={6}
                   maxLength={MAX_DESCRIPTION_LEN}
-                  className="max-h-40 resize-y border-[#DDE5E0] bg-white text-[13px] leading-relaxed"
+                  className="max-h-48 resize-y border-[#DDE5E0] bg-white text-[13px] leading-relaxed"
                 />
                 <span className="mt-1 block text-right text-[11px] tabular-nums text-[#8A9A92]">
-                  {description.length}/{MAX_DESCRIPTION_LEN}
+                  {description.length} / {MAX_DESCRIPTION_LEN}
                 </span>
               </label>
             </div>
@@ -443,11 +490,11 @@ export default function AdminOurDoctorsPage() {
             </label>
           </div>
 
-          <div className="mt-4 flex flex-wrap items-center justify-end gap-3">
+          <div className="mt-6 flex flex-wrap items-center justify-end gap-3">
             <button
               type="button"
               onClick={clearAddForm}
-              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[#DDE5E0] bg-white px-4 text-[13px] font-semibold text-[#153D2B] hover:bg-[#F6F9F7]"
+              className="inline-flex h-11 items-center gap-2 rounded-xl border border-[#DDE5E0] bg-white px-5 text-[13px] font-bold text-[#153D2B] hover:bg-[#F6F9F7]"
             >
               <X className="h-4 w-4" />
               Clear
@@ -455,7 +502,7 @@ export default function AdminOurDoctorsPage() {
             <button
               type="submit"
               disabled={createMut.isPending}
-              className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#0B5C3B] px-4 text-[13px] font-bold text-white hover:bg-[#094C31] disabled:opacity-60"
+              className="inline-flex h-11 items-center gap-2 rounded-xl bg-[#0B5C3B] px-5 text-[13px] font-bold text-white hover:bg-[#094C31] disabled:opacity-60"
             >
               <Plus className="h-4 w-4" />
               {createMut.isPending ? "Adding…" : "Add Doctor"}

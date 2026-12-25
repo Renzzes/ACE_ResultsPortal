@@ -49,10 +49,10 @@ function plusPath(cx: number, cy: number, arm: number, thickness: number) {
 }
 
 /**
- * Upper-right, clear of the corner curve — the boundary at this height is around x=220, so the badge
- * keeps a visible gap instead of merging into the border.
+ * Upper-right, clear of the corner curve and of the subject's face: the boundary at this height is around
+ * x=220, so a small badge keeps a visible gap instead of merging into the border or crowding the head.
  */
-const BADGE_PATH = plusPath(184, 60, 20, 6);
+const BADGE_PATH = plusPath(187, 57, 13, 4);
 
 /** How far `objectPosition` may slide the photograph, in viewBox units. */
 const POSITION_RANGE = 20;
@@ -167,11 +167,11 @@ export function DoctorProfileFrame({
           d={BADGE_PATH}
           fill="none"
           stroke={STROKE}
-          strokeWidth="6.5"
+          strokeWidth="4.5"
           strokeLinejoin="round"
           opacity="0.4"
         />
-        <path d={BADGE_PATH} fill="none" stroke="#FFFFFF" strokeWidth="4.5" strokeLinejoin="round" />
+        <path d={BADGE_PATH} fill="none" stroke="#FFFFFF" strokeWidth="3" strokeLinejoin="round" />
       </svg>
     </div>
   );
