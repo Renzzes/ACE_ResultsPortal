@@ -33,6 +33,10 @@ import {
 } from "../lib/auth";
 import { PORTAL_USER_ROLE } from "@workspace/db";
 import { PATIENT_EMAIL_TAKEN_ERROR, patientEmailTaken } from "../lib/patient-email";
+import {
+  PORTAL_PASSWORD_REQUIREMENTS_MSG,
+  isValidPortalPassword,
+} from "../lib/portal-password-policy";
 import { denyAccess, logAudit, logAuditBestEffort } from "../lib/audit";
 import {
   deletePatientClinicalRecords,
@@ -1201,8 +1205,8 @@ router.post("/patients/:id/reset-portal-password", requireAuth, requireRole("sup
     return;
   }
   const newPassword = typeof req.body?.newPassword === "string" ? req.body.newPassword : "";
-  if (!newPassword || newPassword.length > 128) {
-    res.status(400).json({ error: "New password is required" });
+  if (!isValidPortalPassword(newPassword)) {
+    res.status(400).json({ error: PORTAL_PASSWORD_REQUIREMENTS_MSG });
     return;
   }
 

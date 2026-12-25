@@ -394,9 +394,9 @@ export default function AdminPatientsPage() {
           if (!open) setPasswordFor(null);
         }}
         title={`Reset portal password · ${passwordFor ? `${passwordFor.firstName} ${passwordFor.lastName}` : ""}`}
-        description="This updates the patient portal password. Any password is accepted."
-        minLength={1}
-        hint=""
+        description="This updates the patient portal password. Minimum 8 characters, no other requirements."
+        minLength={8}
+        hint="Minimum 8 characters. No symbol or number is required."
         pending={resetting}
         onSubmit={(password) => void onResetPassword(password)}
       />

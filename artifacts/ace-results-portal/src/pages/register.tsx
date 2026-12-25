@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DateField } from "@/components/ui/date-field";
 import { PasswordInput } from "@/components/ui/password-input";
-import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
+import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
@@ -37,7 +37,7 @@ const emailSchema = z
     confirmEmail: z.string().trim().max(255),
     password: z
       .string()
-      .min(1, "Password is required")
+      .min(8, "Password must be at least 8 characters")
       .max(128, "Password must be at most 128 characters"),
     confirmPassword: z.string().min(1, "Confirm your password"),
   })
@@ -484,8 +484,9 @@ export function RegisterDialog({
                         Password<span className="ml-0.5 text-red-500">*</span>
                       </FormLabel>
                       <FormControl>
-                        <PasswordInput placeholder="Create a password" className={fieldClass} autoComplete="new-password" {...field} />
+                        <PasswordInput placeholder="Create a password" className={fieldClass} autoComplete="new-password" minLength={8} {...field} />
                       </FormControl>
+                      <FormDescription>At least 8 characters. No symbol or number is required.</FormDescription>
                       <FormMessage />
                     </FormItem>
                   )}

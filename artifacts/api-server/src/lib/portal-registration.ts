@@ -8,6 +8,7 @@ import {
   type Patient,
 } from "@workspace/db";
 import { hashAccessCode, hashPassword, generateAccessCode } from "./auth";
+import { isValidPortalPassword } from "./portal-password-policy";
 import { logger } from "./logger";
 
 export type PortalVerifyReason =
@@ -42,10 +43,8 @@ function isIsoDate(value: string): boolean {
   return /^\d{4}-\d{2}-\d{2}$/.test(value);
 }
 
-// Patient portal accounts only; staff and doctor passwords keep their own policy.
-function isStrongPassword(value: string): boolean {
-  return value.length >= 1 && value.length <= 128;
-}
+// Every account type shares one length-only rule; there are no complexity requirements anywhere.
+const isStrongPassword = isValidPortalPassword;
 
 export function parseVerifyPatientBody(body: unknown): PortalIdentityInput | null {
   if (!body || typeof body !== "object") return null;

@@ -2,6 +2,9 @@
 
 **Date:** 2026-12-23
 **Status:** Implemented in source; **not deployed to production**
+**Superseded in part:** Goal item 1 and the *"Passwords are relaxed for patients only"* decision below
+describe the rule as of this commit. `docs/34-PASSWORD-MIN-EIGHT-AND-MOBILE-ART.md` raises the patient floor
+to 8 characters on every surface; the rest of this document still holds.
 **Scope:** Patient dashboard, Admin → Our Doctors (new), patient registration / password reset
 
 ---

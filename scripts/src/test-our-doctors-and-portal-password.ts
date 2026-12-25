@@ -262,8 +262,8 @@ test("the doctor photo sits in the skewed SVG frame, not a circle", () => {
   assert.match(frame, /const FILL_FROM = "#EAFBF1";/);
   assert.match(frame, /const FILL_TO = "#A9E9C6";/);
 
-  // The plus is a corner mark, not a second subject: small enough to clear the head and the border.
-  assert.match(frame, /const BADGE_PATH = plusPath\(187, 57, 13, 4\);/);
+  // The plus is a corner mark tucked into the top-right, not a second subject over the face.
+  assert.match(frame, /const BADGE_PATH = plusPath\(199, 45, 13, 4\);/);
   assert.match(frame, /stroke="#FFFFFF" strokeWidth="3"/);
 
   // Layer order from the spec: background shape, photograph, green outline, white plus.
@@ -327,6 +327,15 @@ test("the doctor photo sits in the skewed SVG frame, not a circle", () => {
 });
 
 
+test("the results illustration fades behind the text on phones, unchanged from sm up", () => {
+  const dashboard = read(DASHBOARD);
+  assert.match(
+    dashboard,
+    /object-right-top opacity-30 sm:right-6 sm:h-\[15rem\] sm:opacity-60/,
+    "the leaf art sits under the paragraph on mobile, so it needs to be faint there and untouched on desktop",
+  );
+});
+
 test("the Unlock & View Results button is gone and each document card unlocks itself", () => {
   const dashboard = read(DASHBOARD);
   assert.equal(dashboard.includes("Unlock &amp; View Results"), false);
@@ -342,25 +351,59 @@ test("the Unlock & View Results button is gone and each document card unlocks it
   assert.equal(dashboard.includes("min-h-[20rem]"), false);
 });
 
-test("patient portal passwords are accepted as typed, staff passwords keep their policy", () => {
+test("every account type needs eight characters and nothing else", () => {
   const policy = read(POLICY);
-  assert.match(policy, /password\.length >= 1 && password\.length <= 128/);
-  assert.equal(policy.includes("/\\d/.test"), false);
-  assert.equal(policy.includes("[A-Z]"), false);
+  assert.match(policy, /export const PORTAL_MIN_PASSWORD_LEN = 8;/);
+  assert.match(policy, /password\.length >= PORTAL_MIN_PASSWORD_LEN/);
+  assert.match(policy, /password\.length <= PORTAL_MAX_PASSWORD_LEN/);
+  assert.match(policy, /Password must be at least \$\{PORTAL_MIN_PASSWORD_LEN\} characters\./);
+  assert.equal(policy.includes("/\\d/.test"), false, "no digit requirement");
+  assert.equal(policy.includes("[A-Z]"), false, "no uppercase requirement");
+  assert.equal(policy.includes("special"), false, "no symbol requirement");
 
+  // Registration delegates to the same rule instead of carrying its own copy.
   const registration = read("artifacts/api-server/src/lib/portal-registration.ts");
+  assert.match(registration, /const isStrongPassword = isValidPortalPassword;/);
   assert.equal(registration.includes("/\\d/.test(value)"), false);
 
+  // An admin-set patient password goes through the policy too.
   const reset = read("artifacts/api-server/src/routes/patients.ts");
-  assert.match(reset, /if \(!newPassword \|\| newPassword\.length > 128\)/);
+  assert.match(reset, /if \(!isValidPortalPassword\(newPassword\)\)/);
+  assert.match(reset, /res\.status\(400\)\.json\(\{ error: PORTAL_PASSWORD_REQUIREMENTS_MSG \}\)/);
 
   const register = read("artifacts/ace-results-portal/src/pages/register.tsx");
-  assert.match(register, /\.min\(1, "Password is required"\)/);
+  assert.match(register, /\.min\(8, "Password must be at least 8 characters"\)/);
+  assert.match(register, /minLength=\{8\}/);
 
   const adminPatients = read("artifacts/ace-results-portal/src/pages/admin/patients.tsx");
   assert.equal(adminPatients.includes("STRONG_PASSWORD"), false);
-  assert.match(adminPatients, /minLength=\{1\}/);
+  assert.match(adminPatients, /minLength=\{8\}/);
+  assert.equal(adminPatients.includes("Any password is accepted"), false);
 
-  const staffDialog = read("artifacts/ace-results-portal/src/components/admin/account-dialog.tsx");
-  assert.match(staffDialog, /minLength = 8/);
+  const change = read("artifacts/ace-results-portal/src/pages/portal/change-password.tsx");
+  assert.match(change, /if \(newPassword\.length < 8\) \{/);
+  assert.match(change, /minLength=\{8\}/);
+
+  const recover = read("artifacts/ace-results-portal/src/pages/recover.tsx");
+  assert.match(recover, /if \(newPassword\.length < 8\) \{/);
+  assert.match(recover, /minLength=\{8\}/);
+
+  // Staff, admin and doctor surfaces already enforced eight, and keep doing so.
+  assert.match(read("artifacts/ace-results-portal/src/components/admin/account-dialog.tsx"), /minLength = 8/);
+  for (const rel of [
+    "artifacts/ace-results-portal/src/pages/users/new.tsx",
+    "artifacts/ace-results-portal/src/pages/settings/index.tsx",
+    "artifacts/ace-results-portal/src/pages/admin/settings.tsx",
+    "artifacts/ace-results-portal/src/components/staff/settings-dialog.tsx",
+    "artifacts/ace-results-portal/src/components/doctor/settings-dialog.tsx",
+    "artifacts/ace-results-portal/src/components/doctor/forced-password-dialog.tsx",
+    "artifacts/ace-results-portal/src/components/admin/accounts-manager.tsx",
+  ]) {
+    assert.match(read(rel), /length < 8/, `${rel} keeps the eight-character floor`);
+  }
+  assert.match(read("lib/api-zod/src/generated/api.ts"), /export const createUserBodyPasswordMin = 8;/);
+  assert.match(read("lib/api-spec/openapi.yaml"), /minLength: 8/);
+
+  // Sign-in is never length-gated, or accounts created under the earlier rule would be locked out.
+  assert.equal(read("artifacts/ace-results-portal/src/pages/login.tsx").includes("minLength"), false);
 });

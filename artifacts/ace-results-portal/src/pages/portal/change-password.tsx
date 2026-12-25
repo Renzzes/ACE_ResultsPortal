@@ -21,6 +21,10 @@ export default function PortalChangePasswordPage() {
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
+    if (newPassword.length < 8) {
+      setError("New password must be at least 8 characters.");
+      return;
+    }
     if (newPassword !== confirmPassword) {
       setError("New password and confirmation do not match.");
       return;
@@ -90,7 +94,9 @@ export default function PortalChangePasswordPage() {
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
               autoComplete="new-password"
+              minLength={8}
             />
+            <p className="text-[12px] text-gray-500">At least 8 characters. No symbol or number is required.</p>
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="confirmPassword" className="font-semibold text-gray-900">

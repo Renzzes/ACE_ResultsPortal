@@ -49,10 +49,11 @@ function plusPath(cx: number, cy: number, arm: number, thickness: number) {
 }
 
 /**
- * Upper-right, clear of the corner curve and of the subject's face: the boundary at this height is around
- * x=220, so a small badge keeps a visible gap instead of merging into the border or crowding the head.
+ * Tucked into the very top-right corner, the way the artwork has it. The corner apex sits near (226, 25)
+ * and the slanted right boundary is around x=223 at this height, so a 13-unit arm keeps a visible gap from
+ * both the border and the subject's face.
  */
-const BADGE_PATH = plusPath(187, 57, 13, 4);
+const BADGE_PATH = plusPath(199, 45, 13, 4);
 
 /** How far `objectPosition` may slide the photograph, in viewBox units. */
 const POSITION_RANGE = 20;

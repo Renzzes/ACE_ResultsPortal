@@ -192,7 +192,11 @@ function PatientRecovery() {
       return;
     }
     const { newPassword, confirmPassword } = passwordForm;
-    if (!newPassword || newPassword !== confirmPassword) {
+    if (newPassword.length < 8) {
+      setError("New password must be at least 8 characters.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
       setError("Passwords must match.");
       return;
     }
@@ -339,9 +343,11 @@ function PatientRecovery() {
                 placeholder="Enter a new password"
                 className={fieldClass}
                 autoComplete="new-password"
+                minLength={8}
                 value={passwordForm.newPassword}
                 onChange={(e) => setPasswordForm((current) => ({ ...current, newPassword: e.target.value }))}
               />
+              <p className="text-[12px] text-gray-500">At least 8 characters. No symbol or number is required.</p>
             </div>
             <div className="space-y-1.5">
               <RequiredLabel htmlFor="confirmPassword">Confirm Password</RequiredLabel>

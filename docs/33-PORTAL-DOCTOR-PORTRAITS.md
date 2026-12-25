@@ -45,7 +45,7 @@ The same `d` string serves three purposes, which is what keeps the border glued 
 | 1. Frame fill | the path, filled with a `#EAFBF1 → #A9E9C6` linear gradient | the green backdrop behind the doctor |
 | 2. Photograph | the path as `clipPath`, wrapping an `<image>` | the doctor, masked to exactly the frame |
 | 3. Outline | the path, stroked `#159B50` at `strokeWidth="3.5"`, `fill="none"` | the border |
-| 4. Plus badge | `plusPath(187, 57, 13, 4)`, a 12-segment outline | white cross (`strokeWidth="3"`) with a 40 %-opacity `#159B50` pass under it (`strokeWidth="4.5"`) |
+| 4. Plus badge | `plusPath(199, 45, 13, 4)`, a 12-segment outline | white cross (`strokeWidth="3"`) with a 40 %-opacity `#159B50` pass under it (`strokeWidth="4.5"`) |
 
 Three approaches the spec rules out, and the concrete reason each fails here:
 
@@ -62,13 +62,14 @@ The outer `<svg>` uses `preserveAspectRatio="xMidYMid meet"` (uniform scale, no 
 Each instance mints its own gradient and clip ids from `useId()` stripped of React 18's colons — ids resolve
 by `url(#…)` document-wide, so a row of four doctors would otherwise all bind to the first definition.
 
-### The badge was a second subject
+### The badge moved twice
 
 The first badge, `plusPath(184, 60, 20, 6)` with a 4.5-unit white stroke, spans 40 × 40 viewBox units — about
-a fifth of the frame's width — so at card size it competes with the face and sits on top of the hair line.
-`plusPath(187, 57, 13, 4)` at a 3-unit stroke keeps the same top-right corner (its box is x 174–200, y 44–70,
-against a right boundary near x 220 at that height) while leaving the head clear. The translucent green
-underlay drops to 4.5 so the outline stays proportional.
+a fifth of the frame's width — so at card size it competes with the face. `plusPath(199, 45, 13, 4)` at a
+3-unit stroke halves the arm and lifts it into the very top-right corner the way the artwork has it: its box
+is x 186–212, y 32–58, against a top edge at y 14 and a slanted right boundary near x 223 at that height, so
+it stays clear of the border and never sits over the subject's face. The translucent green underlay drops to
+4.5 so the outline stays proportional.
 
 ## Step 2 — the photograph, and what it is fitted into
 
@@ -172,7 +173,7 @@ question.
 ```
 pnpm.cmd run typecheck
 pnpm.cmd --dir scripts run test-contract                          # 7/7
-pnpm.cmd --dir scripts run test-our-doctors-and-portal-password   # 12/12
+pnpm.cmd --dir scripts run test-our-doctors-and-portal-password   # 13/13
 pnpm.cmd --dir scripts run test-portal-promotions-faqs            # 12/12
 pnpm.cmd --dir scripts run test-portal-appointments-page          # 11/11
 pnpm.cmd --dir scripts run test-patient-notifications             # 14/14
@@ -183,7 +184,7 @@ pnpm.cmd --dir artifacts/ace-results-portal run build
 
 `test-our-doctors-and-portal-password` asserts the exact path string, the four colour constants, the five
 layers appearing in paint order, `translate(7 5)`, `aspect-[6/5]`, `preserveAspectRatio="xMidYMid slice"`,
-the badge geometry `plusPath(187, 57, 13, 4)` and its 3-unit white stroke, the absence of any
+the badge geometry `plusPath(199, 45, 13, 4)` and its 3-unit white stroke, the absence of any
 `polygon`/`skew` code path, the `objectPosition` handling, per-instance `useId()` sanitising, and that the
 dashboard imports `DoctorProfileFrame` and contains no `DoctorPortrait`, no `doctorInitials` and exactly two
 frame call sites. A separate test pins the Add Doctor container: the banner art, the white card shell,

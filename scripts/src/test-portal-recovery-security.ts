@@ -450,11 +450,13 @@ test("confirm recovery rejects an empty password without updating hash", async (
 
 
 
-test("recovery confirm accepts any password the patient chooses", () => {
+test("recovery confirm needs eight characters and nothing else", () => {
 
-  const parsed = parseRecoveryConfirmBody({ recoveryToken: "token", otp: "123456", newPassword: "weak" });
+  assert.equal(parseRecoveryConfirmBody({ recoveryToken: "token", otp: "123456", newPassword: "weak" }), null);
 
-  assert.equal(parsed?.newPassword, "weak");
+  const parsed = parseRecoveryConfirmBody({ recoveryToken: "token", otp: "123456", newPassword: "plainword" });
+
+  assert.equal(parsed?.newPassword, "plainword", "a plain eight-plus word passes: no complexity rules");
 
   assert.equal(
 

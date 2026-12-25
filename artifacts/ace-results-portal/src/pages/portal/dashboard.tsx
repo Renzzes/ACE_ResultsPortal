@@ -564,7 +564,7 @@ export default function PortalDashboardPage() {
                 src={publicAsset("LEAF_RESUTL_PATIENT_PORTAL1.png")}
                 alt=""
                 aria-hidden
-                className="pointer-events-none absolute right-3 top-5 z-0 h-[13rem] w-auto object-contain object-right-top opacity-60 sm:right-6 sm:h-[15rem]"
+                className="pointer-events-none absolute right-3 top-5 z-0 h-[13rem] w-auto object-contain object-right-top opacity-30 sm:right-6 sm:h-[15rem] sm:opacity-60"
               />
               <div className="relative z-10 flex flex-col gap-5 px-5 py-5 sm:px-6 lg:flex-row lg:items-stretch lg:gap-6">
                 <div className="flex min-w-0 flex-shrink-0 items-start gap-3 sm:gap-4 lg:w-[31%]">
